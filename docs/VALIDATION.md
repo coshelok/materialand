@@ -29,6 +29,9 @@ cargo build --release --locked
 ./target/release/materialand --help
 ```
 
+The repository pins Rust 1.100.1 in `rust-toolchain.toml`; CI installs the same
+version.
+
 The execution environment has no usable seat/KMS session. Unix socket pairs can be created, but Wayland server socket writes fail with `Operation not permitted`; system D-Bus is also restricted. CPU tests and explicit offscreen EGL checks can run here. Real client interaction, radio operations and physical presentation need the checks below outside that environment.
 
 The reveal shader also has an explicit offscreen EGL pixel test. It can run on an EGL device or Mesa's software renderer without taking a seat:
@@ -201,8 +204,8 @@ activation input ownership/expiry/one-time use, and titlebar press/release
 cancellation. The ignored Wayland suite additionally checks a client rejecting
 close, a save-dialog toplevel, activation-token replay and titlebar releases over
 an overlay. CI's `integration` job runs ignored Wayland/D-Bus/EGL tests with Mesa
-software rendering, excluding local preview writers. A configured job is not
-evidence of a successful CI run.
+software rendering, excluding all manual `write_*` preview generators. A
+configured job is not evidence of a successful CI run.
 
 Check server-side titlebar buttons with a real client: hover, press, leave and
 return, release outside, open a shell overlay while holding a button, and switch

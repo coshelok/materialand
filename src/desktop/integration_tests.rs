@@ -683,12 +683,17 @@ fn overview_close_sends_a_real_close_and_maximizing_exits_split() {
     let mut h = Harness::new();
     let a = h.window("One", 180);
     let b = h.window("Two", 210);
+    // Tablet mode maximizes primary windows on creation. Start both windows
+    // floating so `original` is the size the split must restore.
+    h.state.set_maximized(&a, false);
+    h.state.set_maximized(&b, false);
+    h.pump();
     let original = b.geometry().size;
-    h.state.toggle_maximize(&b);
+    h.state.set_maximized(&b, true);
     h.pump();
     h.state.start_split(a.clone(), b.clone());
     h.pump();
-    h.state.toggle_maximize(&a);
+    h.state.set_maximized(&a, true);
     h.pump();
     assert!(h.state.split.is_none());
     assert_eq!(b.geometry().size, original);
@@ -871,8 +876,8 @@ fn split_with_delayed_buffers_preserves_aspect_and_consumes_transformed_hits() {
     h.state.end_split();
     assert!(h.state.windows.pending_mode.contains_key(&left));
     assert!(h.state.windows.pending_mode.contains_key(&right));
-    for index in 0..2 {
-        h.client.windows[index].defer_configures = false;
+    for window in h.client.windows.iter_mut().take(2) {
+        window.defer_configures = false;
     }
     h.pump();
     assert!(!h.state.windows.pending_mode.contains_key(&left));

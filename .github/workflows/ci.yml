@@ -13,6 +13,8 @@ jobs:
           sudo apt-get install --no-install-recommends -y pkg-config libdrm-dev libegl1-mesa-dev libgbm-dev libgles2-mesa-dev libinput-dev libseat-dev libudev-dev libwayland-dev libxkbcommon-dev xkb-data libgdk-pixbuf-2.0-dev librsvg2-dev libcairo2-dev
       - uses: dtolnay/rust-toolchain@stable
         with:
+          # Keep in sync with rust-toolchain.toml.
+          toolchain: 1.100.1
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all -- --check
@@ -39,6 +41,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y pkg-config libdrm-dev libegl1-mesa-dev libgbm-dev libgles2-mesa-dev libinput-dev libseat-dev libudev-dev libwayland-dev libxkbcommon-dev xkb-data libgdk-pixbuf-2.0-dev librsvg2-dev libcairo2-dev libegl-mesa0 libgl1-mesa-dri dbus fonts-dejavu-core
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.1
       - uses: Swatinem/rust-cache@v2
+      # `write_*` tests are manual visual generators that require ffmpeg; CI runs
+      # only the real Wayland, D-Bus and EGL ignored tests.
       - name: Real Wayland clients, private D-Bus and offscreen EGL
-        run: cargo test --all-targets --locked -- --ignored --skip shell::previews --skip measure_theme_input_preparation --test-threads=1
+        run: cargo test --all-targets --locked -- --ignored --skip write_ --skip measure_theme_input_preparation --test-threads=1
