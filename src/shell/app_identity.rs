@@ -129,10 +129,14 @@ mod tests {
             .pixmap
             .pixel((header * 0.35) as u32, (header / 2.0) as u32)
             .unwrap();
-        assert_eq!(
-            (center.red(), center.green(), center.alpha()),
-            (128, 0, 128)
-        );
+        // The original translucent artwork is composited over the identity
+        // capsule, not recolored or made opaque before blending.
+        let background = theme.surface_container.to_color_u8();
+        let expected_red = 128 + (u16::from(background.red()) * 127 + 127) / 255;
+        let expected_green = (u16::from(background.green()) * 127 + 127) / 255;
+        assert!((i32::from(center.red()) - i32::from(expected_red)).abs() <= 1);
+        assert!((i32::from(center.green()) - i32::from(expected_green)).abs() <= 1);
+        assert_eq!(center.alpha(), 255);
         std::fs::remove_file(path).unwrap();
     }
 }

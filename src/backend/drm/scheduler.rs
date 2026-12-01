@@ -43,6 +43,12 @@ impl App {
         if self.pending() {
             return;
         }
+        if let Some(gpu) = self.backend.gpu.as_mut() {
+            self.dirty |= gpu.revert_expired(&mut self.state);
+            if let Some(settings) = &self.ticker.settings {
+                self.dirty |= settings.poll(&mut self.state, |req, state| gpu.settings(req, state));
+            }
+        }
         let was_animating = self.animating;
         let interval = self.frame_budget();
         self.animating = self.ticker.tick(&mut self.state, interval);

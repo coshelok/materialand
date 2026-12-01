@@ -1,6 +1,13 @@
 //! Smithay XdgShellHandler adapter.
 use super::super::*;
 impl XdgShellHandler for State {
+    fn parent_changed(&mut self, surface: ToplevelSurface) {
+        if let Some(window) = self.find_window(&surface) {
+            if surface.parent().is_some() && self.window_props(&window).tablet_managed {
+                self.set_maximized(&window, false);
+            }
+        }
+    }
     fn xdg_shell_state(&mut self) -> &mut XdgShellState {
         &mut self.xdg_shell_state
     }
@@ -253,6 +260,7 @@ impl XdgShellHandler for State {
             self.windows.recent.retain(|item| item != w);
             self.end_split_if_contains(w);
             self.windows.pending_resize.remove(w);
+            self.windows.pending_mode.remove(w);
             if self.windows.focused.as_ref() == Some(w) {
                 focused_died = true;
             }

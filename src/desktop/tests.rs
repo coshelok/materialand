@@ -316,26 +316,26 @@ fn animated_quick_setting_click_follows_the_rendered_tile() {
     let (_display, mut state) = fresh();
     let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
     state.shell.set_quick_settings_open(true);
-    let tile = crate::shell::quick_setting_tile_rect(w, h, 0);
+    let tile = crate::shell::quick_setting_tile_rect(w, h, 2);
     let point = Point::from((
         f64::from(tile.x + tile.w / 2.0),
         f64::from(tile.y + tile.h / 2.0),
     ));
-    let initial = state.theme.is_dark;
+    let initial = state.shell.reduce_motion;
     state.shell.drag_shade(0.15);
-    state.shell.press_tile = Some(crate::shell::QuickAction::Theme);
+    state.shell.press_tile = Some(crate::shell::QuickAction::ReduceMotion);
     crate::input::finish_compositor_press(&mut state, point);
     assert_eq!(
-        state.theme.is_dark, initial,
+        state.shell.reduce_motion, initial,
         "unrevealed tiles cannot receive a stale release"
     );
-    state.shell.drag_shade(0.8);
+    state.shell.drag_shade(1.0);
     let frame = state.shell.render_quick_settings(
         &state.theme,
         &mut state.fonts,
         w,
         h,
-        0.8,
+        1.0,
         state.brightness,
         state.theme_spec.variant,
         None,
@@ -349,10 +349,10 @@ fn animated_quick_setting_click_follows_the_rendered_tile() {
             && point.y >= layer.loc.y
             && point.y < layer.loc.y + f64::from(layer.size.unwrap().h)
     }));
-    state.shell.press_tile = Some(crate::shell::QuickAction::Theme);
+    state.shell.press_tile = Some(crate::shell::QuickAction::ReduceMotion);
     crate::input::finish_compositor_press(&mut state, point);
     assert_ne!(
-        state.theme.is_dark, initial,
+        state.shell.reduce_motion, initial,
         "the revealed native-size tile is clickable"
     );
 }

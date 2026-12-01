@@ -73,7 +73,7 @@ impl Shell {
             .finish();
         if !self.shade_backdrop.select(backdrop_key) {
             let mut surface = Surface::new(1, 1);
-            surface.clear(theme.scrim);
+            surface.clear(theme.surface_container_low);
             let buffer = surface.to_memory_buffer();
             self.shade_backdrop.store(CachedLayer {
                 key: backdrop_key,
@@ -88,17 +88,19 @@ impl Shell {
             self.shade_backdrop.as_ref().unwrap().buffer.clone(),
             (0.0, 0.0).into(),
             Some((w.ceil() as i32, h.ceil() as i32).into()),
-            progress.clamp(0.0, 1.0) * config::design().launcher.scrim_alpha,
+            crate::motion::smooth_opacity(progress * 3.0),
         );
         // Notifications keep their Clear all row fixed too.
-        let header = (quick_tiles_top()
-            + if self.notifications_open {
-                config::design().power.row_height
-            } else if self.connection_page.is_some() {
-                48.0
-            } else {
-                0.0
-            })
+        let header = (if self.connection_page.is_some() {
+            connection_content_top() + 48.0
+        } else {
+            quick_tiles_top()
+                + if self.notifications_open {
+                    config::design().power.row_height
+                } else {
+                    0.0
+                }
+        })
         .min(rect.h);
         for (y, height, scroll) in [
             (0.0, header, 0.0),
@@ -157,7 +159,8 @@ impl Shell {
             ..rect
         };
         let top = notification_top(w);
-        let header = top + config::design().power.row_height;
+        let footer = super::notifications::notification_footer_height();
+        let header = top;
         let key = KeyHash::new()
             .u64(theme.cache_key())
             .u64(self.notifications.revision)
@@ -167,15 +170,6 @@ impl Shell {
             .finish();
         if !self.notice_layer.select(key) {
             let mut surface = Surface::new(full.w.ceil() as u32, full.h.ceil() as u32);
-            surface.clear(theme.surface_container_low);
-            fonts.draw_text_role(
-                &mut surface,
-                config::design().quick_settings.padding,
-                config::design().quick_settings.title_y,
-                TextStyle::headline_small(),
-                "Notifications",
-                theme.on_surface,
-            );
             self.paint_notification_content(&mut surface, fonts, theme, full, 0.0, top, 0.0);
             let buffer = surface.to_memory_buffer();
             self.notice_layer.store(CachedLayer {
@@ -187,13 +181,14 @@ impl Shell {
         let placement = self.quick_settings_placement(w, h, progress);
         let dy = placement.target.y - placement.source.y;
         let mut frame = OverlayFrame { pieces: vec![] };
-        for (y, height, scroll) in [
+        for (y, height, source_y) in [
             (0.0, header, 0.0),
             (
                 header,
-                (rect.h - header).max(0.0),
-                self.notice_scroll.value().clamp(0.0, max),
+                (rect.h - header - footer).max(0.0),
+                header + self.notice_scroll.value().clamp(0.0, max),
             ),
+            (rect.h - footer, footer, full.h - footer),
         ] {
             if height < 1.0 {
                 continue;
@@ -210,7 +205,7 @@ impl Shell {
                     buffer: self.notice_layer.as_ref().unwrap().buffer.clone(),
                     source: Some(RectF {
                         x: 0.0,
-                        y: y + scroll,
+                        y: source_y,
                         w: rect.w,
                         h: height,
                     }),

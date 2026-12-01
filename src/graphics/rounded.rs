@@ -94,7 +94,22 @@ impl<E: RenderElement<GlesRenderer>> RenderElement<GlesRenderer> for RoundedElem
         _opaque: &[Rectangle<i32, Physical>],
     ) -> Result<(), GlesError> {
         let Some(shader) = &self.shader else {
-            return self.inner.draw(frame, src, dst, damage, &[]);
+            // Even without the optional rounded shader, preserve the rectangular
+            // contour. Otherwise a uniformly scaled resize can paint over neighbors.
+            let clip = Rectangle::new(
+                (
+                    self.rect.x.ceil() as i32 - dst.loc.x,
+                    self.rect.y.ceil() as i32 - dst.loc.y,
+                )
+                    .into(),
+                (
+                    (self.rect.right().floor() - self.rect.x.ceil()).max(0.0) as i32,
+                    (self.rect.bottom().floor() - self.rect.y.ceil()).max(0.0) as i32,
+                )
+                    .into(),
+            );
+            let damage: Vec<_> = damage.iter().filter_map(|r| r.intersection(clip)).collect();
+            return self.inner.draw(frame, src, dst, &damage, &[]);
         };
         let [x, y] = screen_from_framebuffer(frame.projection(), self.viewport);
         frame.override_default_tex_program(

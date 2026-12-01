@@ -54,7 +54,8 @@ pub(super) fn paint(
         let meta = state.window_meta(&window);
         state.shell.bind_window_launch_origin(&window, &meta.app_id);
         let pose = state
-            .split_pose(&window, frame)
+            .mode_window_pose(&window, frame)
+            .or_else(|| state.split_pose(&window, frame))
             .unwrap_or_else(|| state.shell.window_presentation(&window, frame));
         let group = window_group(
             state, renderer, &window, geometry, pose.alpha, theme, second,
@@ -63,9 +64,24 @@ pub(super) fn paint(
             continue;
         }
         state.shell.window_frame_built(&window);
+        let contour = state.window_transition_contour(&window, frame);
+        let shader = contour.and_then(|_| super::rounded::program(renderer));
         let transformed = group
             .into_iter()
-            .map(|el| UiElement::Window(transform(el, pose)))
+            .map(|el| {
+                let transformed = transform(el, pose);
+                if let Some(contour) = contour {
+                    UiElement::Rounded(super::rounded::RoundedElement::new(
+                        transformed,
+                        shader.clone(),
+                        contour,
+                        16.0,
+                        state.display.size.to_physical(1),
+                    ))
+                } else {
+                    UiElement::Window(transformed)
+                }
+            })
             .collect();
         if state.shell.is_opening(&window)
             && state.windows.focused.as_ref() == Some(&window)
@@ -88,6 +104,34 @@ pub(super) fn paint(
                 }
             }
         }
+    }
+    // Minimized clients are already absent from focus/input space. Their retained
+    // surface tree is rendered only for the short departure to the taskbar.
+    let departing: Vec<_> = state
+        .windows
+        .order
+        .iter()
+        .filter_map(|window| {
+            state
+                .shell
+                .departure_pose(window)
+                .map(|(geometry, pose)| (window.clone(), geometry, pose))
+        })
+        .collect();
+    for (window, geometry, pose) in departing {
+        if !state.window_has_content(&window) {
+            continue;
+        }
+        let group = window_group(
+            state, renderer, &window, geometry, pose.alpha, theme, second,
+        );
+        state.shell.window_frame_built(&window);
+        scene.group(
+            group
+                .into_iter()
+                .map(|el| UiElement::Window(transform(el, pose)))
+                .collect(),
+        );
     }
     state.shell.end_frame();
     opening
@@ -116,7 +160,7 @@ pub(super) fn window_group(
         return group;
     }
     let props = state.window_props(window);
-    if !props.fullscreen && state.window_server_decor(window) {
+    if !state.window_presented_fullscreen(window) && state.window_server_decor(window) {
         let params = DecorParams {
             meta: &meta,
             focused: state.windows.focused.as_ref() == Some(window),

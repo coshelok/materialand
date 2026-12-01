@@ -7,7 +7,7 @@
 | Input | Action |
 | --- | --- |
 | Tap `Super` (Win), or `Super+H` | Show home and minimize open windows |
-| Home search or `Super+P` | Open the launcher; type to search, Enter to launch, Escape to close |
+| Taskbar app-menu button or `Super+P` | Open the launcher; type to search, Enter to launch, Escape to close |
 | Three-finger swipe up | Open the launcher; close the shade when it is open |
 | Three-finger swipe down | Open the shade; close the launcher when it is open |
 | Four-finger swipe up | Open recent apps |
@@ -15,14 +15,16 @@
 | `Super+Tab` / `Super+S` | Toggle recent apps / system shade |
 | `Super+BackSpace` | Leave split screen and restore both windows |
 | `Super+Enter` | Open a terminal |
-| `Super+D` | Switch light/dark theme |
+| `Super+D` | Open Appearance with DMS, or switch the local light/dark theme |
 | `Super+Q` | Close the focused window |
-| Clock in the status strip or shade | Open date, time and calendar |
-| Bell / Wi-Fi / Bluetooth in the status strip | Open notifications / networks / paired devices |
+| Desktop clock, date, or tray clock | Open date, time and calendar |
+| Bell / Wi-Fi / Bluetooth in the system tray | Open notifications / networks / paired devices |
 
 ## Layout and navigation
 
-The default tablet layout uses a compact Android-style status strip at the top (time, notifications, radios and battery), with no bottom navigation buttons or reserved navigation strip. A bare Super press returns home on release; using Super in a shortcut does not trigger Home. App windows reserve the status-strip height; ordinary fullscreen applications hide it. Escape dismisses the current overlay.
+Smart Dock places apps on the left and system controls on the right. Click the battery area to open quick settings, or press `Super+S`. Choose **Settings** for desktop, input and hardware preferences. A maximized client fits above the bottom panel. An application requesting fullscreen gets the complete output. The panel returns when the client exits fullscreen.
+
+The optional tablet layout uses a compact Android-style status strip at the top (time, notifications, radios and battery), with a floating taskbar for pinned and running applications at the bottom. A bare Super press returns home on release; using Super in a shortcut does not trigger Home. Ordinary windows reserve space for the status strip and taskbar; fullscreen applications hide both. The taskbar slides away as the shade or app drawer opens, and remains usable in recent apps. Right-click an app and choose Pin to taskbar or Unpin from taskbar; home shortcuts remain independent. Escape dismisses the current overlay.
 
 ## Gesture ownership
 
@@ -50,11 +52,11 @@ On wide, sufficiently tall outputs, recent apps use a two-row tablet grid; compa
 
 ## Home shortcuts
 
-Right-click an app to add/remove its home shortcut. Drag an icon to any free cell, or drag it from the launcher onto home. Empty cells stay empty; dropping onto another shortcut swaps the two. Hold an icon near the right edge to create another page. Positions persist in `workspace.json`; existing home shortcuts migrate from `home-apps`, which is kept intact. On taller displays, the date above the shortcut grid opens the calendar. The grid is centered and limited in width; saved empty cells and shortcut positions are preserved.
+Right-click an app to add/remove its home shortcut. Drag an icon to any free cell, or drag it from the launcher onto home. Empty cells stay empty; dropping onto another shortcut swaps the two. Hold an icon near the right edge to create another page. Positions persist in `workspace.json`; existing home shortcuts migrate from `home-apps`, which is kept intact. On taller displays, the date above the shortcut grid opens the calendar. Wide landscape layouts also show a large clock in that header. The grid is centered and limited in width; saved empty cells and shortcut positions are preserved.
 
 ## Quick settings and notifications
 
-Wi-Fi and Bluetooth tiles show actual service state. Click a tile to toggle the radio; its chevron opens available Wi-Fi networks or paired Bluetooth devices. The shade also shows battery percentage and charging state. On wide outputs, quick settings and notifications sit side by side with independent scrolling. On compact outputs, the status-strip bell opens the notification page. Notifications support individual dismissal and Clear all. See [System controls](SYSTEM_CONTROLS.md) for dependencies and connection setup.
+Wi-Fi and Bluetooth tiles show actual service state. Click a tile to toggle the radio; its chevron opens available Wi-Fi networks or paired Bluetooth devices. The shade also shows battery percentage and charging state. In the wide tablet layout, quick settings and notifications sit side by side with independent scrolling. On compact outputs, the status-strip bell opens the notification page. Notifications support individual dismissal and Clear all. See [System controls](SYSTEM_CONTROLS.md) for dependencies and connection setup.
 
 ## App icons
 

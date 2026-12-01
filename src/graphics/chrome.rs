@@ -22,7 +22,7 @@ pub(super) fn paint(
     let (win_w, win_h) = (size.w as f32, size.h as f32);
     let fullscreen = state.has_fullscreen_window();
     // Dock.
-    if !fullscreen && !crate::shell::tablet_mode() {
+    if !fullscreen || state.overview.visible() {
         let items = input::dock_items(state);
         let focused = state.windows.focused.clone();
         let (dock, dock_loc) = state.shell.render_dock(
@@ -60,7 +60,9 @@ pub(super) fn paint(
                 mask,
             );
         }
-
+    }
+    if !fullscreen && !crate::shell::tablet_mode() && !crate::shell::smart_dock() {
+        let focused = state.windows.focused.clone();
         // Top bar.
         let title = focused
             .as_ref()
@@ -93,6 +95,14 @@ pub(super) fn paint(
         }
     }
 
+    let width = crate::shell::tray_width(win_w);
+    if crate::shell::smart_dock() && width > 0.0 && (!fullscreen || state.overview.visible()) {
+        let (buffer, _) = state
+            .shell
+            .render_statusbar(&theme, &mut state.fonts, width);
+        let loc = crate::shell::tray_origin(win_w, win_h);
+        push_buffer(&mut elements, renderer, &buffer, loc, None);
+    }
     let shade_p = state.shell.quick_settings_progress().clamp(0.0, 1.0);
     if shade_p > 0.001 && !(crate::shell::tablet_mode() && crate::config::design().shade.fullscreen)
     {
@@ -107,7 +117,10 @@ pub(super) fn paint(
             &mut elements,
             renderer,
             &layer,
-            Some(shade_p * crate::config::design().launcher.scrim_alpha),
+            Some(
+                crate::motion::smooth_opacity(shade_p)
+                    * crate::config::design().launcher.scrim_alpha,
+            ),
             None,
         );
     }
@@ -171,6 +184,14 @@ pub(super) fn paint(
             .shell
             .render_statusbar(&theme, &mut state.fonts, win_w);
         push_buffer(&mut elements, renderer, &buffer, (loc.x, loc.y), None);
+        let (handle, handle_loc) = state.shell.render_navigation_handle(&theme, win_w, win_h);
+        push_buffer(
+            &mut elements,
+            renderer,
+            &handle,
+            (handle_loc.x, handle_loc.y),
+            None,
+        );
         if let Some((target, mask, alpha)) = second {
             let (buffer, loc) = state
                 .shell
@@ -179,6 +200,15 @@ pub(super) fn paint(
                 &mut elements,
                 renderer,
                 &buffer,
+                (loc.x, loc.y),
+                Some(alpha),
+                mask,
+            );
+            let (handle, loc) = state.shell.render_navigation_handle(&target, win_w, win_h);
+            push_masked_buffer(
+                &mut elements,
+                renderer,
+                &handle,
                 (loc.x, loc.y),
                 Some(alpha),
                 mask,
@@ -224,15 +254,20 @@ pub(super) fn paint(
     // Session menu, drawn above every other surface.
     let power_p = state.shell.power_progress();
     if state.shell.power_open || power_p > 0.001 {
-        let frame = state
-            .shell
-            .render_power_menu(&theme, &mut state.fonts, win_w, power_p, None);
+        let frame =
+            state
+                .shell
+                .render_power_menu(&theme, &mut state.fonts, win_w, win_h, power_p, None);
         push_overlay(&mut elements, renderer, &frame, 1.0);
         if let Some((target, mask, alpha)) = second {
-            let frame =
-                state
-                    .shell
-                    .render_power_menu(&target, &mut state.fonts, win_w, power_p, None);
+            let frame = state.shell.render_power_menu(
+                &target,
+                &mut state.fonts,
+                win_w,
+                win_h,
+                power_p,
+                None,
+            );
             push_masked_overlay(&mut elements, renderer, &frame, alpha, mask);
         }
     }

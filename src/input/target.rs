@@ -37,26 +37,54 @@ pub(super) fn target(state: &State, pos: Point<f64, Logical>) -> Target {
     let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
     if let Some(menu) = &state.shell.app_menu {
         let rect = shell::app_menu_rect(w, h, menu.point);
-        return Target::Shell(
-            if !shell::tablet_mode() && shell::app_menu_button(rect).contains(pos) {
-                Control::PinMenu
-            } else if shell::app_menu_home_button(rect).contains(pos) {
-                Control::HomeMenu
-            } else {
-                Control::Block
-            },
-        );
+        return Target::Shell(if shell::app_menu_button(rect).contains(pos) {
+            Control::PinMenu
+        } else if shell::app_menu_home_button(rect).contains(pos) {
+            Control::HomeMenu
+        } else {
+            Control::Block
+        });
+    }
+    if shell::tablet_mode() && (state.shell.power_open || state.shell.power_progress() > 0.001) {
+        let point = state
+            .shell
+            .power_placement(w, h, state.shell.power_progress())
+            .unmap(pos);
+        return Target::Shell(if state.shell.power_open {
+            shell::power_row_at(w, h, point)
+                .map(Control::Power)
+                .unwrap_or(Control::Block)
+        } else {
+            Control::Block
+        });
     }
     let fullscreen = state.has_fullscreen_window();
-    if state
-        .shell
-        .statusbar_visible(fullscreen, state.overview.visible())
+    if smart_tray_visible(state, fullscreen)
+        || state
+            .shell
+            .statusbar_visible(fullscreen, state.overview.visible())
     {
-        if let Some(action) = shell::statusbar_hit(w, pos) {
+        if let Some(action) = shell::system_area_hit(w, h, pos) {
             return Target::Shell(Control::Status(action));
+        }
+        if shell::tablet_mode() && shell::navigation_handle_hit(w, h).contains(pos) {
+            return Target::Shell(Control::Top(TopAction::Home));
         }
     }
     if state.overview.open {
+        if state
+            .shell
+            .dock_rect(w, h, dock_item_count(state))
+            .contains(pos)
+        {
+            return Target::Shell(
+                state
+                    .shell
+                    .dock_hit(w, h, dock_item_count(state), pos)
+                    .map(Control::Dock)
+                    .unwrap_or(Control::Block),
+            );
+        }
         return Target::Shell(
             state
                 .overview
@@ -80,7 +108,7 @@ pub(super) fn target(state: &State, pos: Point<f64, Logical>) -> Target {
     }
     let power_pos = state
         .shell
-        .power_placement(w, state.shell.power_progress())
+        .power_placement(w, h, state.shell.power_progress())
         .unmap(pos);
     let brightness_pos = state
         .shell
@@ -90,9 +118,9 @@ pub(super) fn target(state: &State, pos: Point<f64, Logical>) -> Target {
         .shell
         .quick_settings_placement(w, h, state.shell.quick_settings_progress())
         .unmap(pos);
-    if state.shell.power_open && shell::power_menu_rect(w).contains(power_pos) {
+    if state.shell.power_open && shell::power_menu_rect(w, h).contains(power_pos) {
         return Target::Shell(
-            shell::power_row_at(w, power_pos)
+            shell::power_row_at(w, h, power_pos)
                 .map(Control::Power)
                 .unwrap_or(Control::Block),
         );
@@ -117,8 +145,11 @@ pub(super) fn target(state: &State, pos: Point<f64, Logical>) -> Target {
                 .unmap(pos),
         )));
     }
-    if state.shell.quick_settings_open && !state.shell.shade_content_visible(w, h, pos) {
-        return Target::Shell(Control::Block);
+    if state.shell.quick_settings_open {
+        let Some(point) = state.shell.shade_content_point(w, h, pos) else {
+            return Target::Shell(Control::Block);
+        };
+        qs_pos = point;
     }
     if state.shell.quick_settings_open
         && shell::shade_split(w)
@@ -166,7 +197,12 @@ pub(super) fn target(state: &State, pos: Point<f64, Logical>) -> Target {
         if let Some(action) = shell::shade_header_hit(w, h, qs_pos) {
             return Target::Shell(Control::ShadeHeader(action));
         }
-        if qs_pos.y < f64::from(shell::quick_settings_rect(w, h).y + shell::quick_tiles_top()) {
+        let content_top = if state.shell.connection_page.is_some() {
+            shell::connection_content_top()
+        } else {
+            shell::quick_tiles_top()
+        };
+        if qs_pos.y < f64::from(shell::quick_settings_rect(w, h).y + content_top) {
             return Target::Shell(Control::Block);
         }
         if state.shell.notifications_open && !shell::shade_split(w) {
@@ -179,15 +215,10 @@ pub(super) fn target(state: &State, pos: Point<f64, Logical>) -> Target {
             );
         }
         if let Some(page) = state.shell.connection_page {
-            if (qs_pos.y as f32)
-                < shell::quick_settings_rect(w, h).y + shell::quick_tiles_top() + 40.0
-            {
+            if (qs_pos.y as f32) < shell::quick_settings_rect(w, h).y + content_top + 40.0 {
                 return Target::Shell(Control::ConnectionSettings);
             }
-            let row = ((qs_pos.y as f32
-                - shell::quick_settings_rect(w, h).y
-                - shell::quick_tiles_top()
-                - 48.0
+            let row = ((qs_pos.y as f32 - shell::quick_settings_rect(w, h).y - content_top - 48.0
                 + state.shell.shade_scroll)
                 / config::design().power.row_height)
                 .floor();
@@ -214,7 +245,9 @@ pub(super) fn target(state: &State, pos: Point<f64, Logical>) -> Target {
             };
             return Target::Shell(chip.map(Control::Chip).unwrap_or(Control::Block));
         }
-        if shell::shade_style_button(shell::quick_settings_rect(w, h)).contains(qs_pos) {
+        if !shell::smart_dock()
+            && shell::shade_style_button(shell::quick_settings_rect(w, h)).contains(qs_pos)
+        {
             return Target::Shell(Control::AppearancePage);
         }
         for action in [QuickAction::Wifi, QuickAction::Bluetooth] {
@@ -232,8 +265,15 @@ pub(super) fn target(state: &State, pos: Point<f64, Logical>) -> Target {
             .unwrap_or(Control::Block);
         return Target::Shell(control);
     }
-    if !fullscreen && !shell::tablet_mode() {
-        if shell::topbar_rect(w).contains(pos) {
+    if !state.shell.launcher_open
+        && !state.shell.quick_settings_open
+        && (state.shell.launcher_progress() > 0.001
+            || state.shell.quick_settings_progress() > 0.001)
+    {
+        return Target::Shell(Control::Block);
+    }
+    if !fullscreen {
+        if !shell::tablet_mode() && !shell::smart_dock() && shell::topbar_rect(w).contains(pos) {
             return Target::Shell(
                 shell::topbar_hit(w, pos)
                     .map(Control::Top)
@@ -267,10 +307,13 @@ pub(super) fn target(state: &State, pos: Point<f64, Logical>) -> Target {
     }
     Target::Desktop
 }
+fn smart_tray_visible(state: &State, fullscreen: bool) -> bool {
+    shell::smart_dock() && (!fullscreen || state.overview.visible())
+}
 pub(super) fn dismiss_outside(state: &mut State, pos: Point<f64, Logical>) {
     let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
-    let top = if shell::tablet_mode() {
-        shell::statusbar_hit(w, pos).map(|a| {
+    let top = if shell::tablet_mode() || shell::smart_dock() {
+        shell::system_area_hit(w, h, pos).map(|a| {
             if a == shell::StatusAction::Clock {
                 TopAction::Clock
             } else {
@@ -288,14 +331,14 @@ pub(super) fn dismiss_outside(state: &mut State, pos: Point<f64, Logical>) {
     }
     let power_pos = state
         .shell
-        .power_placement(w, state.shell.power_progress())
+        .power_placement(w, h, state.shell.power_progress())
         .unmap(pos);
     let brightness_pos = state
         .shell
         .brightness_placement(w, state.shell.brightness_progress())
         .unmap(pos);
     if state.shell.power_open
-        && !shell::power_menu_rect(w).contains(power_pos)
+        && !shell::power_menu_rect(w, h).contains(power_pos)
         && top != Some(TopAction::Power)
     {
         state.shell.set_power_open(false);
@@ -415,6 +458,9 @@ pub(super) fn press(state: &mut State, control: Control, pos: Point<f64, Logical
         }
         Control::Top(action) => {
             state.shell.press_top = Some(action);
+            if shell::tablet_mode() && action == TopAction::Home {
+                return;
+            }
             (PressKey::Top(action), shell::topbar_button_rect(w, action))
         }
         Control::Dock(i) => {
@@ -439,7 +485,7 @@ pub(super) fn press(state: &mut State, control: Control, pos: Point<f64, Logical
         }
         Control::Power(i) => {
             state.shell.press_power = Some(i);
-            (PressKey::Power(i), shell::power_row_rect(w, i))
+            (PressKey::Power(i), shell::power_row_rect(w, h, i))
         }
         Control::Launcher(LauncherHit::Tile(i)) => {
             state.shell.press_launch = Some(i);
@@ -485,8 +531,8 @@ pub(super) fn press(state: &mut State, control: Control, pos: Point<f64, Logical
                 + shell::floating_dock_padding(),
         ),
         Control::Power(_) => (
-            rect.x - shell::power_menu_rect(w).x + design.shadow.padding + rect.w / 2.0,
-            rect.y - shell::power_menu_rect(w).y + design.shadow.padding + rect.h / 2.0,
+            rect.x - shell::power_menu_rect(w, h).x + design.shadow.padding + rect.w / 2.0,
+            rect.y - shell::power_menu_rect(w, h).y + design.shadow.padding + rect.h / 2.0,
         ),
         _ => (
             rect.x - shell::quick_settings_rect(w, h).x + design.shadow.padding + rect.w / 2.0,

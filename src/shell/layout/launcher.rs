@@ -7,7 +7,22 @@ pub fn launcher_card(win_w: f32, win_h: f32) -> RectF {
             x: sheet_inset(win_w),
             y: top_inset() + sheet_inset(win_w),
             w: (win_w - 2.0 * sheet_inset(win_w)).max(1.0),
-            h: (win_h - top_inset() - bottom_inset() - 2.0 * sheet_inset(win_w)).max(1.0),
+            h: (win_h - top_inset() - 2.0 * sheet_inset(win_w)).max(1.0),
+        };
+    }
+    if smart_dock() {
+        let gap = 8.0f32.min(win_w / 8.0).min(win_h / 8.0);
+        let bottom = (win_h - bottom_inset() - gap).max(1.0);
+        let h = design
+            .launcher
+            .max_height
+            .min(620.0)
+            .min((bottom - gap).max(1.0));
+        return RectF {
+            x: gap,
+            y: bottom - h,
+            w: (win_w - 2.0 * gap).clamp(1.0, 640.0),
+            h,
         };
     }
     let available_w = (win_w - 2.0 * design.launcher.margin_x).max(1.0);
@@ -37,7 +52,13 @@ pub fn launcher_card(win_w: f32, win_h: f32) -> RectF {
 pub fn search_rect(win_w: f32, win_h: f32) -> RectF {
     let design = crate::config::design();
     let card = launcher_card(win_w, win_h);
-    let width = (card.w.min(design.launcher.width) - 2.0 * design.launcher.search_inset_x).max(1.0);
+    let available =
+        (card.w.min(design.launcher.width) - 2.0 * design.launcher.search_inset_x).max(1.0);
+    let width = if tablet_mode() && design.launcher.fullscreen {
+        available.min(960.0)
+    } else {
+        available
+    };
     RectF {
         x: card.x + (card.w - width) / 2.0,
         y: card.y + design.launcher.search_inset_y,

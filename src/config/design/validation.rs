@@ -11,7 +11,53 @@ pub(super) fn validate(d: &Design, doc: &DocumentMut) -> io::Result<()> {
             Err(invalid(message))
         }
     }
-    require(d.schema_version == 1, "unsupported design schema_version")?;
+    require(
+        matches!(d.schema_version, 1 | 2),
+        "unsupported design schema_version",
+    )?;
+    require(
+        matches!(d.appearance.palette_source.as_str(), "dms" | "local")
+            && matches!(d.appearance.dms_mode.as_str(), "auto" | "light" | "dark"),
+        "invalid palette source or DMS mode",
+    )?;
+    require(
+        (1..=500).contains(&d.notifications.history_limit)
+            && d.notifications.default_seconds <= 3600,
+        "invalid notification history or timeout",
+    )?;
+    let mut keys = std::collections::HashSet::new();
+    require(
+        d.shortcuts.len() == 7
+            && [
+                "home", "launcher", "shade", "overview", "terminal", "theme", "close",
+            ]
+            .iter()
+            .all(|name| {
+                d.shortcuts.get(*name).is_some_and(|k| {
+                    (matches!(k.as_str(), "Tab" | "Return")
+                        || (k.len() == 1 && k.as_bytes()[0].is_ascii_lowercase()))
+                        && keys.insert(k)
+                })
+            }),
+        "shortcuts require distinct lowercase letters, Tab or Return",
+    )?;
+    let dock = &d.smart_dock;
+    let mut items = std::collections::HashSet::new();
+    require(
+        (32.0..=128.0).contains(&dock.height)
+            && (16.0..=dock.height).contains(&dock.icon_size)
+            && (0.0..=32.0).contains(&dock.gap),
+        "invalid Smart Dock dimensions",
+    )?;
+    require(
+        dock.tray.iter().all(|v| {
+            matches!(
+                v.as_str(),
+                "clock" | "notifications" | "wifi" | "bluetooth" | "battery"
+            ) && items.insert(v)
+        }),
+        "unknown or duplicate tray item",
+    )?;
     require(
         (2.0..=30.0).contains(&d.input.touchpad.scroll_friction)
             && (20.0..=300.0).contains(&d.input.touchpad.swipe_distance),
@@ -54,8 +100,18 @@ pub(super) fn validate(d: &Design, doc: &DocumentMut) -> io::Result<()> {
         "invalid appearance.seed",
     )?;
     require(
-        matches!(d.navigation.mode.as_str(), "tablet" | "desktop"),
+        matches!(
+            d.navigation.mode.as_str(),
+            "tablet" | "desktop" | "smart_dock"
+        ),
         "navigation.mode must be tablet or desktop",
+    )?;
+    require(
+        matches!(
+            d.navigation.visual_profile.as_str(),
+            "pixel_tablet_2025" | "custom"
+        ),
+        "navigation.visual_profile must be pixel_tablet_2025 or custom",
     )?;
     require(
         d.navigation.width >= 4.0 * d.navigation.height,
@@ -260,7 +316,7 @@ fn numbers(item: &Item, path: &str) -> io::Result<()> {
             return Err(invalid(format!("{path} must be at least 1")));
         }
     } else if let Some(array) = item.as_array() {
-        if path.ends_with("_icons") {
+        if path.ends_with("_icons") || path == ".smart_dock.tray" {
             return Ok(());
         }
         for value in array {

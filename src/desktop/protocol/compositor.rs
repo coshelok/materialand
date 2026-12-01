@@ -36,14 +36,18 @@ impl CompositorHandler for State {
             window.on_commit();
             if let Some(toplevel) = window.toplevel() {
                 if !toplevel.is_initial_configure_sent() {
+                    self.prepare_initial_tablet_window(&window);
                     toplevel.send_configure();
                 }
             }
             if self.window_has_content(&window) {
+                self.commit_mode_placement(&window);
                 if !self.window_props(&window).minimized {
                     if self.windows.space.element_location(&window).is_none() {
                         self.overview.close(self.shell.reduce_motion);
-                        let location = self.next_location();
+                        let location = self
+                            .initial_tablet_location(&window)
+                            .unwrap_or_else(|| self.next_location());
                         self.windows
                             .space
                             .map_element(window.clone(), location, false);
@@ -58,6 +62,7 @@ impl CompositorHandler for State {
             } else {
                 self.windows.space.unmap_elem(&window);
                 self.shell.on_window_destroyed(&window);
+                self.windows.pending_mode.remove(&window);
                 if self.windows.focused.as_ref() == Some(&window) {
                     let next = self.windows.space.elements().last().cloned();
                     let serial = self.next_serial();

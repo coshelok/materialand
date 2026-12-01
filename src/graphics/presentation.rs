@@ -23,6 +23,11 @@ pub fn send_frames_all(state: &State) {
             }
         }
     }
+    for window in &state.windows.order {
+        if state.shell.departure_pose(window).is_some() && !windows.contains(window) {
+            windows.push(window.clone());
+        }
+    }
     for window in &windows {
         if !state.window_has_content(window) {
             continue;

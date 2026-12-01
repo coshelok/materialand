@@ -98,6 +98,7 @@ impl Backend {
             manager,
             renderer,
             output: OutputState {
+                rollback: None,
                 drm: drm_output,
                 crtc,
                 connector,
@@ -118,15 +119,18 @@ impl Backend {
             if gpu.dev_id != device_id {
                 return;
             }
-            let current = Some((gpu.output.connector, gpu.output.crtc, gpu.output.mode));
-            if pick_connector(gpu.manager.device()) == current {
+            if pick_connector(gpu.manager.device()).is_some_and(|(connector, crtc, _)| {
+                connector == gpu.output.connector && crtc == gpu.output.crtc
+            }) {
                 if let Ok(info) = gpu
                     .manager
                     .device()
                     .get_connector(gpu.output.connector, false)
                 {
                     let (name, physical) = connector_identity(&info);
-                    if state.output_identity_matches(&name, &physical) {
+                    if info.modes().contains(&gpu.output.mode)
+                        && state.output_identity_matches(&name, &physical)
+                    {
                         return;
                     }
                 }
@@ -161,6 +165,91 @@ fn physical_size(size: Option<(u32, u32)>) -> (i32, i32) {
     }
 }
 
+impl Gpu {
+    fn switch_timing(&mut self, state: &mut State, mode: control::Mode) -> Result<(), String> {
+        let mut elements: DrmOutputRenderElements<GlesRenderer, ui::UiElement> =
+            DrmOutputRenderElements::new();
+        elements.add_output(
+            &self.output.crtc,
+            smithay::backend::renderer::Color32F::BLACK,
+            std::iter::empty(),
+        );
+        self.output
+            .drm
+            .use_mode(mode, &mut self.renderer, &elements)
+            .map_err(|e| e.to_string())?;
+        self.output.mode = mode;
+        state.set_output_mode(to_output_mode(mode));
+        Ok(())
+    }
+    pub(super) fn revert_expired(&mut self, state: &mut State) -> bool {
+        if let Some((deadline, original)) = self.output.rollback {
+            if Instant::now() >= deadline {
+                match self.switch_timing(state, original) {
+                    Ok(()) => self.output.rollback = None,
+                    Err(e) => {
+                        tracing::warn!(%e,"retrying display mode rollback");
+                        self.output.rollback =
+                            Some((Instant::now() + Duration::from_secs(1), original));
+                    }
+                }
+                return true;
+            }
+        }
+        false
+    }
+    pub(super) fn settings(
+        &mut self,
+        args: &serde_json::Value,
+        state: &mut State,
+    ) -> Result<serde_json::Value, String> {
+        use serde_json::json;
+        let info = self
+            .manager
+            .device()
+            .get_connector(self.output.connector, false)
+            .map_err(|e| e.to_string())?;
+        let triple = |mode: control::Mode| {
+            let m = to_output_mode(mode);
+            [m.size.w, m.size.h, m.refresh]
+        };
+        match args["op"].as_str() {
+            Some("display") => {
+                let [width, height, refresh] = triple(self.output.mode);
+                let mut modes: Vec<_> = info.modes().iter().copied().map(triple).collect();
+                modes.sort_unstable();
+                modes.dedup();
+                Ok(
+                    json!({"width":width,"height":height,"refresh":refresh,"modes":modes,"nested":false,"pending":self.output.rollback.is_some()}),
+                )
+            }
+            Some("mode") => {
+                let requested: [i32; 3] =
+                    serde_json::from_value(args["mode"].clone()).map_err(|e| e.to_string())?;
+                let mode = info
+                    .modes()
+                    .iter()
+                    .find(|m| triple(**m) == requested)
+                    .ok_or("unsupported display timing")?;
+                let original = self
+                    .output
+                    .rollback
+                    .map_or(self.output.mode, |(_, mode)| mode);
+                self.switch_timing(state, *mode)?;
+                self.output.rollback = Some((Instant::now() + Duration::from_secs(15), original));
+                Ok(json!(true))
+            }
+            Some("confirm") => {
+                self.output
+                    .rollback
+                    .take()
+                    .ok_or("no unconfirmed display mode")?;
+                Ok(json!(true))
+            }
+            _ => Err("unknown settings request".into()),
+        }
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

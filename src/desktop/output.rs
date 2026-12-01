@@ -44,6 +44,7 @@ impl State {
             return;
         }
         crate::input::cancel_swipe(self);
+        self.shell.clear_departures();
         self.display.size = mode.size.to_logical(1);
         self.display.handle.change_current_state(
             Some(mode),
@@ -60,8 +61,13 @@ impl State {
             .cursor
             .y
             .clamp(0.0, f64::from((self.display.size.h - 1).max(0)));
+        self.reflow_work_area();
+    }
+    pub fn reflow_work_area(&mut self) {
         self.reflow_split();
         self.windows.pending_resize.clear();
+        self.windows.pending_mode.clear();
+        self.shell.clear_geometry_transitions();
         let windows: Vec<_> = self.windows.props.keys().cloned().collect();
         for window in windows {
             let props = self.window_props(&window);
@@ -74,12 +80,19 @@ impl State {
             };
             if let Some(area) = area {
                 if let Some(top) = window.toplevel() {
-                    top.with_pending_state(|s| s.size = Some(area.size));
-                    top.send_configure();
+                    let from = self.mode_transition_origin(&window);
+                    top.with_pending_state(|s| {
+                        s.size = Some(area.size);
+                        s.bounds = Some(area.size);
+                    });
+                    let serial = top.send_configure();
+                    self.queue_mode_placement(&window, serial, area.loc, from);
                 }
                 if props.minimized {
                     self.props_mut(&window).minimized_location = Some(area.loc);
-                } else if self.windows.space.element_location(&window).is_some() {
+                } else if !self.windows.pending_mode.contains_key(&window)
+                    && self.windows.space.element_location(&window).is_some()
+                {
                     self.windows.space.map_element(window, area.loc, false);
                 }
             } else if let Some(location) = self.windows.space.element_location(&window) {
@@ -88,6 +101,14 @@ impl State {
             }
         }
         self.windows.space.refresh();
+        let home = self.windows.space.elements().next().is_none();
+        self.shell.reflow_dock(
+            self.display.size.w as f32,
+            self.display.size.h as f32,
+            home,
+            self.overview.visible(),
+            &crate::input::dock_items(self),
+        );
         self.shell.mark_dirty();
     }
 }

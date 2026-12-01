@@ -37,7 +37,7 @@ impl State {
         );
         let _output_global = output.create_global::<Self>(&dh);
         let mode = Mode {
-            size: (1280, 800).into(),
+            size: (1920, 1080).into(),
             refresh: 60000,
         };
         output.set_preferred(mode);
@@ -106,8 +106,7 @@ impl State {
         } else {
             spec.light()
         };
-        let mut shell = Shell::new(apps, spec);
-        shell.set_theme_switch(theme.is_dark);
+        let shell = Shell::new(apps, spec);
         State {
             services: Default::default(),
             notifications: Default::default(),
@@ -137,7 +136,7 @@ impl State {
             },
             display: DisplayModel {
                 handle: output,
-                size: (1280, 800).into(),
+                size: (1920, 1080).into(),
             },
             display_handle: dh.clone(),
             session_mode: false,
@@ -147,6 +146,7 @@ impl State {
             fonts,
             theme,
             theme_spec: spec,
+            using_dms_palette: false,
             appearance_writer: Default::default(),
             running: true,
             start_time: Instant::now(),

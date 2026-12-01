@@ -6,6 +6,7 @@ pub enum BindingKey {
     Char(char),
     /// The main Return/Enter key.
     Return,
+    Tab,
 }
 
 /// The action a shell chord performs.
@@ -16,51 +17,30 @@ pub enum BindingAction {
     Terminal,
     ToggleTheme,
     CloseWindow,
+    Overview,
+    Shade,
 }
 
-/// A keyboard chord the shell owns; every other key goes to the focused
-/// client. `logo` is the Super/Windows key.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct KeyBinding {
-    pub logo: bool,
-    pub key: BindingKey,
-    pub action: BindingAction,
-}
-
-/// The compositor's chords, checked in order. Keeping them in one table makes
-/// the set testable and the README list easy to audit.
-pub const KEY_BINDINGS: &[KeyBinding] = &[
-    KeyBinding {
-        logo: true,
-        key: BindingKey::Char('h'),
-        action: BindingAction::Home,
-    },
-    KeyBinding {
-        logo: true,
-        key: BindingKey::Char('p'),
-        action: BindingAction::Launcher,
-    },
-    KeyBinding {
-        logo: true,
-        key: BindingKey::Return,
-        action: BindingAction::Terminal,
-    },
-    KeyBinding {
-        logo: true,
-        key: BindingKey::Char('d'),
-        action: BindingAction::ToggleTheme,
-    },
-    KeyBinding {
-        logo: true,
-        key: BindingKey::Char('q'),
-        action: BindingAction::CloseWindow,
-    },
-];
-
-/// The action `key` triggers with the given Super state, if the shell owns it.
 pub fn binding_for(logo: bool, key: BindingKey) -> Option<BindingAction> {
-    KEY_BINDINGS
-        .iter()
-        .find(|binding| binding.logo == logo && binding.key == key)
-        .map(|binding| binding.action)
+    if !logo {
+        return None;
+    }
+    let design = super::design();
+    let mut buf = [0; 4];
+    let value = match key {
+        BindingKey::Char(c) => c.encode_utf8(&mut buf),
+        BindingKey::Return => "Return",
+        BindingKey::Tab => "Tab",
+    };
+    let (name, _) = design.shortcuts.iter().find(|(_, v)| v.as_str() == value)?;
+    match name.as_str() {
+        "home" => Some(BindingAction::Home),
+        "launcher" => Some(BindingAction::Launcher),
+        "shade" => Some(BindingAction::Shade),
+        "overview" => Some(BindingAction::Overview),
+        "terminal" => Some(BindingAction::Terminal),
+        "theme" => Some(BindingAction::ToggleTheme),
+        "close" => Some(BindingAction::CloseWindow),
+        _ => None,
+    }
 }

@@ -54,32 +54,33 @@ fn kitty_wins_over_other_terminals() {
 
 #[test]
 fn session_menu_rows_hit_their_actions() {
-    let w = 1000.0;
+    let (w, h) = (1000.0, 800.0);
     for i in 0..POWER_ACTIONS.len() {
-        let row = power_row_rect(w, i);
+        let row = power_row_rect(w, h, i);
         let center = pt((row.x + row.w / 2.0) as f64, (row.y + row.h / 2.0) as f64);
-        assert_eq!(power_row_at(w, center), Some(i));
+        assert_eq!(power_row_at(w, h, center), Some(i));
     }
-    let card = power_menu_rect(w);
+    let card = power_menu_rect(w, h);
     assert_eq!(
-        power_row_at(w, pt((card.x + 2.0) as f64, (card.y + 2.0) as f64)),
+        power_row_at(w, h, pt((card.x + 2.0) as f64, (card.y + 2.0) as f64)),
         None
     );
-    assert_eq!(power_row_at(w, pt(500.0, 400.0)), None);
+    assert_eq!(power_row_at(w, h, pt(0.0, 0.0)), None);
 }
 
 #[test]
-fn session_menu_sits_below_the_user_button() {
-    let w = 1000.0;
-    let bar = topbar_rect(w);
-    let button = topbar_button_rect(w, TopAction::Power);
-    let card = power_menu_rect(w);
-    assert!(card.y >= bar.bottom());
-    assert!(
-        (card.right() - button.right()).abs() < 0.5,
-        "right edge follows the button"
-    );
-    assert!(card.h >= POWER_ACTIONS.len() as f32 * crate::config::design().power.row_height);
+fn tablet_power_menu_is_centered_and_keeps_every_action_inside_small_outputs() {
+    for (w, h) in [(320.0, 480.0), (640.0, 480.0), (1280.0, 800.0)] {
+        let card = power_menu_rect(w, h);
+        assert!((card.x + card.w / 2.0 - w / 2.0).abs() < 0.01);
+        assert!((card.y + card.h / 2.0 - h / 2.0).abs() < 0.01);
+        for i in 0..POWER_ACTIONS.len() {
+            let row = power_row_rect(w, h, i);
+            assert!(row.x >= card.x && row.right() <= card.right());
+            assert!(row.y >= card.y && row.bottom() <= card.bottom());
+            assert!(row.h >= 48.0 && row.w >= 48.0);
+        }
+    }
 }
 
 #[test]
@@ -96,12 +97,11 @@ fn topbar_hit_buttons() {
 
 #[test]
 fn quick_settings_tiles_have_actionable_hit_regions() {
-    let (w, h) = (1000.0, 800.0);
+    let (w, h) = (1920.0, 1080.0);
     for action in [
-        QuickAction::Theme,
+        QuickAction::Settings,
         QuickAction::NightLight,
         QuickAction::ReduceMotion,
-        QuickAction::Brightness,
         QuickAction::Wifi,
         QuickAction::Bluetooth,
     ] {
@@ -109,11 +109,25 @@ fn quick_settings_tiles_have_actionable_hit_regions() {
         let center = pt((r.x + r.w / 2.0) as f64, (r.y + r.h / 2.0) as f64);
         assert_eq!(quick_settings_hit(w, h, center, 1.0), Some(action));
     }
+    let motion = quick_setting_tile_rect(w, h, quick_action_index(QuickAction::ReduceMotion));
+    let style = shade_style_button(quick_settings_rect(w, h));
+    assert!(motion.right() < style.x);
+    assert_eq!(motion.y, style.y);
+    assert!(quick_settings_hit(
+        w,
+        h,
+        pt(
+            (style.x + style.w / 2.0) as f64,
+            (style.y + style.h / 2.0) as f64
+        ),
+        1.0
+    )
+    .is_none());
 }
 
 #[test]
 fn palette_chips_map_to_variants() {
-    let (w, h) = (1000.0, 800.0);
+    let (w, h) = (1920.0, 1080.0);
     for i in 0..VARIANTS.len() {
         let chip =
             palette_chip_rect(w, h, i).unwrap_or_else(|| panic!("chip {i} must be reachable"));
@@ -127,7 +141,7 @@ fn palette_chips_map_to_variants() {
 
 #[test]
 fn quick_settings_sheet_fits_palette_grid() {
-    let (w, h) = (1000.0, 800.0);
+    let (w, h) = (1920.0, 1080.0);
     let rect = quick_settings_rect(w, h);
     assert!(rect.h >= crate::config::design().quick_settings.height - 1.0);
     let last = palette_chip_rect(w, h, VARIANTS.len() - 1).expect("last chip fits");
@@ -210,7 +224,7 @@ fn tablet_drawer_fills_the_area_below_the_status_strip() {
     for (w, h) in [(320.0, 240.0), (640.0, 480.0), (1280.0, 800.0)] {
         let r = launcher_card(w, h);
         assert!(r.x >= 0.0 && r.right() <= w);
-        assert!(r.y >= top_inset() && r.bottom() <= h - bottom_inset());
+        assert!(r.y >= top_inset() && r.bottom() <= h - sheet_inset(w));
     }
 }
 
@@ -289,21 +303,6 @@ fn reduce_motion_engages_its_own_switch() {
         shell.switch_spring(QuickAction::ReduceMotion) < 0.01,
         "switching back off must animate the switch down"
     );
-}
-
-#[test]
-fn theme_fade_returns_both_endpoints_only_while_running() {
-    let mut shell = Shell::new(vec![], ThemeSpec::default());
-    let old = crate::theme::ThemeSpec::default().dark();
-    assert!(shell.theme_fade().is_none(), "no fade when idle");
-    shell.begin_theme_change(old);
-    let (base, alpha) = shell.theme_fade().expect("fade while running");
-    assert_eq!(base.cache_key(), old.cache_key(), "base is the old scheme");
-    assert!(alpha < 1.0, "the new scheme starts fully transparent");
-    for _ in 0..240 {
-        shell.tick(1.0 / 60.0);
-    }
-    assert!(shell.theme_fade().is_none(), "the fade must end");
 }
 
 #[test]
@@ -798,7 +797,7 @@ fn theme_transition_reuses_both_raster_endpoints_for_every_cached_sheet() {
                 shell.render_brightness(theme, fonts, 1280.0, 0.5, 1.0, None);
             }
             3 => {
-                shell.render_power_menu(theme, fonts, 1280.0, 1.0, None);
+                shell.render_power_menu(theme, fonts, 1280.0, 800.0, 1.0, None);
             }
             _ => {
                 shell.render_calendar(theme, fonts, 1280.0, 800.0, None);

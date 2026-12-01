@@ -159,3 +159,87 @@ fn analytic_spring_handles_stalls_and_invalid_steps_without_poisoning_state() {
         assert_eq!(spring.value(), 1.0);
     }
 }
+
+#[test]
+fn panel_retarget_preserves_pose_and_momentum() {
+    let mut spring = Spring::at(0.0, 380.0, 0.72);
+    spring.set_panel_target(true, 380.0, 0.72);
+    spring.step_panel(0.04);
+    let before = spring.value();
+    let mut uninterrupted = spring;
+    spring.set_panel_target(false, 380.0, 0.72);
+    assert_eq!(spring.value(), before);
+    let dt = 0.00001;
+    spring.step_panel(dt);
+    uninterrupted.step_panel(dt);
+    let old_velocity = (uninterrupted.value() - before) / dt;
+    let new_velocity = (spring.value() - before) / dt;
+    assert!(old_velocity > 0.0 && (old_velocity - new_velocity).abs() < 0.02);
+    for _ in 0..10 {
+        spring.step_panel(0.008);
+    }
+    let before = spring.value();
+    spring.set_panel_target(true, 380.0, 0.72);
+    assert_eq!(spring.value(), before);
+    for _ in 0..240 {
+        spring.step_panel(1.0 / 120.0);
+    }
+    assert_eq!(spring.value(), 1.0);
+}
+
+#[test]
+fn panel_exit_does_not_reappear_even_after_fast_flings() {
+    for hz in [30, 60, 90, 120, 144, 240, 360] {
+        for velocity in [0.0, -4.0, -40.0] {
+            let mut spring = Spring::at(0.15, 380.0, 0.72);
+            spring.set_panel_target(false, 380.0, 0.72);
+            spring.set_velocity(velocity);
+            let mut previous = spring.value();
+            for _ in 0..hz * 2 {
+                spring.step_panel(1.0 / hz as f32);
+                assert!(spring.value() >= 0.0 && spring.value() <= previous);
+                previous = spring.value();
+            }
+            assert_eq!(spring.value(), 0.0);
+            assert!(spring.settled());
+        }
+    }
+}
+
+#[test]
+fn panel_direction_changes_are_independent_of_frame_partitioning() {
+    let advance = |s: &mut Spring, count: usize, dt: f32| {
+        for _ in 0..count {
+            s.step_panel(dt);
+        }
+    };
+    let mut reference = Spring::at(0.0, 380.0, 0.72);
+    reference.set_panel_target(true, 380.0, 0.72);
+    advance(&mut reference, 1, 0.1);
+    reference.set_panel_target(false, 380.0, 0.72);
+    advance(&mut reference, 1, 0.1);
+    reference.set_panel_target(true, 380.0, 0.72);
+    advance(&mut reference, 1, 0.1);
+    for count in [3, 6, 9, 12, 24, 36] {
+        let mut actual = Spring::at(0.0, 380.0, 0.72);
+        for open in [true, false, true] {
+            actual.set_panel_target(open, 380.0, 0.72);
+            advance(&mut actual, count, 0.1 / count as f32);
+        }
+        assert!((actual.value() - reference.value()).abs() < 0.00001);
+    }
+}
+
+#[test]
+fn opacity_has_soft_endpoints_and_never_follows_overshoot() {
+    assert_eq!(smooth_opacity(-0.1), 0.0);
+    assert_eq!(smooth_opacity(1.1), 1.0);
+    assert!(smooth_opacity(0.01) < 0.00002);
+    assert!(1.0 - smooth_opacity(0.99) < 0.00002);
+    let mut last = 0.0;
+    for i in 0..=1000 {
+        let value = smooth_opacity(i as f32 / 1000.0);
+        assert!((0.0..=1.0).contains(&value) && value >= last);
+        last = value;
+    }
+}

@@ -36,4 +36,7 @@ mod design;
 pub use design::check_file as check_design_file;
 pub use design::compact_file as compact_config_file;
 pub use design::initialize_file as initialize_design_file;
-pub use design::{built_in_design, design, initialize_design, DEFAULT_CONFIG};
+pub use design::{
+    built_in_design, design, initialize_design, install_design, settings_document, Design,
+    DEFAULT_CONFIG, DESIGN_GENERATION,
+};

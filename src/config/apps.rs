@@ -95,6 +95,20 @@ pub fn scan_apps() -> Vec<AppEntry> {
         }
     }
 
+    if let Ok(exe) = std::env::current_exe() {
+        let escaped = exe
+            .to_string_lossy()
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace('%', "%%");
+        apps.push(AppEntry {
+            name: "Materialand Settings".into(),
+            exec: format!("\"{escaped}\" --settings"),
+            icon: "preferences-system".into(),
+            terminal: false,
+            desktop_file: Some("org.materialand.Settings.desktop".into()),
+        });
+    }
     apps.sort_by_key(|a| a.name.to_lowercase());
     apps
 }
@@ -161,6 +175,27 @@ pub(super) fn parse_desktop(path: &Path) -> Option<AppEntry> {
 /// Map an application id / title / icon name to a Material Symbols icon name.
 pub fn icon_for_key(key: &str) -> &'static str {
     let k = key.to_lowercase();
+    // Explicit Material names must survive category inference unchanged.
+    // Desktop icon-theme paths still fall through to the heuristics below.
+    match k.as_str() {
+        "description" => return "description",
+        "movie" => return "movie",
+        "map" => return "map",
+        "schedule" => return "schedule",
+        "person" => return "person",
+        "photo_camera" => return "photo_camera",
+        "download" => return "download",
+        "mic" => return "mic",
+        "help" => return "help",
+        "palette" => return "palette",
+        "edit" => return "edit",
+        "lock" => return "lock",
+        "cloud" => return "cloud",
+        "menu_book" => return "menu_book",
+        "wifi" => return "wifi",
+        "accessibility" => return "accessibility",
+        _ => {}
+    }
     let has = |s: &str| k.contains(s);
     if has("terminal")
         || has("foot")
@@ -202,7 +237,7 @@ pub fn icon_for_key(key: &str) -> &'static str {
         "description"
     } else if has("calendar") {
         "calendar_month"
-    } else if has("chat") || has("discord") || has("telegram") || has("slack") {
+    } else if has("chat") || k == "messages" || has("discord") || has("telegram") || has("slack") {
         "chat"
     } else {
         "apps"

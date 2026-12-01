@@ -15,6 +15,7 @@ impl Shell {
         let key = KeyHash::new()
             .u64(theme.cache_key())
             .str(&self.calendar.now.date_text())
+            .str(&self.clock)
             .u32(w as u32)
             .u32(h as u32)
             .u32(self.home.page as u32)
@@ -118,6 +119,39 @@ impl Shell {
             );
             if let Some(layer) = LayerFrame::clipped(buffer, rect, layout.grid, placement) {
                 frame.pieces.push((layer, 1.0));
+            }
+        }
+        // Home recedes as a single surface under All apps. All content uses the
+        // same uniform transform; this follows drag progress in either direction.
+        if tablet_mode() {
+            let progress = self.launcher_progress().clamp(0.0, 1.0);
+            if progress > 0.0 {
+                let scale = 1.0 - 0.04 * progress;
+                let alpha = 1.0 - crate::motion::smooth_opacity(progress);
+                for (index, (layer, opacity)) in frame.pieces.iter_mut().enumerate() {
+                    layer.loc.x =
+                        f64::from(w / 2.0) + (layer.loc.x - f64::from(w / 2.0)) * f64::from(scale);
+                    layer.loc.y = f64::from(h / 2.0)
+                        + (layer.loc.y - f64::from(h / 2.0)) * f64::from(scale)
+                        - f64::from(24.0 * progress);
+                    let original = layer.size.unwrap_or_else(|| {
+                        debug_assert_eq!(index, 0);
+                        (layout.area.w.ceil() as i32, layout.area.h.ceil() as i32).into()
+                    });
+                    layer.size = Some(
+                        (
+                            (original.w as f32 * scale).round().max(1.0) as i32,
+                            (original.h as f32 * scale).round().max(1.0) as i32,
+                        )
+                            .into(),
+                    );
+                    *opacity *= alpha;
+                }
+            }
+        }
+        if tablet_mode() {
+            for (_, alpha) in &mut frame.pieces {
+                *alpha *= self.home_visibility.value().clamp(0.0, 1.0);
             }
         }
         frame

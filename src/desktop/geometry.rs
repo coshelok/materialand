@@ -56,14 +56,18 @@ impl State {
             .elements()
             .rev()
             .find(|window| self.window_has_content(window))
-            .is_some_and(|window| self.window_props(window).fullscreen)
+            .is_some_and(|window| self.window_presented_fullscreen(window))
     }
 
     pub fn available_area(&self) -> Rectangle<i32, Logical> {
         let design = crate::config::design();
         let top = crate::shell::top_inset() as i32;
-        let bottom =
-            crate::shell::bottom_inset() as i32 + design.window.workspace_bottom_gap as i32;
+        let bottom = crate::shell::bottom_inset() as i32
+            + if crate::shell::smart_dock() {
+                0
+            } else {
+                design.window.workspace_bottom_gap as i32
+            };
         let h = (self.display.size.h - top - bottom).max(1);
         Rectangle::new((0, top).into(), (self.display.size.w, h).into())
     }
@@ -76,7 +80,7 @@ impl State {
     pub fn window_frame_rect(&self, window: &Window) -> Option<crate::shell::RectF> {
         let geometry = self.windows.space.element_geometry(window)?;
         Some(
-            if !self.window_props(window).fullscreen && self.window_server_decor(window) {
+            if !self.window_presented_fullscreen(window) && self.window_server_decor(window) {
                 crate::shell::decor_layout(geometry).frame
             } else {
                 crate::shell::RectF {

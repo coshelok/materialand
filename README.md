@@ -1,22 +1,22 @@
 # MateriaLand
 
 An Android-inspired Wayland desktop for Linux, built with Rust and Smithay.
-Material You colors, rounded panels, and spring motion — on your desktop.
+Its default desktop follows Bliss OS Smart Dock, with Material colors from Dank Material Shell.
 
-[What's new in 0.6.0](docs/RELEASE_NOTES.md) · [Install](docs/INSTALLATION.md) · [Controls](docs/USAGE.md) · [Configure](docs/CONFIGURATION.md)
+[What's new in 0.7.0](docs/RELEASE_NOTES.md) · [Install](docs/INSTALLATION.md) · [Controls](docs/USAGE.md) · [Configure](docs/CONFIGURATION.md)
 
-| A home screen you arrange | Quick settings, light or dark |
-| :---: | :---: |
-| ![Light home screen with app shortcuts, tonal wallpaper, and search](docs/images/home-light.png) | ![Dark system shade with rounded quick settings and a separate notification column](docs/images/shade-dark.png) |
+| Smart Dock desktop | Settings |
+| --- | --- |
+| ![Smart Dock with the clock, desktop shortcuts and bottom taskbar](docs/images/smart-dock-home.png) | ![Settings opened from the system tray](docs/images/smart-dock-settings.png) |
 
-*Previews rendered by the shell with sample apps and service data; not live-session screenshots.*
+Full HD captures of the release binary running in a nested Wayland session.
 
-- **Make it yours.** Place shortcuts freely, keep empty spaces, and choose your palette.
-- **Move between apps.** Search the app drawer, browse recent windows, or pair two apps in split screen.
-- **Keep controls close.** Notifications, Wi-Fi, Bluetooth, brightness, and appearance in one shade.
+- Launch and pin apps on the left of the taskbar. Open notifications, radios and the calendar on the right.
+- Resizable apps open maximized above the taskbar. Fullscreen clients use the entire output.
+- Open **Settings** in the shade or app menu to configure the shell and PC devices. DMS supplies light and dark colors through its local export.
 
 <details>
-<summary><strong>See the spring motion</strong> — open, rebound, and reverse</summary>
+<summary><strong>See tablet-mode spring motion</strong> — open, rebound, and reverse</summary>
 
 <p align="center">
   <img src="docs/images/shade-motion.gif" width="560" alt="The shade opens with a gentle rebound, closes, then reverses into another opening">

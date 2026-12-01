@@ -5,7 +5,7 @@ pub fn dock_rect(win_w: f32, win_h: f32, items: usize) -> RectF {
     let (icon, gap) = dock_metrics(win_w, items);
     let w = items as f32 * icon + items.saturating_sub(1) as f32 * gap + 2.0 * design.dock.padding;
     RectF {
-        x: (win_w - w) / 2.0,
+        x: if smart_dock() { 0.0 } else { (win_w - w) / 2.0 },
         y: win_h - design.dock.height - design.dock.margin,
         w,
         h: design.dock.height,

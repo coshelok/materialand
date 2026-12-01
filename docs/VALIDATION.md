@@ -1,5 +1,23 @@
 # Validation
 
+## Smart Dock session check, 2026-12-01
+
+The release binary ran under Hyprland with `--nested`. A native GTK 4 test client recorded its configured surface size after each resize and xdg-toplevel state change. The taskbar was 56 logical pixels high.
+
+| Host output | Maximized | Fullscreen | After leaving fullscreen |
+| --- | --- | --- | --- |
+| 1920×1080 | 1920×1024 | 1920×1080 | 1920×1024 |
+| 1366×768 | 1366×712 | 1366×768 | 1366×712 |
+
+The same live client returned to 1920×1024 when the host returned to Full HD. Its 360×220 transient dialog remained floating. In the 1920×1080 home view, clicking (12,145) kept the calendar closed, and clicking (1250,145) opened it. The launcher, shade, Settings tile and Displays page were exercised with pointer input.
+
+Settings switched between the running DMS export's light and automatic dark modes. Sampling the lossless screenshots found the exported primary colors `#6750a4` and `#d0bcff`, as well as the corresponding surface and text roles. Direct KMS mode switching, hardware brightness and hardware device changes require a physical-seat run.
+
+
+Current visual acceptance uses **1920×1080 only**, in light and dark themes.
+Older multi-size visual sweeps are historical. Functional resize/protocol tests
+remain useful and are not a visual acceptance matrix.
+
 Run from the repository root:
 
 ```sh
@@ -21,7 +39,7 @@ cargo test --locked egl_reveal_preserves_pixels_clipping_scaling_and_shader_isol
 
 This checks shader compilation, radial and rounded clipping independently and together, antialiased edges, alpha blending, scaled/cropped sources, framebuffer orientation and shader state isolation. It does not measure physical display FPS. CPU regressions cover native-resolution refresh selection, 30–360 Hz/fractional animation intervals and retention of both cached theme endpoints.
 
-For sheet motion, run `cargo test --locked --offline write_expressive_motion_previews -- --ignored --nocapture` with ffmpeg installed. Inspect the videos and trajectory CSVs in `target/visual-audit`: opening, bounded rebound, closing and reversal before closing finishes. In a real session, also check rounded corners during scrolling, clicking both shade columns, rapid theme changes and reduced motion. The synthetic videos do not verify live frame pacing or gesture tracking.
+For sheet motion, run `cargo test --release --locked --offline write_expressive_motion_previews -- --ignored --nocapture` with ffmpeg installed. Inspect the videos and trajectory CSVs in `target/visual-audit`: opening, bounded rebound, closing and reversal before closing finishes. In a real session, also check rounded corners during scrolling, clicking both shade columns, rapid theme changes and reduced motion. The synthetic videos do not verify live frame pacing or gesture tracking.
 
 The generator also writes `expressive-shade-gesture.mp4`, which scripts a drag,
 hold and reversal through the shell progress API. Check that the contour expands
@@ -35,6 +53,31 @@ cargo test --locked egl_rounded_previews_preserve_clipping_transforms_and_shader
 ```
 
 It checks actual rounded clipping and alpha with scaled/cropped sources, both direct/nested framebuffer orientations, and shader isolation. Check real client snapshots, app identity/actions, neighboring card depth and upward dismissal in a normal session. Check the home search capsule, centered, width-limited home/drawer grids and available top-left cells, and full-height drawer/shade in both themes. Existing gesture ownership and split behavior must remain intact.
+
+## Tablet taskbar checks
+
+In both themes, check Home and normal windows at 1920×1080. The taskbar must stay inside the output, leave space for normal windows,
+and hide beneath the opening shade/drawer. Hold and reverse a gesture: the taskbar
+must follow the same progress and hidden buttons must not respond. In recents,
+use the taskbar to open the drawer and restore an app, including after entering
+recents from a fullscreen app. Check pin/unpin and Home actions with the mouse and
+Up/Down/Enter. Verify saved pins survive restart independently of home shortcuts.
+Tap the wide Home clock/date header to open the calendar; shrink the output and
+confirm all existing shortcuts remain reachable.
+
+
+### Home shelf and power modal
+
+On wide Home (at least 900×650), search sits left of the app row. Open an app,
+return Home, reverse during movement and enter recents: the app row must move
+continuously, its capsule must fade in away from Home, and hidden Home controls
+must not accept clicks. Rotate/shrink the output during this transition; icons
+must immediately fit the new output. Repeat with many pinned/running apps.
+
+Open Power from the shade. Verify its centered card at 1920×1080. Press outside, including with Reduce motion enabled:
+neither the press nor release may activate Home or a client. During dismissal,
+status and Home input remain blocked until the modal disappears. Verify actions
+only in an appropriate session; synthetic previews never invoke system power.
 
 ## Nested session
 
@@ -104,7 +147,7 @@ To generate 40 manual shell design previews in `target/visual-audit/` without ch
 cargo test --locked write_tablet_design_previews -- --ignored --nocapture
 ```
 
-The previews cover home, drawer, shade, notifications and recents in both themes at 320×640, 640×480, 1280×800 and 1920×1080. They use fixture applications, system status and labeled preview-client surfaces, with the same cropped layer geometry as rendering. They establish static layout, not animation frame pacing or real client behavior.
+The previews cover home, drawer, shade, notifications and recents in both themes at 1920×1080. They use fixture applications, system status and labeled preview-client surfaces, with the same cropped layer geometry as rendering. They establish static layout, not animation frame pacing or real client behavior.
 
 CPU regressions check full-width cells, unreserved top-left cells, sparse-position persistence, occupied-cell swaps, new-page creation and resized-output collision handling, stable icon/background caches during scrolling, fixed shade-header geometry, scroll clamping after notifications disappear, and spring trajectories at 30–360 Hz including fractional rates and reversal. The reveal EGL regression exercises the actual layer-upload path with nonzero source crops.
 
@@ -186,10 +229,10 @@ the checkout remains a separate manual check.
 Appearance-write regressions hold the worker behind a deterministic gate while
 queuing 1000 requests, then verify coalescing, ordering and shutdown draining.
 They also check stale results, invalid TOML preservation, retry after repair,
-and the Retry hit target in the fixed shade header at 320/1280 px while scrolling
+and the Retry hit target in the fixed shade header at 1920×1080 while scrolling
 or viewing notifications. The error remains until the latest write succeeds.
 Run `cargo test --locked write_appearance_error_previews -- --ignored --nocapture`
-to generate four light/dark, compact/wide error previews in `target/visual-audit`.
+to generate two Full HD light/dark error previews in `target/visual-audit`.
 In a real session, deny config writes, change the theme, restore permissions and
 press Retry; then restart and verify the final preference. Repeat rapid changes
 followed immediately by normal logout. Abrupt process termination cannot drain

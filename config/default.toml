@@ -1,15 +1,17 @@
 # Materialand configuration. Edit values, then restart the session to apply them.
-# Quick settings apply theme, palette and reduced motion immediately and save them here.
+# The Settings app validates and saves changes here.
 # Dimensions and coordinates are logical pixels unless noted; durations are seconds.
 # Opacity and color mixes use 0..1; scale 1 means full size. Colors use #RRGGBB.
 # Spring stiffness sets speed; damping ratios below 1 produce a bouncy response.
 # Partial files are supported: omitted values inherit startup environment/built-in defaults.
 # Validate edits without opening a session: materialand --check-config.
 
-schema_version = 1  # Configuration format version; keep 1.
+schema_version = 2  # Smart Dock desktop configuration.
 
-# Theme and Material palette. Quick settings save theme, variant and reduce_motion here.
+# Material palette source and local appearance preferences.
 [appearance]
+palette_source = "dms"  # dms or local
+dms_mode = "auto"  # auto, light or dark
 theme = "light"  # Initial mode: "light" or "dark".
 variant = "Tonal spot"  # Palette: "Tonal spot", "Vibrant", "Expressive", "Content", "Fidelity", "Rainbow", "Fruit salad", "Neutral", "Monochrome".
 seed = "#6b85b3"  # Palette seed as #RRGGBB; use "" to extract colors from wallpaper.
@@ -31,8 +33,8 @@ ripple = 0.12  # Touch/click ripple opacity.
 
 # Spring stiffness: higher = faster. Damping ratio: lower = bouncier, 1 = no oscillation.
 [motion]
-sheet_stiffness = 380.0  # Drawer/shade spring; higher values give a faster arrival.
-sheet_damping = 0.72  # Soft rebound; screen-space overshoot is bounded independently.
+sheet_stiffness = 380.0  # Drawer/shade entrance; dismissal uses 1.8 times this stiffness.
+sheet_damping = 0.72  # Entrance rebound; dismissal uses at least critical damping (1.0).
 spatial_stiffness = 420.0  # Spring stiffness for panels, dock resizing and home-page changes.
 spatial_damping = 0.68  # Damping ratio for spatial motion.
 responsive_stiffness = 850.0  # Spring stiffness for press feedback.
@@ -108,12 +110,12 @@ clock_offset_y = 0.0  # Vertical offset from centered clock placement; negative 
 
 # Bottom app dock; dimensions are logical pixels.
 [dock]
-height = 80.0  # Dock background height.
-margin = 16.0  # Gap between the dock and bottom screen edge.
-icon_size = 56.0  # App button size; must fit inside the dock height.
-gap = 12.0  # Gap between neighboring app buttons.
-padding = 16.0  # Horizontal padding at each end of the dock.
-glyph_size = 28.0  # App glyph size inside a button.
+height = 104.0  # Dock background height.
+margin = 32.0  # Gap between the dock and bottom screen edge.
+icon_size = 72.0  # App button size; must fit inside the dock height.
+gap = 20.0  # Gap between neighboring app buttons.
+padding = 20.0  # Horizontal padding at each end of the dock.
+glyph_size = 36.0  # App glyph size inside a button.
 indicator_active_width = 14.0  # Width of the focused app indicator.
 indicator_width = 4.0  # Width of other running-app indicators.
 indicator_height = 3.0  # Running-app indicator height.
@@ -134,20 +136,20 @@ outline_width = 1.0  # Tonal outline width in logical pixels.
 [launcher]
 fullscreen = true  # In tablet mode, fill the work area with an Android-style all-apps surface.
 max_columns = 8  # Maximum number of app columns on a wide tablet/laptop display.
-width = 1000.0  # Preferred drawer width.
-max_height = 800.0  # Maximum drawer height.
+width = 1728.0  # Preferred drawer width.
+max_height = 1000.0  # Maximum drawer height.
 min_width = 320.0  # Minimum drawer width.
 min_height = 240.0  # Minimum drawer height.
 margin_x = 32.0  # Horizontal screen margin used to limit drawer width.
 margin_y = 32.0  # Vertical screen margin used to limit drawer height.
 offset_y = 0.0  # Offset from vertical screen center; negative moves the drawer up.
-tile_size = 104.0  # Square app tile size; also the tile width on the home screen.
-search_height = 56.0  # Search field height.
+tile_size = 132.0  # Square app tile size; also the tile width on the home screen.
+search_height = 72.0  # Search field height.
 search_inset_x = 20.0  # Search field inset from the drawer's left and right edges.
-search_inset_y = 24.0  # Search field top inset.
-grid_gap = 8.0  # Gap between grid rows and columns.
-grid_padding = 20.0  # Grid viewport horizontal inset.
-grid_header_height = 48.0  # Space between the search field bottom and the app grid.
+search_inset_y = 32.0  # Search field top inset.
+grid_gap = 24.0  # Gap between grid rows and columns.
+grid_padding = 48.0  # Grid viewport horizontal inset.
+grid_header_height = 64.0  # Space between the search field bottom and the app grid.
 bottom_padding = 16.0  # Space below the scrollable grid.
 shadow_spread = 18.0  # Drawer shadow extent.
 shadow_extra_padding = 2.0  # Additional transparent buffer space beyond the drawer shadow.
@@ -171,38 +173,40 @@ empty_label_y = 180.0  # Empty search-result message Y within the drawer.
 # App tiles shared by the home screen and launcher; dimensions are logical pixels.
 [apps]
 themed_icons = true  # Use one Material tonal family for launcher/home icons, like Android themed icons; false restores category colors.
-medallion_radius = 28.0  # Radius of the tonal circle behind an app glyph.
-icon_center_y = 34.0  # Icon center Y relative to the tile's top edge.
-glyph_size = 28.0  # App glyph size inside the medallion.
-label_y = 70.0  # App caption top position within the tile.
+medallion_radius = 36.0  # Radius of the tonal circle behind an app glyph.
+icon_center_y = 44.0  # Icon center Y relative to the tile's top edge.
+glyph_size = 36.0  # App glyph size inside the medallion.
+label_y = 92.0  # App caption top position within the tile.
 label_max_chars = 14  # Maximum app caption length before truncation.
 secondary_icons = ["terminal", "code", "settings", "monitor"]  # App icon keys using the secondary palette; unlisted keys use primary.
 tertiary_icons = ["public", "photo", "calendar_month"]  # App icon keys using the tertiary palette.
 
 # Home-screen shortcut grid and page navigation; dimensions are logical pixels.
 [home]
-max_rows = 5  # Maximum workspace rows; cells stretch to fill available height.
+show_clock = true  # Show the analog clock on the desktop.
+show_date = true  # Show the clickable date on the desktop.
+max_rows = 3  # Maximum workspace rows; cells stretch to fill available height.
 max_columns = 8  # Maximum home-screen columns; compact layouts choose fewer columns automatically.
 widget_width = 360.0  # Legacy key accepted for config compatibility; unused by the cell-based workspace.
 widget_height = 144.0  # Legacy key accepted for config compatibility; unused by the cell-based workspace.
 widget_top = 48.0  # Legacy key accepted for config compatibility; unused by the cell-based workspace.
 widget_gap = 12.0  # Legacy home-clock key accepted for config compatibility; unused.
 widget_radius = 36.0  # Legacy home-clock key accepted for config compatibility; unused.
-search_width = 600.0  # Maximum width of the functional home app-search capsule.
-search_height = 52.0  # Home app-search capsule height.
+search_width = 640.0  # Maximum width of the functional home app-search capsule.
+search_height = 72.0  # Home app-search capsule height.
 search_bottom = 4.0  # Legacy key accepted for config compatibility; unused by the cell-based workspace.
 page_dot_radius = 3.0  # Radius of the Android-style home-page indicators in logical pixels.
 page_dot_gap = 12.0  # Distance between home-page indicator centers in logical pixels.
-top_gap = 12.0  # Gap below the topbar area.
+top_gap = 44.0  # Gap below the topbar area.
 bottom_gap = 16.0  # Gap above the dock area.
-margin_x = 24.0  # Minimum horizontal screen margin.
-max_width = 1120.0  # Maximum centered home workspace width.
+margin_x = 96.0  # Minimum horizontal screen margin.
+max_width = 1728.0  # Maximum centered home workspace width.
 compact_threshold = 430.0  # Legacy key accepted for config compatibility; unused by the cell-based workspace.
 hero_height = 224.0  # Legacy key accepted for config compatibility; unused by the cell-based workspace.
 compact_hero_height = 96.0  # Legacy key accepted for config compatibility; unused by the cell-based workspace.
-footer_height = 116.0  # Space reserved below shortcuts for page dots and app search.
-cell_width = 112.0  # Minimum cell width; columns distribute across the full workspace.
-cell_height = 112.0  # Minimum cell height; rows distribute across the available workspace.
+footer_height = 180.0  # Space reserved below shortcuts for page dots and app search.
+cell_width = 156.0  # Minimum cell width; columns distribute across the full workspace.
+cell_height = 156.0  # Minimum cell height; rows distribute across the available workspace.
 tile_height = 104.0  # Legacy key accepted for config compatibility; unused by the cell-based workspace.
 tile_offset_y = 8.0  # Legacy key accepted for config compatibility; unused by the cell-based workspace.
 page_gap = 32.0  # Extra horizontal space between animated home pages.
@@ -264,14 +268,14 @@ label_x = 56.0  # Action text X within the menu.
 width = 432.0  # Preferred sheet width, limited by available screen space.
 height = 480.0  # Preferred sheet height, limited by available screen space.
 min_height = 120.0  # Minimum sheet height.
-padding = 20.0  # Sheet content inset.
+padding = 28.0  # Sheet content inset.
 title_y = 16.0  # Sheet heading top position.
 subtitle_y = 50.0  # Sheet subtitle top position.
 tile_top = 76.0  # First control row's top position.
-tile_height = 92.0  # Control tile height.
+tile_height = 108.0  # Control tile height.
 tile_gap = 12.0  # Gap between control rows and columns.
-chip_height = 40.0  # Palette chip height.
-chip_gap = 8.0  # Gap between palette chips and rows.
+chip_height = 88.0  # Palette chip height.
+chip_gap = 12.0  # Gap between palette chips and rows.
 chips_y = 322.0  # First palette chip row's top position.
 chip_margin = 20.0  # Horizontal inset around the palette chip grid.
 chip_bottom_gap = 6.0  # Minimum gap below visible palette chips.
@@ -279,21 +283,21 @@ tile_tint = 0.3  # Idle tile blend toward a tonal container color, 0..1.
 tile_radius = 24.0  # Idle tile corner radius.
 tile_active_radius_growth = 10.0  # Extra tile corner radius when active.
 tile_press_radius_growth = 40.0  # Radius increase multiplied by (1 - pressed scale).
-icon_x = 28.0  # Control icon center X within its tile.
+icon_x = 42.0  # Control icon center X within its tile.
 icon_y = 26.0  # Control icon center Y within its tile.
 icon_radius = 16.0  # Radius of the subtle circle behind the control icon.
 icon_alpha = 0.06  # Control icon background circle opacity, 0..1.
-icon_size = 22.0  # Control glyph size.
+icon_size = 30.0  # Control glyph size.
 label_x = 14.0  # Tile text left inset and switch right inset.
 label_y = 48.0  # Tile label top position.
 status_y = 69.0  # Tile status text top position.
 switch_y = 12.0  # Switch top position within a tile.
 palette_title_gap = 30.0  # Distance from the first chip row up to the palette heading.
-swatch_first_x = 13.0  # First palette swatch center X within its chip.
-swatch_gap = 10.0  # Distance between palette swatch centers.
-swatch_radius = 4.0  # Palette swatch circle radius.
-chip_label_x = 43.0  # Palette name X within its chip.
-chip_label_padding = 6.0  # Space reserved after a palette name.
+swatch_first_x = 24.0  # First palette swatch center X within its chip.
+swatch_gap = 18.0  # Distance between palette swatch centers.
+swatch_radius = 10.0  # Palette swatch circle radius.
+chip_label_x = 88.0  # Palette name X within its chip.
+chip_label_padding = 36.0  # Space reserved after a palette name.
 chip_outline_width = 1.5  # Selected palette chip outline thickness.
 chip_outline_alpha = 0.45  # Selected palette chip outline opacity, 0..1.
 
@@ -307,31 +311,31 @@ handle_on_radius = 12.0  # Handle radius when on; must fit inside half the track
 
 # Date/time sheet and monthly calendar. Y coordinates start at the sheet top; sizes are logical pixels.
 [calendar]
-width = 360.0  # Preferred sheet width.
-height = 456.0  # Preferred sheet height, limited by available screen space.
+width = 440.0  # Preferred sheet width.
+height = 520.0  # Preferred sheet height, limited by available screen space.
 padding = 24.0  # Left inset for time/date text and horizontal date text padding.
-heading_y = 18.0  # Date & time heading top position.
-time_y = 44.0  # Digital clock text top position.
-time_size = 42.0  # Digital clock font size.
-time_height = 52.0  # Digital clock text line height.
-date_y = 102.0  # Full date text top position.
-zone_y = 126.0  # Time zone text top position.
-month_y = 158.0  # Displayed month/year text top position.
-nav_y = 150.0  # Month navigation button top position.
-nav_width = 40.0  # Month navigation button width.
-nav_height = 36.0  # Month navigation button height.
-nav_right = 16.0  # Right inset of the next-month button.
+heading_y = 24.0  # Date & time heading top position.
+time_y = 52.0  # Digital clock text top position.
+time_size = 48.0  # Digital clock font size.
+time_height = 60.0  # Digital clock text line height.
+date_y = 120.0  # Full date text top position.
+zone_y = 148.0  # Time zone text top position.
+month_y = 190.0  # Displayed month/year text top position.
+nav_y = 182.0  # Month navigation button top position.
+nav_width = 44.0  # Month navigation button width.
+nav_height = 44.0  # Month navigation button height.
+nav_right = 24.0  # Right inset of the next-month button.
 nav_gap = 8.0  # Gap between previous/next month buttons.
 nav_icon_size = 22.0  # Month navigation glyph size.
 grid_padding = 20.0  # Horizontal inset around the seven-column day grid.
-weekdays_y = 196.0  # Weekday label top position.
-first_day_y = 226.0  # Center Y of the first week of dates.
-reserved_height = 256.0  # Space excluded before dividing remaining height into six week rows.
+weekdays_y = 244.0  # Weekday label top position.
+first_day_y = 284.0  # Center Y of the first week of dates.
+reserved_height = 280.0  # Space excluded before dividing remaining height into six week rows.
 min_row_height = 10.0  # Minimum spacing between week centers; keep <= max_row_height.
-max_row_height = 32.0  # Maximum spacing between week centers.
+max_row_height = 40.0  # Maximum spacing between week centers.
 today_radius_ratio = 0.48  # Today's highlight radius relative to week row spacing.
-today_radius = 16.0  # Maximum radius of today's highlight.
-day_label_offset = 10.0  # Day text top offset above its row center.
+today_radius = 20.0  # Maximum radius of today's highlight.
+day_label_offset = 12.0  # Day text top offset above its row center.
 
 # Generated tonal wallpaper; mixes and opacity are 0..1, vector coordinates are screen-relative.
 [wallpaper]
@@ -432,19 +436,19 @@ kind = "bold"  # Font face: "regular", "medium", "bold" or "icon".
 
 # App context menu for home shortcuts and dock pins; dimensions are logical pixels.
 [app_menu]
-width = 260.0  # Menu width.
-height = 160.0  # Menu height.
+width = 320.0  # Menu width.
+height = 192.0  # Menu height.
 margin = 12.0  # Minimum screen-edge margin when placing the menu.
-row_inset = 8.0  # Horizontal inset of action rows.
-row_y = 44.0  # Dock pin/unpin row top position.
-home_row_y = 100.0  # Home shortcut add/remove row top position.
-row_height = 48.0  # Action row height.
-title_x = 16.0  # App name X within the menu.
-title_y = 14.0  # App name top position within the menu.
-icon_x = 30.0  # Action icon center X within the menu.
-icon_size = 22.0  # Action glyph size.
-label_x = 52.0  # Action label X within the menu.
-label_y = 14.0  # Action label top offset inside its row.
+row_inset = 12.0  # Horizontal inset of action rows.
+row_y = 56.0  # Dock pin/unpin row top position.
+home_row_y = 120.0  # Home shortcut add/remove row top position.
+row_height = 56.0  # Action row height.
+title_x = 24.0  # App name X within the menu.
+title_y = 16.0  # App name top position within the menu.
+icon_x = 36.0  # Action icon center X within the menu.
+icon_size = 24.0  # Action glyph size.
+label_x = 64.0  # Action label X within the menu.
+label_y = 16.0  # Action label top offset inside its row.
 
 # Font discovery; bundled and system fonts remain available as fallbacks.
 [fonts]
@@ -462,8 +466,30 @@ swipe_distance = 70.0  # Panel midpoint travel in input units, 20..300; full tra
 invert_scroll = false  # true reverses both scroll axes; false keeps the original direction. Three-finger gestures are unchanged.
 
 # Laptop controls with an Android-style shell. "desktop" restores the topbar and app dock.
+[shortcuts]
+# Each key is combined with Super. Use Return, Tab or one lowercase letter.
+home = "h"
+launcher = "p"
+shade = "s"
+overview = "Tab"
+terminal = "Return"
+theme = "d"
+close = "q"
+
+[notifications]
+history_limit = 64  # Number of notifications retained.
+default_seconds = 0  # Timeout when the application supplies none. Zero retains the notification.
+
+[smart_dock]
+height = 56.0  # Logical pixels reserved at the bottom.
+icon_size = 38.0  # Taskbar icon diameter.
+gap = 8.0  # Space between application icons.
+tray = ["notifications", "wifi", "bluetooth", "battery", "clock"]  # Visible items, from left to right.
+
 [navigation]
-mode = "tablet"  # Shell layout: "tablet" or "desktop".
+mode = "smart_dock"  # smart_dock, tablet or legacy desktop.
+visual_profile = "pixel_tablet_2025"  # Complete Full HD tablet geometry; custom uses individual geometry overrides below.
+tablet_maximize_apps = true  # Open resizable primary apps in the tablet work area; dialogs stay floating.
 width = 232.0  # Width of the invisible launcher animation origin; no bottom buttons are drawn.
 height = 44.0  # Height of the invisible launcher origin; does not reserve screen space.
 margin = 12.0  # Invisible launcher origin distance from the bottom screen edge.
@@ -473,18 +499,18 @@ icon_size = 22.0  # Legacy navigation glyph size; accepted for compatibility, un
 [shade]
 header_button_width = 56.0  # Width of notification/back, clock and power targets in the shade header.
 fullscreen = true  # Use the full tablet work area for the Android system shade; false restores the floating sheet.
-wide_columns = 3  # Quick-control columns on a wide tablet display; compact screens use two.
+wide_columns = 2  # Quick-control columns on a wide tablet display; compact screens use two.
 wide_threshold = 800.0  # Work-area width at which the wide quick-control grid is used.
-width = 1000.0  # Maximum shade content width in logical pixels.
+width = 1728.0  # Maximum shade content width in logical pixels.
 height = 680.0  # Preferred shade height in logical pixels; content scrolls on small screens.
-margin = 16.0  # Screen-edge inset in logical pixels.
-header_height = 192.0  # Space for the clock/date and brightness slider before quick-control tiles.
-clock_size = 32.0  # Large clock size in the system shade, in logical pixels.
-clock_line_height = 40.0  # Line height of the system shade clock, at least clock_size.
-brightness_y = 120.0  # Brightness capsule top offset inside the system shade.
-brightness_height = 48.0  # Brightness capsule height in logical pixels.
-brightness_icon_x = 24.0  # Brightness glyph inset from the capsule's left edge.
-tile_label_x = 60.0  # Horizontal text inset after an Android-style quick tile's leading icon.
+margin = 48.0  # Screen-edge inset in logical pixels.
+header_height = 228.0  # Space for the clock/date and brightness slider before quick-control tiles.
+clock_size = 56.0  # Large clock size in the system shade, in logical pixels.
+clock_line_height = 64.0  # Line height of the system shade clock, at least clock_size.
+brightness_y = 132.0  # Brightness capsule top offset inside the system shade.
+brightness_height = 72.0  # Brightness capsule height in logical pixels.
+brightness_icon_x = 36.0  # Brightness glyph inset from the capsule's left edge.
+tile_label_x = 84.0  # Horizontal text inset after an Android-style quick tile's leading icon.
 tile_label_y = 20.0  # Quick tile label top offset in logical pixels.
 tile_status_y = 46.0  # Quick tile status top offset in logical pixels.
 
@@ -493,7 +519,7 @@ tile_status_y = 46.0  # Quick tile status top offset in logical pixels.
 grid_threshold = 1000.0  # At this width, recents uses a tablet grid instead of a phone carousel.
 grid_columns = 3  # Number of preview columns on a tablet page.
 grid_rows = 2  # Number of preview rows on a tablet page; short outputs use the carousel.
-card_radius = 32.0  # GPU corner radius of live app previews, in logical pixels.
+card_radius = 40.0  # GPU corner radius of live app previews, in logical pixels.
 app_header_height = 48.0  # Per-app icon and title strip above each live preview.
 side_scale = 0.90  # Scale of neighboring recent-app cards relative to the centered one, 0.5..1.
 side_offset = 20.0  # Downward offset of neighboring recent-app cards.
@@ -508,9 +534,9 @@ dismiss_threshold = 80.0  # Upward drag distance in logical pixels required to d
 close_response_timeout = 2.0  # Seconds before returning a card if its app ignores or cancels the close request.
 card_width = 860.0  # Preferred preview-card width in logical pixels.
 card_height = 520.0  # Preferred preview-card height in logical pixels.
-gap = 28.0  # Space between preview cards in logical pixels.
-margin = 48.0  # Screen-edge margin in logical pixels.
-header_height = 88.0  # Space above the preview grid in logical pixels.
+gap = 40.0  # Space between preview cards in logical pixels.
+margin = 96.0  # Screen-edge margin in logical pixels.
+header_height = 104.0  # Space above the preview grid in logical pixels.
 footer_height = 64.0  # Space below each preview for actions in logical pixels.
 
 # Side-by-side applications with a draggable divider.
@@ -531,9 +557,9 @@ page_delay = 0.65  # Delay before changing home pages while hovering an edge, in
 [statusbar]
 font_size = 18.0  # Clock and battery text size in logical pixels for laptop viewing.
 background_alpha = 0.0  # Android-style transparent status area; raise toward 1 for an opaque backing.
-height = 36.0  # Reserved height in logical pixels, keeping window titles below the strip.
-padding = 12.0  # Horizontal screen-edge inset in logical pixels.
+height = 40.0  # Reserved height in logical pixels, keeping window titles below the strip.
+padding = 32.0  # Horizontal screen-edge inset in logical pixels.
 icon_size = 20.0  # Radio and notification glyph size in logical pixels.
-item_width = 28.0  # Radio/notification hit-area width in logical pixels.
-clock_width = 60.0  # Clock hit-area width in logical pixels.
+item_width = 32.0  # Radio/notification hit-area width in logical pixels.
+clock_width = 72.0  # Clock hit-area width in logical pixels.
 battery_width = 72.0  # Battery icon and percentage hit-area width in logical pixels.

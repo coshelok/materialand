@@ -65,7 +65,7 @@ fn compact_configuration_preserves_every_custom_value_and_numeric_equivalence() 
     doc["calendar"]["height"] = toml_edit::value(380);
     doc["calendar"]["grid_padding"] = toml_edit::value(10);
     doc["calendar"]["min_row_height"] = toml_edit::value(30);
-    doc["dock"]["height"] = toml_edit::value(80);
+    doc["dock"]["height"] = toml_edit::value(built_in_design().dock.height as i64);
     doc["input"]["touchpad"]["invert_scroll"] = toml_edit::value(true);
     doc["colors"]["dark"]["primary"] = toml_edit::value("#112233");
     let before = parse_document(&doc).unwrap();
@@ -375,4 +375,48 @@ fn configured_session() {
     assert!(fs::read_to_string(path)
         .unwrap()
         .contains("# Custom dimensions"));
+}
+
+#[test]
+fn tablet_profile_updates_legacy_geometry_without_changing_preferences_or_custom_mode() {
+    let mut design = Design::default();
+    design.navigation.mode = "tablet".into();
+    design.home.max_width = 1120.0;
+    design.dock.icon_size = 56.0;
+    design.appearance.theme = "dark".into();
+    design.appearance.reduce_motion = true;
+    design.apps.themed_icons = false;
+    design.overview.transition_stiffness = 245.0;
+    let mut custom = design.clone();
+    custom.navigation.visual_profile = "custom".into();
+    let before = custom.clone();
+    custom.apply_visual_profile();
+    assert_eq!(custom, before);
+    design.apply_visual_profile();
+    assert_eq!(design.home.max_width, 1728.0);
+    assert_eq!(design.dock.icon_size, 72.0);
+    assert_eq!(design.appearance.theme, "dark");
+    assert!(design.appearance.reduce_motion);
+    assert!(!design.apps.themed_icons);
+    assert_eq!(design.overview.transition_stiffness, 245.0);
+}
+
+#[test]
+fn migration_keeps_an_exact_backup_and_runs_only_once() {
+    let fixture = Fixture::new();
+    let old = "# personal preferences\nschema_version = 1\n[navigation]\nmode = 'tablet'\n[dock]\ngap = 14\n";
+    fixture.write(old);
+    let first = load_or_create(&fixture.path()).unwrap();
+    assert_eq!(first.navigation.mode, "smart_dock");
+    assert_eq!(first.dock.gap, 14.0);
+    let backup = fixture.path().with_file_name("config.toml.pre-smart-dock");
+    assert_eq!(fs::read_to_string(&backup).unwrap(), old);
+    let next = "schema_version = 2\n[navigation]\nmode = 'tablet'\n";
+    fixture.write(next);
+    assert_eq!(
+        load_or_create(&fixture.path()).unwrap().navigation.mode,
+        "tablet"
+    );
+    assert_eq!(fs::read_to_string(backup).unwrap(), old);
+    assert_eq!(fs::read_to_string(fixture.path()).unwrap(), next);
 }

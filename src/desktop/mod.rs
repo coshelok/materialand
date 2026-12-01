@@ -117,6 +117,7 @@ pub struct WindowMeta {
 /// Persistent window-management state (independent of transient metadata).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct WindowProps {
+    pub tablet_managed: bool,
     pub maximized: bool,
     pub fullscreen: bool,
     pub minimized: bool,
@@ -169,6 +170,7 @@ pub struct State {
     pub theme: Theme,
     /// Palette seed + Material You variant the current `theme` was built from.
     pub theme_spec: ThemeSpec,
+    pub using_dms_palette: bool,
     appearance_writer: config::AppearanceWriter,
 
     pub running: bool,
@@ -198,6 +200,7 @@ mod geometry;
 mod init;
 mod lifecycle;
 mod metadata;
+mod mode_transition;
 mod output;
 mod popups;
 mod window_modes;
@@ -238,6 +241,7 @@ mod buffers;
 mod coordinates;
 
 mod placement;
+mod tablet_policy;
 
 pub mod overview;
 pub mod split;

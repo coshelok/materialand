@@ -53,7 +53,7 @@ pub(super) fn paint(
         } else if !state.overview.has_cards() {
             "No recent apps".into()
         } else {
-            "Recent apps".into()
+            String::new()
         }
     });
     let header = state
@@ -109,7 +109,8 @@ pub(super) fn paint(
             .unwrap_or_default();
         let source = state.overview_frame(&item.window);
         let destination = state
-            .split_pose(&item.window, source)
+            .mode_window_pose(&item.window, source)
+            .or_else(|| state.split_pose(&item.window, source))
             .unwrap_or_else(|| state.shell.window_presentation(&item.window, source));
         let resting = if state.overview.open {
             item.origin

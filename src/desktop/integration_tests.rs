@@ -33,6 +33,8 @@ struct ClientWindow {
     closed: bool,
     ignore_close: bool,
     close_requests: usize,
+    defer_configures: bool,
+    pending_configures: Vec<(u32, (i32, i32))>,
 }
 impl Dispatch<wl_registry::WlRegistry, ()> for Client {
     fn event(
@@ -87,7 +89,13 @@ impl Dispatch<xdg_toplevel::XdgToplevel, usize> for Client {
     ) {
         match event {
             xdg_toplevel::Event::Configure { width, height, .. } => {
-                state.windows[*index].size = (width.max(1), height.max(1))
+                // Zero is the client's choice, not a one-pixel configure.
+                if width > 0 {
+                    state.windows[*index].size.0 = width;
+                }
+                if height > 0 {
+                    state.windows[*index].size.1 = height;
+                }
             }
             xdg_toplevel::Event::Close => {
                 let window = &mut state.windows[*index];
@@ -107,38 +115,57 @@ impl Dispatch<xdg_toplevel::XdgToplevel, usize> for Client {
 impl Dispatch<xdg_surface::XdgSurface, usize> for Client {
     fn event(
         state: &mut Self,
-        xdg: &xdg_surface::XdgSurface,
+        _xdg: &xdg_surface::XdgSurface,
         event: xdg_surface::Event,
         index: &usize,
         _: &Connection,
         qh: &QueueHandle<Self>,
     ) {
         if let xdg_surface::Event::Configure { serial } = event {
-            let window = &state.windows[*index];
-            if window.closed {
+            if state.windows[*index].closed {
                 return;
             }
-            xdg.ack_configure(serial);
-            let (w, h) = window.size;
-            let fd = memfd_create("materialand-test", MemfdFlags::CLOEXEC).unwrap();
-            let mut file = File::from(fd);
-            let pixels = [window.color, 80, 120, 255].repeat((w * h) as usize);
-            file.write_all(&pixels).unwrap();
-            let pool = state
-                .shm
-                .as_ref()
-                .unwrap()
-                .create_pool(file.as_fd(), w * h * 4, qh, ());
-            let buffer = pool.create_buffer(0, w, h, w * 4, wl_shm::Format::Argb8888, qh, ());
-            window.xdg.set_window_geometry(0, 0, w, h);
-            window.surface.attach(Some(&buffer), 0, 0);
-            window.surface.damage(0, 0, w, h);
-            window.surface.commit();
-            pool.destroy();
-            buffer.destroy();
+            let size = state.windows[*index].size;
+            if state.windows[*index].defer_configures {
+                state.windows[*index]
+                    .pending_configures
+                    .push((serial, size));
+            } else {
+                state.commit_configure(*index, serial, size, qh);
+            }
         }
     }
 }
+impl Client {
+    fn commit_configure(
+        &self,
+        index: usize,
+        serial: u32,
+        size: (i32, i32),
+        qh: &QueueHandle<Self>,
+    ) {
+        let window = &self.windows[index];
+        window.xdg.ack_configure(serial);
+        let (w, h) = size;
+        let fd = memfd_create("materialand-test", MemfdFlags::CLOEXEC).unwrap();
+        let mut file = File::from(fd);
+        let pixels = [window.color, 80, 120, 255].repeat((w * h) as usize);
+        file.write_all(&pixels).unwrap();
+        let pool = self
+            .shm
+            .as_ref()
+            .unwrap()
+            .create_pool(file.as_fd(), w * h * 4, qh, ());
+        let buffer = pool.create_buffer(0, w, h, w * 4, wl_shm::Format::Argb8888, qh, ());
+        window.xdg.set_window_geometry(0, 0, w, h);
+        window.surface.attach(Some(&buffer), 0, 0);
+        window.surface.damage(0, 0, w, h);
+        window.surface.commit();
+        pool.destroy();
+        buffer.destroy();
+    }
+}
+
 delegate_noop!(Client: ignore wl_compositor::WlCompositor);
 delegate_noop!(Client: ignore wl_shm::WlShm);
 delegate_noop!(Client: ignore wl_shm_pool::WlShmPool);
@@ -241,6 +268,15 @@ impl Harness {
         }
     }
     fn window(&mut self, title: &str, color: u8) -> Window {
+        self.window_with_role(title, color, None, None)
+    }
+    fn window_with_role(
+        &mut self,
+        title: &str,
+        color: u8,
+        parent: Option<usize>,
+        max: Option<(i32, i32)>,
+    ) -> Window {
         let index = self.client.windows.len();
         let qh = self.queue.handle();
         let surface = self
@@ -259,6 +295,12 @@ impl Harness {
         top.set_title(title.into());
         top.set_app_id(title.into());
         top.set_min_size(240, 180);
+        if let Some(parent) = parent {
+            top.set_parent(Some(&self.client.windows[parent].top));
+        }
+        if let Some((w, h)) = max {
+            top.set_max_size(w, h);
+        }
         self.client.windows.push(ClientWindow {
             surface: surface.clone(),
             xdg,
@@ -268,6 +310,8 @@ impl Harness {
             closed: false,
             ignore_close: false,
             close_requests: 0,
+            defer_configures: false,
+            pending_configures: Vec::new(),
         });
         surface.commit();
         self.pump();
@@ -663,4 +707,174 @@ fn overview_close_sends_a_real_close_and_maximizing_exits_split() {
     h.pump();
     h.state.sync_overview();
     assert!(!h.state.overview.items.iter().any(|item| item.window == b));
+}
+
+#[test]
+#[ignore = "requires Wayland socket sendmsg permitted by the execution environment"]
+fn minimizing_unmaps_input_immediately_and_restore_reverses_the_visual() {
+    let mut h = Harness::new();
+    let a = h.window("Background", 180);
+    let b = h.window("Foreground", 220);
+    h.state.shell.set_reduce_motion(false);
+    h.state.minimize_window(&b);
+    assert!(h.state.window_props(&b).minimized);
+    assert!(h.state.windows.space.element_location(&b).is_none());
+    assert_eq!(h.state.windows.focused.as_ref(), Some(&a));
+    assert!(h.state.shell.departure_pose(&b).is_some());
+    h.state.shell.window_frame_built(&b);
+    h.state.shell.window_frame_presented();
+    for _ in 0..8 {
+        h.state.shell.tick(1.0 / 120.0);
+    }
+    let (_, before) = h.state.shell.departure_pose(&b).unwrap();
+    let center = (
+        f64::from(before.target.x + before.target.w / 2.0),
+        f64::from(before.target.y + before.target.h / 2.0),
+    )
+        .into();
+    assert!(
+        matches!(h.state.window_under(center), Some(hit_test::WindowHit::Opening(w)) if w == b)
+    );
+    let serial = h.state.next_serial();
+    h.state.restore_window(&b, serial);
+    assert!(!h.state.window_props(&b).minimized);
+    assert_eq!(h.state.windows.focused.as_ref(), Some(&b));
+    assert!(h.state.shell.departure_pose(&b).is_none());
+    let frame = h.state.window_frame_rect(&b).unwrap();
+    let after = h.state.shell.window_presentation(&b, frame);
+    assert!((before.target.w - after.target.w).abs() < 0.01);
+    assert!((before.target.x - after.target.x).abs() < 0.01);
+    assert_eq!(before.alpha, after.alpha);
+    h.state.minimize_window(&b);
+    h.state.shell.set_reduce_motion(true);
+    assert!(h.state.shell.departure_pose(&b).is_none());
+    assert!(h.state.window_props(&b).minimized);
+    h.state.restore_window(&b, serial);
+    assert!(!h.state.shell.is_opening(&b));
+    assert!(h.state.window_has_content(&b));
+}
+#[test]
+#[ignore = "requires Wayland socket sendmsg permitted by the execution environment"]
+fn tablet_primary_windows_fill_workarea_while_dialogs_remain_floating() {
+    let mut h = Harness::new();
+    let primary = h.window("Primary", 180);
+    assert!(h.state.window_props(&primary).maximized);
+    assert_eq!(
+        primary.geometry().size,
+        h.state.window_available_area(&primary).size
+    );
+    let dialog = h.window_with_role("Dialog", 190, Some(0), None);
+    assert!(!h.state.window_props(&dialog).maximized);
+    assert_eq!(dialog.geometry().size, (400, 300).into());
+    let parent_geometry = h.state.windows.space.element_geometry(&primary).unwrap();
+    let dialog_geometry = h.state.windows.space.element_geometry(&dialog).unwrap();
+    assert_eq!(
+        dialog_geometry.loc.x,
+        parent_geometry.loc.x + (parent_geometry.size.w - 400) / 2
+    );
+    let utility = h.window_with_role("Utility", 200, None, Some((400, 300)));
+    assert!(!h.state.window_props(&utility).maximized);
+    assert!(utility.geometry().size.w <= 400 && utility.geometry().size.h <= 300);
+    let late = h.window("Late parent", 210);
+    assert!(h.state.window_props(&late).tablet_managed);
+    h.client.windows[3]
+        .top
+        .set_parent(Some(&h.client.windows[0].top));
+    h.pump();
+    assert!(!h.state.window_props(&late).maximized);
+    assert!(!h.state.window_props(&late).tablet_managed);
+    h.state.set_maximized(&primary, false);
+    h.pump();
+    assert!(!h.state.window_props(&primary).maximized);
+    assert!(!h.state.window_props(&primary).tablet_managed);
+}
+#[test]
+#[ignore = "requires Wayland socket sendmsg permitted by the execution environment"]
+fn mode_transitions_wait_for_latest_commit_and_keep_stale_buffers_inside_the_old_contour() {
+    let mut h = Harness::new();
+    let window = h.window("Mode transitions", 180);
+    h.state.set_maximized(&window, false);
+    h.pump();
+    let original = h.state.window_frame_rect(&window).unwrap();
+    let location = h.state.windows.space.element_location(&window).unwrap();
+    h.state.shell.set_reduce_motion(false);
+    h.client.windows[0].defer_configures = true;
+    h.state.set_fullscreen(&window, true);
+    h.pump();
+    assert!(!h.state.has_fullscreen_window());
+    assert_eq!(
+        h.state.windows.space.element_location(&window),
+        Some(location)
+    );
+    assert_eq!(
+        h.state.mode_window_pose(&window, original).unwrap().target,
+        original
+    );
+    let old = *h.client.windows[0].pending_configures.last().unwrap();
+    h.state.set_fullscreen(&window, false);
+    h.pump();
+    let latest = *h.client.windows[0].pending_configures.last().unwrap();
+    assert_ne!(old.0, latest.0);
+    h.client
+        .commit_configure(0, old.0, old.1, &h.queue.handle());
+    h.pump();
+    assert!(h.state.windows.pending_mode.contains_key(&window));
+    assert!(!h.state.has_fullscreen_window());
+    let source = h.state.window_frame_rect(&window).unwrap();
+    assert_eq!(
+        h.state.window_transition_contour(&window, source),
+        Some(original)
+    );
+    let pose = h.state.mode_window_pose(&window, source).unwrap();
+    assert!((pose.target.w / source.w - pose.target.h / source.h).abs() < 0.00001);
+    h.client
+        .commit_configure(0, latest.0, latest.1, &h.queue.handle());
+    h.pump();
+    assert!(!h.state.windows.pending_mode.contains_key(&window));
+    assert_eq!(
+        h.state.shell.window_geometry_contour(&window),
+        Some(original)
+    );
+    h.state.shell.window_frame_built(&window);
+    h.state.shell.window_frame_presented();
+    h.state.shell.tick(0.016);
+    h.state.shell.set_reduce_motion(true);
+    assert!(h.state.shell.window_geometry_contour(&window).is_none());
+    assert!(h.state.window_has_content(&window));
+}
+#[test]
+#[ignore = "requires Wayland socket sendmsg permitted by the execution environment"]
+fn split_with_delayed_buffers_preserves_aspect_and_consumes_transformed_hits() {
+    let mut h = Harness::new();
+    let left = h.window("Split left", 100);
+    let right = h.window("Split right", 180);
+    h.client.windows[0].defer_configures = true;
+    h.client.windows[1].defer_configures = true;
+    assert!(h.state.start_split(left.clone(), right.clone()));
+    h.pump();
+    for window in [&left, &right] {
+        let source = h.state.window_frame_rect(window).unwrap();
+        let pose = h.state.split_pose(window, source).unwrap();
+        let contour = h.state.window_transition_contour(window, source).unwrap();
+        assert!((pose.target.w / source.w - pose.target.h / source.h).abs() < 0.00001);
+        let center = (
+            f64::from(contour.x + contour.w / 2.0),
+            f64::from(contour.y + contour.h / 2.0),
+        )
+            .into();
+        assert!(
+            matches!(h.state.window_under(center), Some(hit_test::WindowHit::Opening(hit)) if &hit == window)
+        );
+    }
+    h.state.move_split_divider(700.0);
+    h.state.tick_split(1.0 / 60.0);
+    h.state.end_split();
+    assert!(h.state.windows.pending_mode.contains_key(&left));
+    assert!(h.state.windows.pending_mode.contains_key(&right));
+    for index in 0..2 {
+        h.client.windows[index].defer_configures = false;
+    }
+    h.pump();
+    assert!(!h.state.windows.pending_mode.contains_key(&left));
+    assert!(!h.state.windows.pending_mode.contains_key(&right));
 }

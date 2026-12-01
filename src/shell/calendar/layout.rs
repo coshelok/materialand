@@ -2,6 +2,18 @@
 use super::*;
 pub fn calendar_rect(w: f32, h: f32) -> RectF {
     let design = crate::config::design();
+    if smart_dock() {
+        let gap = 8.0f32.min(w / 8.0).min(h / 8.0);
+        let width = design.calendar.width.min((w - 2.0 * gap).max(1.0));
+        let bottom = (h - bottom_inset() - gap).max(1.0);
+        let height = design.calendar.height.min((bottom - gap).max(1.0));
+        return RectF {
+            x: w - gap - width,
+            y: bottom - height,
+            w: width,
+            h: height,
+        };
+    }
     let bar = topbar_rect(w);
     RectF {
         x: bar.x + design.panels.edge_inset,

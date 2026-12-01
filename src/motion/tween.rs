@@ -19,12 +19,6 @@ impl Tween {
         }
     }
 
-    pub fn start(&mut self, from: f32, to: f32) {
-        self.from = from;
-        self.to = to;
-        self.elapsed = 0.0;
-    }
-
     /// Complete a tween immediately, without leaving a stale active animation.
     pub fn snap(&mut self, value: f32) {
         self.from = value;

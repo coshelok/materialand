@@ -3,9 +3,11 @@ use super::*;
 
 impl State {
     pub(super) fn set_maximized(&mut self, window: &Window, maximized: bool) {
+        self.props_mut(window).tablet_managed = false;
         let design = crate::config::design();
         use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State as XdgState;
 
+        let from = self.mode_transition_origin(window);
         self.end_split_if_contains(window);
         let props = self.window_props(window);
         if props.maximized == maximized && (!maximized || !props.fullscreen) {
@@ -30,7 +32,8 @@ impl State {
                     s.states.unset(XdgState::Fullscreen);
                     s.size = Some((area.size.w, area.size.h).into());
                 });
-                t.send_configure();
+                let serial = t.send_configure();
+                self.queue_mode_placement(window, serial, area.loc, from);
             }
             self.place_mapped_window(window, area.loc);
         } else {
@@ -55,7 +58,8 @@ impl State {
                     s.states.unset(XdgState::Fullscreen);
                     s.size = Some((restore.size.w, restore.size.h).into());
                 });
-                t.send_configure();
+                let serial = t.send_configure();
+                self.queue_mode_placement(window, serial, restore.loc, from);
             }
             self.place_mapped_window(window, restore.loc);
         }
@@ -64,9 +68,11 @@ impl State {
     }
 
     pub(super) fn set_fullscreen(&mut self, window: &Window, fullscreen: bool) {
+        self.props_mut(window).tablet_managed = false;
         let design = crate::config::design();
         use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State as XdgState;
 
+        let from = self.mode_transition_origin(window);
         self.end_split_if_contains(window);
         let props = self.window_props(window);
         if props.fullscreen == fullscreen {
@@ -98,7 +104,8 @@ impl State {
                     s.states.unset(XdgState::Maximized);
                     s.size = Some((output.size.w, output.size.h).into());
                 });
-                t.send_configure();
+                let serial = t.send_configure();
+                self.queue_mode_placement(window, serial, output.loc, from);
             }
             self.place_mapped_window(window, output.loc);
         } else if props.restore_maximized {
@@ -122,7 +129,8 @@ impl State {
                     s.states.set(XdgState::Maximized);
                     s.size = Some((area.size.w, area.size.h).into());
                 });
-                t.send_configure();
+                let serial = t.send_configure();
+                self.queue_mode_placement(window, serial, area.loc, from);
             }
             self.place_mapped_window(window, area.loc);
         } else {
@@ -145,7 +153,8 @@ impl State {
                     s.states.unset(XdgState::Maximized);
                     s.size = Some((restore.size.w, restore.size.h).into());
                 });
-                t.send_configure();
+                let serial = t.send_configure();
+                self.queue_mode_placement(window, serial, restore.loc, from);
             }
             self.place_mapped_window(window, restore.loc);
         }
@@ -191,7 +200,27 @@ impl State {
         }
 
         if minimized {
-            self.shell.cancel_window_open(window);
+            if let (Some(geometry), Some(frame)) = (
+                self.windows.space.element_geometry(window),
+                self.window_frame_rect(window),
+            ) {
+                let items = crate::input::dock_items(self);
+                let index = items
+                    .iter()
+                    .position(|item| {
+                        matches!(item,
+                    crate::shell::DockItem::Focus { window: candidate, .. } if candidate == window)
+                    })
+                    .unwrap_or(0);
+                let icon = self.shell.dock_item_rect(
+                    self.display.size.w as f32,
+                    self.display.size.h as f32,
+                    items.len(),
+                    index,
+                );
+                self.shell
+                    .minimize_presentation(window, geometry, frame, icon);
+            }
             self.windows.space.unmap_elem(window);
             if self.windows.focused.as_ref() == Some(window) {
                 // Keep `focused` intact until `focus_window` deactivates the old

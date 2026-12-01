@@ -33,6 +33,9 @@ pub struct Design {
     pub fonts: Fonts,
     pub input: Input,
     pub navigation: Navigation,
+    pub shortcuts: BTreeMap<String, String>,
+    pub notifications: NotificationSettings,
+    pub smart_dock: SmartDock,
     pub statusbar: Statusbar,
     pub shade: Shade,
     pub overview: Overview,
@@ -61,6 +64,8 @@ pub struct Touchpad {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Appearance {
+    pub palette_source: String,
+    pub dms_mode: String,
     pub theme: String,
     pub variant: String,
     pub seed: String,
@@ -243,6 +248,8 @@ pub struct Apps {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Home {
+    pub show_clock: bool,
+    pub show_date: bool,
     pub max_rows: usize,
     pub max_columns: usize,
     pub widget_width: f32,
@@ -470,8 +477,24 @@ pub struct Fonts {
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct NotificationSettings {
+    pub history_limit: usize,
+    pub default_seconds: u32,
+}
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SmartDock {
+    pub height: f32,
+    pub icon_size: f32,
+    pub gap: f32,
+    pub tray: Vec<String>,
+}
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Navigation {
     pub mode: String,
+    pub visual_profile: String,
+    pub tablet_maximize_apps: bool,
     pub width: f32,
     pub height: f32,
     pub margin: f32,

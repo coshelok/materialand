@@ -108,6 +108,7 @@ struct Gpu {
 }
 
 struct OutputState {
+    rollback: Option<(Instant, control::Mode)>,
     drm: Output,
     crtc: crtc::Handle,
     connector: connector::Handle,

@@ -7,6 +7,21 @@ pub struct WindowPose {
     pub alpha: f32,
 }
 impl WindowPose {
+    /// Uniformly cover an animated contour; the renderer clips to that contour.
+    pub fn cover(source: RectF, viewport: RectF, alpha: f32) -> Self {
+        let scale = (viewport.w / source.w.max(1.0)).max(viewport.h / source.h.max(1.0));
+        Self {
+            source,
+            target: RectF {
+                x: viewport.x + (viewport.w - source.w * scale) / 2.0,
+                y: viewport.y + (viewport.h - source.h * scale) / 2.0,
+                w: source.w * scale,
+                h: source.h * scale,
+            },
+            alpha,
+        }
+    }
+
     pub(super) fn centered(frame: RectF, scale: f32, alpha: f32) -> Self {
         Self {
             source: frame,
@@ -44,6 +59,7 @@ pub(in crate::shell) struct Entrance {
     built: bool,
     presented: bool,
     first_tick: bool,
+    opening: bool,
 }
 impl Entrance {
     pub(super) fn new(origin: Option<RectF>) -> Self {
@@ -60,7 +76,23 @@ impl Entrance {
             built: false,
             presented: false,
             first_tick: true,
+            opening: true,
         }
+    }
+    pub(super) fn departure(origin: RectF) -> Self {
+        let mut motion = Self::new(Some(origin));
+        motion.progress.snap(1.0);
+        motion.reverse(false);
+        motion
+    }
+    pub(super) fn reverse(&mut self, opening: bool) {
+        self.opening = opening;
+        let d = &config::design().motion;
+        self.progress
+            .set_panel_target(opening, d.window_stiffness, d.window_damping);
+    }
+    pub(super) fn progress(&self) -> f32 {
+        self.progress.value().clamp(0.0, 1.0)
     }
     pub(super) fn built(&mut self) {
         self.built = true;
@@ -82,8 +114,10 @@ impl Entrance {
         } else {
             dt
         };
-        let active = self.progress.step(elapsed);
-        if self.progress.value() >= 0.999 {
+        let active = self.progress.step_panel(elapsed);
+        if (self.opening && self.progress.value() >= 0.999)
+            || (!self.opening && self.progress.value() <= 0.001)
+        {
             self.progress.finish();
             return false;
         }
@@ -95,8 +129,10 @@ impl Entrance {
     pub(super) fn pose(&self, frame: RectF) -> WindowPose {
         let design = crate::config::design();
         let t = self.progress.value().clamp(0.0, 1.0);
-        let alpha =
-            (design.motion.window_initial_alpha + t * design.motion.window_alpha_gain).min(1.0);
+        // One curve in both directions prevents an opacity jump on reversal.
+        let alpha = (design.motion.window_initial_alpha + t * design.motion.window_alpha_gain)
+            .min(1.0)
+            * crate::motion::smooth_opacity(t / 0.12);
         let Some(icon) = self.origin else {
             return WindowPose::centered(
                 frame,
@@ -131,6 +167,204 @@ mod tests {
             y: 120.0,
             w: 900.0,
             h: 600.0,
+        }
+    }
+
+    #[test]
+    #[ignore = "writes a synthetic window lifecycle video using the actual transition; requires ffmpeg"]
+    fn write_tablet_window_lifecycle_preview() {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        std::fs::create_dir_all("target/visual-audit").unwrap();
+        let theme = ThemeSpec::default().light();
+        let mut fonts = Fonts::load().unwrap();
+        let frame = RectF {
+            x: 120.0,
+            y: 100.0,
+            w: 1680.0,
+            h: 756.0,
+        };
+        let icon = RectF {
+            x: 924.0,
+            y: 980.0,
+            w: 72.0,
+            h: 72.0,
+        };
+        let mut client = Surface::new(1680, 756);
+        client.fill_round_rect(0.0, 0.0, 1680.0, 756.0, 24.0, theme.surface_container_low);
+        fonts.draw_text_role(
+            &mut client,
+            24.0,
+            20.0,
+            TextStyle::title_medium(),
+            "Window lifecycle — synthetic client",
+            theme.on_surface,
+        );
+        for i in 0..4 {
+            client.fill_round_rect(
+                24.0,
+                72.0 + i as f32 * 42.0,
+                512.0 - i as f32 * 60.0,
+                24.0,
+                12.0,
+                theme.secondary_container,
+            );
+        }
+        let mut encoder = Command::new("ffmpeg")
+            .args([
+                "-v",
+                "error",
+                "-f",
+                "rawvideo",
+                "-pixel_format",
+                "rgba",
+                "-video_size",
+                "1920x1080",
+                "-framerate",
+                "30",
+                "-i",
+                "pipe:0",
+                "-an",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-crf",
+                "18",
+                "-pix_fmt",
+                "yuv420p",
+                "-movflags",
+                "+faststart",
+                "-y",
+                "target/visual-audit/tablet-window-lifecycle.mp4",
+            ])
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut input = encoder.stdin.take().unwrap();
+        let mut motion = Entrance::new(Some(icon));
+        motion.built();
+        motion.present();
+        let mut csv = String::from("frame,x,y,width,height,alpha\n");
+        for index in 0..180 {
+            if matches!(index, 36 | 80) {
+                motion.reverse(false);
+            }
+            if matches!(index, 40 | 125) {
+                motion.reverse(true);
+            }
+            motion.step(1.0 / 60.0);
+            motion.step(1.0 / 60.0);
+            let pose = motion.pose(frame);
+            let mut canvas = Surface::new(1920, 1080);
+            canvas.clear(theme.background);
+            fonts.draw_text_role(
+                &mut canvas,
+                24.0,
+                16.0,
+                TextStyle::body_small(),
+                "Open / minimize / reverse / Home / restore",
+                theme.on_surface_variant,
+            );
+            canvas.fill_round_rect(840.0, 964.0, 240.0, 104.0, 52.0, theme.surface_container);
+            canvas.circle(960.0, 1016.0, 36.0, theme.primary_container);
+            fonts.draw_icon_centered(
+                &mut canvas,
+                960.0,
+                1016.0,
+                "apps",
+                24.0,
+                theme.on_primary_container,
+            );
+            canvas.blit(
+                &client,
+                SkTransform::from_scale(pose.target.w / frame.w, pose.target.h / frame.h)
+                    .post_translate(pose.target.x, pose.target.y),
+                pose.alpha,
+                None,
+            );
+            if matches!(index, 20 | 38 | 44 | 84 | 96 | 120 | 132) {
+                canvas
+                    .pixmap
+                    .save_png(format!("target/visual-audit/tablet-window-{index}.png"))
+                    .unwrap();
+            }
+            csv.push_str(&format!(
+                "{index},{},{},{},{},{}\n",
+                pose.target.x, pose.target.y, pose.target.w, pose.target.h, pose.alpha
+            ));
+            input.write_all(canvas.pixmap.data()).unwrap();
+        }
+        drop(input);
+        assert!(encoder.wait().unwrap().success());
+        std::fs::write("target/visual-audit/tablet-window-lifecycle.csv", csv).unwrap();
+    }
+    #[test]
+    fn minimize_and_restore_share_pose_alpha_and_momentum() {
+        let icon = RectF {
+            x: 600.0,
+            y: 700.0,
+            w: 56.0,
+            h: 56.0,
+        };
+        let mut motion = Entrance::departure(icon);
+        assert_eq!(motion.pose(frame()).target.w, frame().w);
+        motion.built();
+        motion.present();
+        for _ in 0..8 {
+            motion.step(1.0 / 120.0);
+        }
+        let before = motion.pose(frame());
+        assert!(before.target.w < frame().w && before.target.w > icon.w);
+        let velocity = motion.progress;
+        motion.reverse(true);
+        let after = motion.pose(frame());
+        assert_eq!(before.target.w, after.target.w);
+        assert_eq!(before.target.x, after.target.x);
+        assert_eq!(before.alpha, after.alpha);
+        let mut closing = velocity;
+        closing.step(0.00001);
+        motion.step(0.00001);
+        assert!((motion.progress.value() - closing.value()).abs() < 0.00001);
+        for _ in 0..240 {
+            motion.step(1.0 / 120.0);
+        }
+        assert!(motion.settled());
+        assert_eq!(motion.pose(frame()).target.w, frame().w);
+        motion.reverse(false);
+        for _ in 0..240 {
+            motion.step(1.0 / 120.0);
+        }
+        let end = motion.pose(frame());
+        assert!(motion.settled());
+        assert_eq!(end.alpha, 0.0);
+        assert!(end.target.w <= icon.w && end.target.h <= icon.h);
+    }
+
+    #[test]
+    fn departure_waits_for_presentation_and_preserves_native_aspect_at_all_rates() {
+        for hz in [30, 60, 90, 120, 144, 240] {
+            let mut motion = Entrance::departure(RectF {
+                x: 80.0,
+                y: 700.0,
+                w: 56.0,
+                h: 56.0,
+            });
+            motion.step(5.0);
+            assert_eq!(motion.pose(frame()).target.w, frame().w);
+            motion.built();
+            motion.present();
+            let mut previous = frame().w;
+            for _ in 0..hz * 2 {
+                motion.step(1.0 / hz as f32);
+                let pose = motion.pose(frame());
+                assert!(pose.target.w <= previous + 0.001);
+                assert!((pose.target.w / pose.target.h - frame().w / frame().h).abs() < 0.001);
+                assert!((0.0..=1.0).contains(&pose.alpha));
+                previous = pose.target.w;
+            }
+            assert!(motion.settled());
+            assert_eq!(motion.pose(frame()).alpha, 0.0);
         }
     }
     #[test]

@@ -86,7 +86,7 @@ pub(in crate::config) fn load_document(
     Ok(defaults)
 }
 
-fn merge(base: &mut dyn TableLike, overrides: &dyn TableLike) {
+pub(super) fn merge(base: &mut dyn TableLike, overrides: &dyn TableLike) {
     for (key, replacement) in overrides.iter() {
         match (
             base.get_mut(key).and_then(Item::as_table_like_mut),
@@ -107,6 +107,7 @@ pub(in crate::config) fn parse_document(doc: &DocumentMut) -> io::Result<Design>
 }
 
 pub(in crate::config) fn write_preferences(path: &Path, appearance: Appearance) -> io::Result<()> {
+    let _guard = super::super::storage::config_lock(path)?;
     let mut doc = match fs::read_to_string(path) {
         Ok(text) => text.parse::<DocumentMut>().map_err(invalid)?,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {

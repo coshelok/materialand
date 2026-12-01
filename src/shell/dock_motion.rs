@@ -34,16 +34,22 @@ struct Slot {
 #[derive(Default)]
 pub(super) struct DockMotion {
     width: Option<Spring>,
+    center: Option<Spring>,
     order: Vec<DockId>,
     slots: HashMap<DockId, Slot>,
 }
 impl DockMotion {
-    fn sync(&mut self, w: f32, items: &[DockItem], reduced: bool) -> bool {
+    fn sync(&mut self, w: f32, center: f32, items: &[DockItem], reduced: bool) -> bool {
         let ids: Vec<_> = items.iter().map(DockItem::id).collect();
         let first = self.width.is_none();
         let changed = ids != self.order;
         self.order = ids;
         let width = dock_rect(w, 0.0, items.len()).w;
+        let position = self.center.get_or_insert_with(|| Spring::spatial(center));
+        position.set_target(center);
+        if reduced {
+            position.snap(center);
+        }
         let spring = self.width.get_or_insert_with(|| Spring::spatial(width));
         spring.set_target(width);
         if reduced {
@@ -71,6 +77,7 @@ impl DockMotion {
     }
     pub(super) fn tick(&mut self, dt: f32) -> bool {
         let mut active = self.width.as_mut().is_some_and(|s| s.step(dt));
+        active |= self.center.as_mut().is_some_and(|s| s.step(dt));
         for slot in self.slots.values_mut() {
             active |= slot.x.step(dt);
             active |= slot.size.step(dt);
@@ -79,6 +86,9 @@ impl DockMotion {
         active
     }
     pub(super) fn snap(&mut self) {
+        if let Some(center) = &mut self.center {
+            center.finish();
+        }
         if let Some(width) = &mut self.width {
             width.finish();
         }
@@ -91,6 +101,7 @@ impl DockMotion {
 
     fn active(&self) -> bool {
         self.width.is_some_and(|s| !s.settled())
+            || self.center.is_some_and(|s| !s.settled())
             || self
                 .slots
                 .values()
@@ -98,8 +109,18 @@ impl DockMotion {
     }
 }
 impl Shell {
+    /// Output resize invalidates the old screen coordinates; do not animate
+    /// through an offscreen taskbar after rotating or shrinking the display.
+    pub fn reflow_dock(&mut self, w: f32, h: f32, home: bool, overview: bool, items: &[DockItem]) {
+        self.sync_home_context(w, h, home, overview);
+        self.sync_dock(w, items);
+        self.dock_motion.snap();
+    }
     pub fn sync_dock(&mut self, w: f32, items: &[DockItem]) -> bool {
-        let changed = self.dock_motion.sync(w, items, self.reduce_motion);
+        let (center, available) = self.taskbar_space(w);
+        let changed = self
+            .dock_motion
+            .sync(available, center, items, self.reduce_motion);
         if changed {
             self.press_dock = None;
             self.hover_dock = None;
@@ -110,14 +131,21 @@ impl Shell {
     }
     pub fn dock_rect(&self, w: f32, h: f32, count: usize) -> RectF {
         let design = crate::config::design();
-        let mut rect = dock_rect(w, h, count);
+        let (center, available) = self.taskbar_space(w);
+        let mut rect = dock_rect(available, h, count);
+        rect.x += center - available / 2.0;
         if let Some(width) = &self.dock_motion.width {
             rect.w = width.value().clamp(
                 2.0 * design.dock.padding,
                 (w - 2.0 * design.dock.margin).max(2.0 * design.dock.padding),
             );
-            rect.x = (w - rect.w) / 2.0;
+            rect.x = self.dock_motion.center.map_or(center, |s| s.value()) - rect.w / 2.0;
         }
+        if smart_dock() {
+            rect.x = 0.0;
+            rect.w = w;
+        }
+        rect.y += self.taskbar_offset();
         rect
     }
     pub fn dock_item_rect(&self, w: f32, h: f32, count: usize, index: usize) -> RectF {
@@ -130,13 +158,19 @@ impl Shell {
         if let Some(slot) = slot {
             let size = (slot.size.value() * slot.appear.value().clamp(0.0, 1.0)).max(0.0);
             RectF {
-                x: w / 2.0 + slot.x.value() - size / 2.0,
-                y: h - design.dock.margin - design.dock.height / 2.0 - size / 2.0,
+                x: self.dock_motion.center.map_or(w / 2.0, |s| s.value()) + slot.x.value()
+                    - size / 2.0,
+                y: h - design.dock.margin - design.dock.height / 2.0 - size / 2.0
+                    + self.taskbar_offset(),
                 w: size,
                 h: size,
             }
         } else {
-            dock_item_rect(w, h, count, index)
+            let (center, available) = self.taskbar_space(w);
+            let mut rect = dock_item_rect(available, h, count, index);
+            rect.x += center - available / 2.0;
+            rect.y += self.taskbar_offset();
+            rect
         }
     }
     pub fn dock_hit(
@@ -146,8 +180,21 @@ impl Shell {
         count: usize,
         point: Point<f64, Logical>,
     ) -> Option<usize> {
+        if !self.taskbar_interactive() {
+            return None;
+        }
         if self.dock_motion.width.is_none() {
-            return dock_hit(w, h, count, point);
+            let (center, available) = self.taskbar_space(w);
+            return dock_hit(
+                available,
+                h,
+                count,
+                (
+                    point.x - f64::from(center - available / 2.0),
+                    point.y - f64::from(self.taskbar_offset()),
+                )
+                    .into(),
+            );
         }
         (0..count).find(|&i| {
             let rect = self.dock_item_rect(w, h, count, i);

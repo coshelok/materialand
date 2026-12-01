@@ -11,6 +11,8 @@ cargo build --release --locked
 ./target/release/materialand --nested  # Run inside your current desktop
 ```
 
+Settings runs from the installed binary and needs Python 3.11 or newer, PyGObject and GTK 4 at runtime. Libadwaita provides optional layout support. The device pages use the tools installed on the PC, including `pactl`, `wpctl`, `nmcli`, `bluetoothctl` and `powerprofilesctl`. Optional editors are `pavucontrol`, `nm-connection-editor` and `blueman-manager`.
+
 To start a desktop session, run as your normal user from an active local TTY with logind or seatd:
 
 ```sh

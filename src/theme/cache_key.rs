@@ -9,7 +9,10 @@ pub struct KeyHash(u64);
 
 impl KeyHash {
     pub fn new() -> Self {
-        Self(0xcbf2_9ce4_8422_2325)
+        Self(
+            0xcbf2_9ce4_8422_2325
+                ^ crate::config::DESIGN_GENERATION.load(std::sync::atomic::Ordering::Relaxed),
+        )
     }
 
     pub fn bytes(mut self, bytes: &[u8]) -> Self {

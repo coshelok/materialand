@@ -59,7 +59,8 @@ impl State {
     /// A configure may precede the first buffer: only buffer commits map/focus
     /// a new window. Mode requests can reposition windows already in the scene.
     pub(super) fn place_mapped_window(&mut self, window: &Window, location: Point<i32, Logical>) {
-        if !self.window_props(window).minimized
+        if !self.windows.pending_mode.contains_key(window)
+            && !self.window_props(window).minimized
             && self.windows.space.element_location(window).is_some()
         {
             self.windows
@@ -80,6 +81,9 @@ impl State {
         )
     }
     pub(super) fn reconcile_window_placement(&mut self, window: &Window) {
+        if self.windows.pending_mode.contains_key(window) {
+            return;
+        }
         let props = self.window_props(window);
         if props.minimized {
             return;

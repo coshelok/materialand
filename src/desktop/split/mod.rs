@@ -108,6 +108,8 @@ impl State {
                 self.restore_window(window, serial);
             }
             self.shell.cancel_window_open(window);
+            self.shell.clear_window_geometry(window);
+            self.windows.pending_mode.remove(window);
         }
         let mut entrance = Spring::spatial(0.0);
         entrance.set_target(1.0);
@@ -153,7 +155,7 @@ impl State {
             self.window_server_decor(window),
         ))
     }
-    pub fn split_pose(&self, window: &Window, source: RectF) -> Option<WindowPose> {
+    pub fn split_contour(&self, window: &Window) -> Option<RectF> {
         let split = self.split.as_ref()?;
         let index = if &split.left == window {
             0
@@ -176,15 +178,20 @@ impl State {
         let from = split.frames[index];
         let t = split.entrance.value().clamp(0.0, 1.0);
         let lerp = |a: f32, b: f32| a + (b - a) * t;
-        Some(WindowPose {
-            source,
-            target: RectF {
-                x: lerp(from.x, target.x),
-                y: lerp(from.y, target.y),
-                w: lerp(from.w, target.w),
-                h: lerp(from.h, target.h),
-            },
-            alpha: self.shell.window_presentation(window, source).alpha,
+        Some(RectF {
+            x: lerp(from.x, target.x),
+            y: lerp(from.y, target.y),
+            w: lerp(from.w, target.w).max(1.0),
+            h: lerp(from.h, target.h).max(1.0),
+        })
+    }
+    pub fn split_pose(&self, window: &Window, source: RectF) -> Option<WindowPose> {
+        self.split_contour(window).map(|contour| {
+            WindowPose::cover(
+                source,
+                contour,
+                self.shell.window_presentation(window, source).alpha,
+            )
         })
     }
     pub fn split_divider(&self) -> Option<RectF> {
@@ -372,6 +379,10 @@ impl State {
         }
     }
     pub fn end_split(&mut self) {
+        let contours = self
+            .split
+            .as_ref()
+            .map(|s| [self.split_contour(&s.left), self.split_contour(&s.right)]);
         let Some(split) = self.split.take() else {
             return;
         };
@@ -394,7 +405,13 @@ impl State {
                     s.size = Some(split.originals[i].size);
                     s.bounds = Some(bounds);
                 });
-                top.send_configure();
+                let serial = top.send_configure();
+                self.queue_mode_placement(
+                    &window,
+                    serial,
+                    split.originals[i].loc,
+                    contours.and_then(|c| c[i]),
+                );
             }
             self.place_mapped_window(&window, split.originals[i].loc);
         }

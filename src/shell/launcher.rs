@@ -103,7 +103,7 @@ impl Shell {
             let mut s = Surface::new(win_w as u32, win_h as u32);
             s.clear(Theme::with_alpha(
                 theme.scrim,
-                design.launcher.scrim_alpha * p,
+                design.launcher.scrim_alpha * crate::motion::smooth_opacity(p),
             ));
             let transform = SkTransform::from_scale(sx, sy)
                 .post_translate(anim.x - pad * sx, anim.y - pad * sy);
@@ -129,7 +129,7 @@ impl Shell {
                     loc: Point::from((0.0, 0.0)),
                     size: Some(Size::from((win_w.round() as i32, win_h.round() as i32))),
                 },
-                design.launcher.scrim_alpha * p,
+                design.launcher.scrim_alpha * crate::motion::smooth_opacity(p),
             ));
         }
         {
@@ -344,7 +344,15 @@ impl Shell {
         } else {
             &self.launcher_query
         };
-        let search_style = TextStyle::body_large();
+        let search_style = if tablet_mode() {
+            TextStyle {
+                size: 20.0,
+                line_height: 28.0,
+                ..TextStyle::body_large()
+            }
+        } else {
+            TextStyle::body_large()
+        };
         let query = fit_text(
             fonts,
             search_style,
@@ -364,11 +372,16 @@ impl Shell {
             },
         );
 
+        let section_x = if fullscreen {
+            launcher_viewport(win_w, win_h).x - ox
+        } else {
+            spx + design.launcher.section_label_x
+        };
         fonts.draw_text_role(
             layer,
-            spx + design.launcher.section_label_x,
+            section_x,
             spy + sp.h + design.launcher.section_label_y,
-            TextStyle::label_large(),
+            material::title(),
             if self.launcher_query.is_empty() {
                 "All apps"
             } else {

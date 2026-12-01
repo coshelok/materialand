@@ -99,9 +99,12 @@ fn animated_clock_navigation_uses_drawn_geometry_and_matching_release() {
     let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
     let placement = state.shell.calendar_placement(w, h);
     let source = placement.source;
+    let calendar = &config::design().calendar;
+    let next_x = source.w - calendar.nav_right - calendar.nav_width / 2.0;
+    let next_y = calendar.nav_y + calendar.nav_height / 2.0;
     let position = Point::from((
-        f64::from(placement.target.x + (source.w - 36.0) * placement.target.w / source.w),
-        f64::from(placement.target.y + 168.0 * placement.target.h / source.h),
+        f64::from(placement.target.x + next_x * placement.target.w / source.w),
+        f64::from(placement.target.y + next_y * placement.target.h / source.h),
     ));
     assert!(matches!(
         target::target(&state, position),
@@ -332,8 +335,8 @@ fn scrolled_shade_hits_exactly_one_offset_and_keeps_header_out_of_tiles() {
     state.shell.set_quick_settings_open(true);
     state.shell.shade_scroll = 84.0;
     let r = shell::quick_setting_tile_rect(
-        1280.0,
-        800.0,
+        1920.0,
+        1080.0,
         shell::quick_action_index(QuickAction::ReduceMotion),
     );
     let point = (
@@ -345,7 +348,7 @@ fn scrolled_shade_hits_exactly_one_offset_and_keeps_header_out_of_tiles() {
         target::target(&state, point),
         target::Target::Shell(target::Control::Quick(QuickAction::ReduceMotion))
     ));
-    let card = shell::quick_settings_rect(1280.0, 800.0);
+    let card = shell::quick_settings_rect(1920.0, 1080.0);
     let header = (f64::from(card.x + 40.0), f64::from(card.y + 30.0)).into();
     assert!(!matches!(
         target::target(&state, header),
@@ -358,7 +361,7 @@ fn shade_brightness_drag_uses_its_drawn_track_and_stays_out_of_the_tiles() {
     state.shell.set_reduce_motion(true);
     state.shell.set_quick_settings_open(true);
     state.shell.brightness_available = true;
-    let r = shell::android_shade::shade_brightness_rect(1280.0, 800.0);
+    let r = shell::android_shade::shade_brightness_rect(1920.0, 1080.0);
     let point = (f64::from(r.x + r.w / 2.0), f64::from(r.y + r.h / 2.0)).into();
     let target::Target::Shell(target::Control::ShadeBrightness(value)) =
         target::target(&state, point)
@@ -391,7 +394,7 @@ fn shade_brightness_drag_uses_its_drawn_track_and_stays_out_of_the_tiles() {
 fn home_search_opens_the_app_drawer_from_the_visible_capsule() {
     let (_display, mut state) = tablet_state();
     state.shell.set_reduce_motion(true);
-    let r = shell::home_layout(1280.0, 800.0).search;
+    let r = shell::home_layout(1920.0, 1080.0).search;
     let point = (f64::from(r.x + r.w / 2.0), f64::from(r.y + r.h / 2.0)).into();
     assert!(matches!(
         target::target(&state, point),
@@ -419,7 +422,7 @@ fn shortcut_drag_moves_icon_without_launching_on_release() {
     };
     state.shell.toggle_home_app(app.clone()).unwrap();
     state.shell.set_reduce_motion(false);
-    let from = state.shell.home_tile_rect(1280.0, 800.0, 0);
+    let from = state.shell.home_tile_rect(1920.0, 1080.0, 0);
     let start = (f64::from(from.x + 20.0), f64::from(from.y + 30.0)).into();
     target::press(
         &mut state,
@@ -459,7 +462,7 @@ fn status_strip_taps_open_matching_panels_and_clock_can_toggle_closed() {
     let (_display, mut state) = tablet_state();
     state.shell.set_reduce_motion(true);
     let tap = |state: &mut State, action| {
-        let r = shell::statusbar_button(1280.0, action);
+        let r = shell::statusbar_button(1920.0, action);
         let point = (f64::from(r.x + r.w / 2.0), f64::from(r.h / 2.0)).into();
         let target::Target::Shell(control) = target::target(state, point) else {
             panic!("status must own the tap");
@@ -482,7 +485,37 @@ fn status_strip_taps_open_matching_panels_and_clock_can_toggle_closed() {
     assert!(state.shell.notifications_open && state.shell.connection_page.is_none());
     tap(&mut state, shell::StatusAction::Shade);
     assert!(state.shell.quick_settings_open && !state.shell.notifications_open);
-    assert!(shell::quick_settings_rect(1280.0, 800.0).y >= shell::top_inset());
+    assert!(shell::quick_settings_rect(1920.0, 1080.0).y >= shell::top_inset());
+}
+
+#[test]
+fn compact_connection_page_routes_rows_above_the_main_shade_grid() {
+    let (_display, mut state) = tablet_state();
+    state.shell.set_reduce_motion(true);
+    state.shell.connection_page = Some(QuickAction::Wifi);
+    state.shell.set_quick_settings_open(true);
+    state.services.status.networks = (0..24)
+        .map(|i| crate::system::WifiNetwork {
+            ssid: format!("Network {i}"),
+            signal: 80,
+            secure: true,
+            active: false,
+        })
+        .collect();
+    state.shell.set_system_status(state.services.status.clone());
+    let rect = shell::quick_settings_rect(1920.0, 1080.0);
+    let y = rect.y + shell::connection_content_top() + 48.0 + 28.0;
+    assert!(y < rect.y + shell::quick_tiles_top());
+    let point = (f64::from(rect.x + 100.0), f64::from(y)).into();
+    assert!(matches!(
+        target::target(&state, point),
+        target::Target::Shell(target::Control::Connection(0))
+    ));
+    state.shell.shade_scroll = config::design().power.row_height * 2.0;
+    assert!(matches!(
+        target::target(&state, point),
+        target::Target::Shell(target::Control::Connection(2))
+    ));
 }
 
 #[test]
@@ -491,9 +524,12 @@ fn tablet_shade_routes_both_columns_without_dismissing_or_switching_pages() {
     state.shell.set_reduce_motion(true);
     state.shell.notifications_open = true;
     state.shell.set_quick_settings_open(true);
-    let (w, h) = (1280.0, 800.0);
-    let tile =
-        shell::quick_setting_tile_rect(w, h, shell::quick_action_index(shell::QuickAction::Theme));
+    let (w, h) = (1920.0, 1080.0);
+    let tile = shell::quick_setting_tile_rect(
+        w,
+        h,
+        shell::quick_action_index(shell::QuickAction::Settings),
+    );
     let pos = (
         f64::from(tile.x + tile.w / 2.0),
         f64::from(tile.y + tile.h / 2.0),
@@ -501,7 +537,7 @@ fn tablet_shade_routes_both_columns_without_dismissing_or_switching_pages() {
         .into();
     assert!(matches!(
         target::target(&state, pos),
-        target::Target::Shell(target::Control::Quick(shell::QuickAction::Theme))
+        target::Target::Shell(target::Control::Quick(shell::QuickAction::Settings))
     ));
     let notices = shell::notification_panel(w, h);
     let pos = (f64::from(notices.x + 20.0), f64::from(notices.y + 120.0)).into();
@@ -585,12 +621,15 @@ fn modified_super_and_seat_pause_cannot_trigger_home() {
     assert!(state.shell.quick_settings_open);
 }
 #[test]
-fn removed_navigation_does_not_reserve_space_or_intercept_bottom_clicks() {
+fn tablet_taskbar_reserves_workspace_but_drawer_can_cover_it() {
     let (_display, state) = tablet_state();
-    assert_eq!(shell::bottom_inset(), 0.0);
     assert_eq!(
-        shell::launcher_card(1280.0, 800.0).bottom(),
-        800.0 - shell::sheet_inset(1280.0)
+        shell::bottom_inset(),
+        config::design().dock.height + config::design().dock.margin
+    );
+    assert_eq!(
+        shell::launcher_card(1920.0, 1080.0).bottom(),
+        1080.0 - shell::sheet_inset(1920.0)
     );
     for x in [560.0, 640.0, 720.0] {
         assert!(matches!(
@@ -693,4 +732,177 @@ fn rounded_sheet_corners_are_scrim_and_both_columns_remain_interactive() {
             LauncherHit::Scrim
         );
     }
+}
+
+#[test]
+fn tablet_taskbar_launches_drawer_and_hidden_controls_cannot_fire() {
+    let (_display, mut state) = tablet_state();
+    for (w, h) in [(320, 640), (640, 480), (1280, 800), (1920, 1080)] {
+        state.display.size = (w, h).into();
+        state.shell.set_reduce_motion(true);
+        state.shell.launcher_open = false;
+        state.shell.set_launcher_open(false);
+        state.shell.set_quick_settings_open(false);
+        let items = dock_items(&state);
+        state.shell.sync_dock(w as f32, &items);
+        let rect = state
+            .shell
+            .dock_item_rect(w as f32, h as f32, items.len(), 0);
+        let point = (
+            f64::from(rect.x + rect.w / 2.0),
+            f64::from(rect.y + rect.h / 2.0),
+        )
+            .into();
+        assert!(matches!(
+            target::target(&state, point),
+            target::Target::Shell(target::Control::Dock(0))
+        ));
+        assert!(state.available_area().loc.y + state.available_area().size.h <= rect.y as i32);
+        state.shell.press_dock = Some(0);
+        finish_compositor_press(&mut state, point);
+        assert!(state.shell.launcher_open);
+        assert!(state
+            .shell
+            .dock_hit(w as f32, h as f32, items.len(), point)
+            .is_none());
+        assert!(!matches!(
+            target::target(&state, point),
+            target::Target::Shell(target::Control::Dock(_))
+        ));
+        close_launcher(&mut state);
+        state.shell.set_reduce_motion(false);
+        state.shell.set_quick_settings_open(true);
+        state.shell.drag_shade(0.5);
+        let held = state.shell.taskbar_offset();
+        assert!(held > 0.0 && held < shell::bottom_inset() + shell::floating_dock_padding());
+        state.shell.tick(0.1);
+        assert_eq!(held, state.shell.taskbar_offset());
+        state.shell.press_dock = Some(0);
+        finish_compositor_press(&mut state, point);
+        assert!(
+            !state.shell.launcher_open,
+            "stale taskbar release must not open another layer"
+        );
+    }
+}
+
+#[test]
+fn taskbar_works_in_recents_and_pin_menu_has_two_distinct_actions() {
+    let (_display, mut state) = tablet_state();
+    state.shell.set_reduce_motion(true);
+    state.open_overview();
+    let items = dock_items(&state);
+    let r = state.shell.dock_item_rect(1920.0, 1080.0, items.len(), 0);
+    let point = (f64::from(r.x + r.w / 2.0), f64::from(r.y + r.h / 2.0)).into();
+    assert!(matches!(
+        target::target(&state, point),
+        target::Target::Shell(target::Control::Dock(0))
+    ));
+    state.shell.press_dock = Some(0);
+    finish_compositor_press(&mut state, point);
+    assert!(state.shell.launcher_open && !state.overview.open);
+    let app = state.shell.terminal_app.clone();
+    let pinned = state.shell.is_pinned(&app);
+    state.open_overview();
+    state.shell.open_app_menu(app.clone(), point);
+    let menu = shell::app_menu_rect(1920.0, 1080.0, point);
+    let pin = shell::app_menu_button(menu);
+    let home = shell::app_menu_home_button(menu);
+    assert!(pin.bottom() <= home.y);
+    let point = (f64::from(pin.x + 8.0), f64::from(pin.y + 8.0)).into();
+    assert!(matches!(
+        target::target(&state, point),
+        target::Target::Shell(target::Control::PinMenu)
+    ));
+    test_key(&mut state, 116, true); // Down
+    test_key(&mut state, 116, false);
+    assert_eq!(state.shell.app_menu.as_ref().unwrap().selected, 1);
+    test_key(&mut state, 111, true); // Up
+    test_key(&mut state, 111, false);
+    assert_eq!(state.shell.app_menu.as_ref().unwrap().selected, 0);
+    state.shell.press_pin = true;
+    finish_compositor_press(&mut state, point);
+    assert_eq!(state.shell.is_pinned(&app), !pinned);
+}
+
+#[test]
+fn closing_drawer_and_shade_do_not_click_through_to_the_home_search() {
+    let (_display, mut state) = tablet_state();
+    let search = shell::home_layout(1920.0, 1080.0).search;
+    let point = (f64::from(search.x + 20.0), f64::from(search.y + 20.0)).into();
+    for shade in [false, true] {
+        state.shell.set_reduce_motion(false);
+        if shade {
+            state.shell.drag_shade(0.5);
+            state.shell.release_shade_drag(false, 0.0);
+        } else {
+            state.shell.drag_launcher(0.5);
+            state.shell.release_launcher_drag(false, 0.0);
+        }
+        assert!(matches!(
+            target::target(&state, point),
+            target::Target::Shell(target::Control::Block)
+        ));
+        state.shell.set_reduce_motion(true);
+        assert!(matches!(
+            target::target(&state, point),
+            target::Target::Shell(target::Control::Home(shell::HomeHit::Search))
+        ));
+    }
+}
+
+#[test]
+fn tablet_power_modal_owns_status_home_and_closing_input() {
+    let (_display, mut state) = tablet_state();
+    state.shell.set_power_open(true);
+    for _ in 0..100 {
+        state.shell.tick(1.0 / 60.0);
+    }
+    for point in [(12.0, 12.0), (40.0, 750.0), (1200.0, 400.0)] {
+        assert!(matches!(
+            target::target(&state, point.into()),
+            target::Target::Shell(target::Control::Block)
+        ));
+    }
+    for i in 0..3 {
+        let row = shell::power_row_rect(1920.0, 1080.0, i);
+        let point = (
+            f64::from(row.x + row.w / 2.0),
+            f64::from(row.y + row.h / 2.0),
+        )
+            .into();
+        assert!(matches!(target::target(&state, point),
+            target::Target::Shell(target::Control::Power(hit)) if hit == i));
+    }
+    state.shell.set_power_open(false);
+    state.shell.tick(0.016);
+    assert!(matches!(
+        target::target(&state, (12.0, 12.0).into()),
+        target::Target::Shell(target::Control::Block)
+    ));
+    state.shell.set_reduce_motion(true);
+    assert_eq!(state.shell.power_progress(), 0.0);
+}
+
+#[test]
+fn tablet_home_indicator_returns_from_overlays_only_on_matching_release() {
+    let (_display, mut state) = tablet_state();
+    state.shell.set_reduce_motion(true);
+    let r = shell::navigation_handle_hit(1920.0, 1080.0);
+    let point = (f64::from(r.x + r.w / 2.0), f64::from(r.y + r.h / 2.0)).into();
+    navigation::perform(&mut state, shell::NavAction::Launcher);
+    assert!(matches!(
+        target::target(&state, point),
+        target::Target::Shell(target::Control::Top(TopAction::Home))
+    ));
+    target::press(&mut state, target::Control::Top(TopAction::Home), point);
+    finish_compositor_press(&mut state, (10.0, 600.0).into());
+    assert!(state.shell.launcher_open);
+    target::press(&mut state, target::Control::Top(TopAction::Home), point);
+    finish_compositor_press(&mut state, point);
+    assert!(!state.shell.launcher_open);
+    state.open_overview();
+    target::press(&mut state, target::Control::Top(TopAction::Home), point);
+    finish_compositor_press(&mut state, point);
+    assert!(!state.overview.open);
 }

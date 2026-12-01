@@ -29,22 +29,40 @@ pub fn home_layout(w: f32, h: f32) -> HomeLayout {
         .min(w / 8.0)
         .max((w - d.home.max_width) / 2.0);
     let top = top_inset() + d.home.top_gap;
-    let bottom = (h - bottom_inset() - d.home.bottom_gap).max(top + 1.0);
+    let shelf = tablet_home_shelf(w, h);
+    let bottom = (if shelf {
+        h - d.dock.margin
+    } else {
+        h - bottom_inset() - d.home.bottom_gap
+    })
+    .max(top + 1.0);
     let area = RectF {
         x: margin,
         y: top,
         w: (w - 2.0 * margin).max(1.0),
         h: (bottom - top).max(1.0),
     };
-    let footer = d.home.footer_height.min(area.h / 3.0);
-    let glance_height: f32 = if tablet_mode() && h >= 540.0 {
-        76.0
+    let footer = if smart_dock() {
+        d.home.nav_height + 2.0 * d.home.page_dot_gap
     } else {
-        0.0
-    };
+        d.home.footer_height
+    }
+    .min(area.h / 3.0);
+    let glance_height: f32 =
+        if (tablet_mode() || smart_dock()) && h >= 540.0 && (d.home.show_clock || d.home.show_date)
+        {
+            if w >= 900.0 && h >= 650.0 {
+                // Leave three usable shortcut rows below the widget region at Full HD.
+                (area.h * 0.30).min(288.0)
+            } else {
+                76.0
+            }
+        } else {
+            0.0
+        };
     let glance = RectF {
-        w: area.w.min(320.0),
-        h: glance_height.min(56.0),
+        w: area.w,
+        h: (glance_height - 20.0).max(0.0),
         ..area
     };
     let grid = RectF {
@@ -57,6 +75,22 @@ pub fn home_layout(w: f32, h: f32) -> HomeLayout {
     let rows = ((grid.h / d.home.cell_height.max(d.launcher.tile_size)).floor() as usize)
         .clamp(1, d.home.max_rows);
     let nav_y = grid.bottom() + (footer - d.home.search_height - d.home.nav_height).max(0.0) / 2.0;
+    let search = if shelf {
+        let (left, width, _) = home_shelf_metrics(w);
+        RectF {
+            x: left,
+            y: h - d.dock.margin - (d.dock.height + d.home.search_height) / 2.0,
+            w: width,
+            h: d.home.search_height,
+        }
+    } else {
+        RectF {
+            x: (w - area.w.min(d.home.search_width)) / 2.0,
+            y: area.bottom() - d.home.search_height.min(footer),
+            w: area.w.min(d.home.search_width),
+            h: d.home.search_height.min(footer),
+        }
+    };
     HomeLayout {
         area,
         glance,
@@ -76,15 +110,42 @@ pub fn home_layout(w: f32, h: f32) -> HomeLayout {
             w: d.home.nav_width,
             h: d.home.nav_height,
         },
-        search: RectF {
-            x: (w - area.w.min(d.home.search_width)) / 2.0,
-            y: area.bottom() - d.home.search_height.min(footer),
-            w: area.w.min(d.home.search_width),
-            h: d.home.search_height.min(footer),
-        },
+        search,
     }
 }
 impl HomeLayout {
+    pub(super) fn clock_visible(self) -> bool {
+        config::design().home.show_clock
+            && (self.glance.h > 200.0 || (smart_dock() && self.glance.h >= 110.0))
+    }
+
+    pub(super) fn clock_geometry(self) -> (f32, f32, f32) {
+        (
+            self.area.w * 0.76,
+            self.glance.h / 2.0,
+            (self.glance.h * 0.43).min(168.0),
+        )
+    }
+    pub(super) fn face_radius(radius: f32, angle: f32) -> f32 {
+        radius * (0.965 + 0.035 * (12.0 * angle).cos())
+    }
+    fn calendar_hit(self, point: Point<f64, Logical>, date_width: f32) -> bool {
+        if self.glance.h <= 0.0 {
+            return false;
+        }
+        let x = point.x as f32 - self.area.x;
+        let y = point.y as f32 - self.area.y;
+        if config::design().home.show_date
+            && (12.0..12.0 + date_width).contains(&x)
+            && (28.0..60.0).contains(&y)
+        {
+            return true;
+        }
+        let (cx, cy, r) = self.clock_geometry();
+        let (dx, dy) = (x - cx, y - cy);
+        self.clock_visible() && dx.hypot(dy) <= Self::face_radius(r, dy.atan2(dx))
+    }
+
     pub(super) fn tile(&self, cell: Cell, position: f32, offset: f32) -> RectF {
         let d = config::design();
         let cw = self.grid.w / self.columns as f32;
@@ -138,11 +199,14 @@ impl Shell {
         rect
     }
     pub fn home_hit(&self, w: f32, h: f32, point: Point<f64, Logical>) -> Option<HomeHit> {
+        if tablet_mode() && !self.home_active {
+            return None;
+        }
         let layout = home_layout(w, h);
-        if layout.glance.h > 0.0 && layout.glance.contains(point) {
+        if layout.calendar_hit(point, self.home.date_width) {
             return Some(HomeHit::Calendar);
         }
-        if layout.search.contains(point) {
+        if !smart_dock() && layout.search.contains(point) {
             return Some(HomeHit::Search);
         }
         if layout.grid.contains(point) {

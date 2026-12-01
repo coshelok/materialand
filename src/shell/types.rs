@@ -79,7 +79,8 @@ impl PowerAction {
 /// by the compositor itself; OS radios are intentionally not simulated.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum QuickAction {
-    Theme,
+    Sound,
+    Settings,
     NightLight,
     ReduceMotion,
     Brightness,
@@ -90,9 +91,9 @@ pub enum QuickAction {
 /// Index of a quick-settings tile, also used by the motion state.
 pub fn quick_action_index(action: QuickAction) -> usize {
     match action {
-        QuickAction::Theme => 0,
+        QuickAction::Settings => 0,
         QuickAction::NightLight => 1,
-        QuickAction::ReduceMotion => 2,
+        QuickAction::ReduceMotion | QuickAction::Sound => 2,
         QuickAction::Brightness => 3,
         QuickAction::Wifi => 4,
         QuickAction::Bluetooth => 5,

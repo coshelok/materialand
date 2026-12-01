@@ -169,6 +169,12 @@ pub(crate) fn cancel_swipe(state: &mut State) {
     }
 }
 
+// A 24 ms time constant gives the same response at different event rates.
+fn filter_velocity(previous: f32, speed: f32, elapsed_ms: u32) -> f32 {
+    let weight = -(-(elapsed_ms as f32) / 24.0).exp_m1();
+    (previous + weight * (speed.clamp(-4.0, 4.0) - previous)).clamp(-4.0, 4.0)
+}
+
 pub(crate) fn swipe_update(state: &mut State, device: &str, dx: f64, dy: f64, time: u32) {
     if state.launcher_swipe.device.as_deref() != Some(device) || !dx.is_finite() || !dy.is_finite()
     {
@@ -261,7 +267,7 @@ pub(crate) fn swipe_update(state: &mut State, device: &str, dx: f64, dy: f64, ti
         let elapsed = time.wrapping_sub(last);
         if (1..=100).contains(&elapsed) {
             let speed = (drag.progress - previous as f32) * 1000.0 / elapsed as f32;
-            swipe.velocity = (0.5 * swipe.velocity + 0.5 * speed).clamp(-4.0, 4.0);
+            swipe.velocity = filter_velocity(swipe.velocity, speed, elapsed);
         } else if elapsed > 100 {
             swipe.velocity = 0.0;
         }
@@ -353,6 +359,22 @@ pub(crate) fn swipe_end(state: &mut State, device: &str, cancelled: bool, time: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn velocity_filter_tracks_time_instead_of_event_count() {
+        for step in [1, 4, 8, 16, 24, 48] {
+            let mut velocity = 0.0;
+            for _ in 0..96 / step {
+                velocity = filter_velocity(velocity, 2.0, step);
+            }
+            let expected = filter_velocity(0.0, 2.0, 96);
+            assert!((velocity - expected).abs() < 0.00001);
+            // A reversal has the same response regardless of input cadence.
+            for _ in 0..48 / step {
+                velocity = filter_velocity(velocity, -2.0, step);
+            }
+            assert!((velocity - filter_velocity(expected, -2.0, 48)).abs() < 0.00001);
+        }
+    }
     #[test]
     fn completed_direction_is_independent_of_the_visible_layer() {
         for (fingers, x, y, cancelled, allowed, expected) in [

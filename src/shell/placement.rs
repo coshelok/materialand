@@ -114,8 +114,22 @@ impl Shell {
         )
     }
 
-    pub fn power_placement(&self, w: f32, progress: f32) -> CardPlacement {
-        panel_placement(power_menu_rect(w), topbar_rect(w).bottom(), progress, true)
+    pub fn power_placement(&self, w: f32, h: f32, progress: f32) -> CardPlacement {
+        let source = power_menu_rect(w, h);
+        if tablet_mode() {
+            let p = progress.clamp(0.0, config::design().motion.overshoot_limit);
+            let scale = 0.86 + 0.14 * p;
+            return CardPlacement {
+                source,
+                target: RectF {
+                    x: source.x + source.w * (1.0 - scale) / 2.0,
+                    y: source.y + source.h * (1.0 - scale) / 2.0 + 24.0 * (1.0 - p),
+                    w: source.w * scale,
+                    h: source.h * scale,
+                },
+            };
+        }
+        panel_placement(source, topbar_rect(w).bottom(), progress, true)
     }
 }
 

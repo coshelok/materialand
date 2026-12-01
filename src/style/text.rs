@@ -25,9 +25,6 @@ impl TextStyle {
     pub fn label_medium() -> Self {
         crate::config::design().typography.label_medium
     }
-    pub fn label_small() -> Self {
-        crate::config::design().typography.label_small
-    }
     pub fn body_large() -> Self {
         crate::config::design().typography.body_large
     }

@@ -24,17 +24,17 @@ fn sparse_positions_and_missing_apps_survive_restart_without_compaction() {
     .unwrap();
     let mut s = Shell::new((0..6).map(app).collect(), ThemeSpec::default());
     s.load_home_at(path.clone()).unwrap();
-    let layout = home_layout(1280.0, 800.0);
+    let layout = home_layout(1920.0, 1080.0);
     let far = layout.per_page - 1;
     s.place_home_app(app(0), far).unwrap();
-    let position = s.home_tile_rect(1280.0, 800.0, 0);
+    let position = s.home_tile_rect(1920.0, 1080.0, 0);
     s.toggle_home_app(app(1)).unwrap();
     let mut restarted = Shell::new((0..6).map(app).collect(), ThemeSpec::default());
     restarted.load_home_at(path.clone()).unwrap();
     assert_eq!(restarted.home.apps.len(), 1);
-    assert_eq!(position, restarted.home_tile_rect(1280.0, 800.0, 0));
+    assert_eq!(position, restarted.home_tile_rect(1920.0, 1080.0, 0));
     assert_eq!(
-        restarted.home_drop_index(1280.0, 800.0, center(position)),
+        restarted.home_drop_index(1920.0, 1080.0, center(position)),
         Some(far)
     );
     assert!(restarted.home.workspace.contains("desktop:missing.desktop"));
@@ -45,25 +45,45 @@ fn sparse_positions_and_missing_apps_survive_restart_without_compaction() {
     assert!(dir.join("workspace.json").exists());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn full_hd_workspace_fits_three_rows_and_preserves_saved_cells() {
+    let layout = home_layout(1920.0, 1080.0);
+    assert_eq!((layout.columns, layout.rows), (8, 3));
+    let mut shell = Shell::new(vec![], ThemeSpec::default());
+    shell.set_reduce_motion(true);
+    for i in 0..32 {
+        shell.toggle_home_app(app(i)).unwrap();
+    }
+    assert_eq!(shell.home_pages(1920.0, 1080.0), 2);
+    for i in 0..24 {
+        let tile = shell.home_tile_rect(1920.0, 1080.0, i);
+        assert!(tile.y >= layout.grid.y && tile.bottom() <= layout.grid.bottom());
+        assert_eq!(
+            shell.home_hit(1920.0, 1080.0, center(tile)),
+            Some(HomeHit::App(i))
+        );
+    }
+}
 #[test]
 fn occupied_drop_swaps_only_two_apps_and_failed_write_changes_nothing() {
     let mut s = Shell::new(vec![], ThemeSpec::default());
     for i in 0..3 {
         s.toggle_home_app(app(i)).unwrap();
     }
-    let old = s.home_reorder_snapshot(1280.0, 800.0);
+    let old = s.home_reorder_snapshot(1920.0, 1080.0);
     let target = s
-        .home_drop_index(1280.0, 800.0, center(old[&app(1).identity()]))
+        .home_drop_index(1920.0, 1080.0, center(old[&app(1).identity()]))
         .unwrap();
     s.place_home_app(app(0), target).unwrap();
-    assert_eq!(s.home_tile_rect(1280.0, 800.0, 0), old[&app(1).identity()]);
-    assert_eq!(s.home_tile_rect(1280.0, 800.0, 1), old[&app(0).identity()]);
-    assert_eq!(s.home_tile_rect(1280.0, 800.0, 2), old[&app(2).identity()]);
-    let saved = s.home_reorder_snapshot(1280.0, 800.0);
+    assert_eq!(s.home_tile_rect(1920.0, 1080.0, 0), old[&app(1).identity()]);
+    assert_eq!(s.home_tile_rect(1920.0, 1080.0, 1), old[&app(0).identity()]);
+    assert_eq!(s.home_tile_rect(1920.0, 1080.0, 2), old[&app(2).identity()]);
+    let saved = s.home_reorder_snapshot(1920.0, 1080.0);
     s.home.workspace.set_path("/dev/null/workspace.json".into());
     assert!(s.place_home_app(app(2), target).is_err());
     assert!(s.toggle_home_app(app(3)).is_err());
-    assert_eq!(s.home_reorder_snapshot(1280.0, 800.0), saved);
+    assert_eq!(s.home_reorder_snapshot(1920.0, 1080.0), saved);
     assert!(!s.is_on_home(&app(3)));
 }
 #[test]
@@ -76,17 +96,14 @@ fn bounded_grid_keeps_shortcuts_reachable_after_output_resize() {
     for (w, h) in [
         (320.0, 640.0),
         (640.0, 480.0),
-        (1280.0, 800.0),
+        (1920.0, 1080.0),
         (1920.0, 1080.0),
     ] {
         let layout = home_layout(w, h);
         assert!(layout.grid.w <= config::design().home.max_width + 0.01);
         assert!((layout.grid.x + layout.grid.w / 2.0 - w / 2.0).abs() < 0.01);
         if layout.glance.h > 0.0 {
-            assert_eq!(
-                s.home_hit(w, h, center(layout.glance)),
-                Some(HomeHit::Calendar)
-            );
+            assert_eq!(s.home_hit(w, h, center(layout.glance)), None);
             assert_eq!(s.home_drop_index(w, h, center(layout.glance)), None);
         }
         let cells = s.home.cells(layout);
@@ -108,22 +125,22 @@ fn dragging_can_create_a_page_and_empty_pages_clamp_after_cancel() {
     s.set_reduce_motion(true);
     s.toggle_home_app(app(0)).unwrap();
     s.dragged_identity = Some(app(0).identity());
-    s.turn_home_page(1280.0, 800.0, 1);
+    s.turn_home_page(1920.0, 1080.0, 1);
     assert_eq!(s.home.page, 1);
-    s.clamp_home_page(1280.0, 800.0);
+    s.clamp_home_page(1920.0, 1080.0);
     assert_eq!(s.home.page, 1);
-    let layout = home_layout(1280.0, 800.0);
+    let layout = home_layout(1920.0, 1080.0);
     s.place_home_app(app(0), layout.per_page + layout.columns + 3)
         .unwrap();
     s.dragged_identity = None;
-    s.clamp_home_page(1280.0, 800.0);
+    s.clamp_home_page(1920.0, 1080.0);
     assert_eq!(s.home.page, 1);
-    assert_eq!(s.home_pages(1280.0, 800.0), 2);
+    assert_eq!(s.home_pages(1920.0, 1080.0), 2);
     s.dragged_identity = Some(app(0).identity());
-    s.turn_home_page(1280.0, 800.0, 1);
+    s.turn_home_page(1920.0, 1080.0, 1);
     assert_eq!(s.home.page, 2);
     s.dragged_identity = None;
-    s.clamp_home_page(1280.0, 800.0);
+    s.clamp_home_page(1920.0, 1080.0);
     assert_eq!(s.home.page, 1);
 }
 #[test]
@@ -131,7 +148,183 @@ fn former_clock_cells_accept_shortcuts_without_reserving_space() {
     let mut s = Shell::new(vec![], ThemeSpec::default());
     s.toggle_home_app(app(0)).unwrap();
     s.place_home_app(app(0), 0).unwrap();
-    let r = s.home_tile_rect(1280.0, 800.0, 0);
-    assert_eq!(s.home_drop_index(1280.0, 800.0, center(r)), Some(0));
-    assert_eq!(s.home_hit(1280.0, 800.0, center(r)), Some(HomeHit::App(0)));
+    let r = s.home_tile_rect(1920.0, 1080.0, 0);
+    assert_eq!(s.home_drop_index(1920.0, 1080.0, center(r)), Some(0));
+    assert_eq!(s.home_hit(1920.0, 1080.0, center(r)), Some(HomeHit::App(0)));
+}
+
+#[test]
+fn drawer_choreography_reuses_home_rasters_and_reverses_with_progress() {
+    let mut shell = Shell::new(vec![], ThemeSpec::default());
+    shell.toggle_home_app(app(0)).unwrap();
+    let mut fonts = Fonts::load().unwrap();
+    let theme = ThemeSpec::default().light();
+    let rest = shell.render_home(&theme, &mut fonts, 1920.0, 1080.0);
+    let original = rest.pieces[0].0.loc;
+    let cache = shell
+        .home
+        .cache
+        .as_ref()
+        .unwrap()
+        .surface
+        .pixmap
+        .data()
+        .as_ptr();
+    let mut held = None;
+    for progress in [0.25, 0.6, 0.25, 1.0, 0.0] {
+        shell.drag_launcher(progress);
+        let frame = shell.render_home(&theme, &mut fonts, 1920.0, 1080.0);
+        assert_eq!(
+            cache,
+            shell
+                .home
+                .cache
+                .as_ref()
+                .unwrap()
+                .surface
+                .pixmap
+                .data()
+                .as_ptr()
+        );
+        for (_, alpha) in &frame.pieces {
+            assert!((*alpha - (1.0 - crate::motion::smooth_opacity(progress))).abs() < 0.0001);
+        }
+        let pose = (frame.pieces[0].0.loc, frame.pieces[0].0.size);
+        if progress == 0.25 {
+            if let Some(before) = held {
+                assert_eq!(pose, before);
+            }
+            held = Some(pose);
+        }
+        if progress == 0.0 {
+            assert_eq!(pose.0, original);
+        }
+    }
+}
+
+#[test]
+fn wide_home_search_shares_the_taskbar_row_and_input_follows_retargeting() {
+    let items: Vec<_> = std::iter::once(DockItem::Launcher)
+        .chain((0..12).map(|i| DockItem::Launch(app(i))))
+        .collect();
+    for (w, h) in [(900.0, 650.0), (1920.0, 1080.0), (1920.0, 1080.0)] {
+        let mut shell = Shell::new(vec![], ThemeSpec::default());
+        shell.sync_home_context(w, h, true, false);
+        shell.sync_dock(w, &items);
+        let layout = home_layout(w, h);
+        let dock = shell.dock_rect(w, h, items.len());
+        assert!(layout.search.right() + 24.0 <= dock.x);
+        assert!((center(layout.search).y - center(dock).y).abs() < 0.01);
+        assert!(dock.right() <= w && layout.search.x >= 0.0);
+        assert!(layout.grid.bottom() <= layout.search.y);
+        assert_eq!(
+            shell.home_hit(w, h, center(layout.search)),
+            Some(HomeHit::Search)
+        );
+        for i in 0..items.len() {
+            let icon = shell.dock_item_rect(w, h, items.len(), i);
+            assert_eq!(shell.dock_hit(w, h, items.len(), center(icon)), Some(i));
+        }
+        // App mode starts from the same pose and hides Home's old hit targets.
+        shell.sync_home_context(w, h, false, false);
+        shell.sync_dock(w, &items);
+        assert_eq!(shell.dock_rect(w, h, items.len()), dock);
+        assert_eq!(shell.home_hit(w, h, center(layout.search)), None);
+        shell.tick(0.05);
+        let moving = shell.dock_rect(w, h, items.len());
+        assert!(moving.x < dock.x);
+        shell.sync_home_context(w, h, true, false);
+        shell.sync_dock(w, &items);
+        assert_eq!(shell.dock_rect(w, h, items.len()), moving);
+        shell.set_reduce_motion(true);
+        assert_eq!(shell.dock_rect(w, h, items.len()), dock);
+        assert_eq!(shell.home_visibility.value(), 1.0);
+        // A short/portrait output gets a centered taskbar below search.
+        shell.set_reduce_motion(false);
+        shell.reflow_dock(640.0, 480.0, true, false, &items);
+        let dock = shell.dock_rect(640.0, 480.0, items.len());
+        assert!((center(dock).x - 320.0).abs() < 0.01);
+        assert!(home_layout(640.0, 480.0).search.bottom() < dock.y);
+    }
+}
+
+#[test]
+fn recents_keeps_home_ready_under_its_own_crossfade() {
+    let mut shell = Shell::new(vec![], ThemeSpec::default());
+    shell.sync_home_context(1920.0, 1080.0, true, false);
+    shell.sync_home_context(1920.0, 1080.0, true, true);
+    for _ in 0..100 {
+        shell.tick(1.0 / 60.0);
+    }
+    assert!(!shell.home_active && !shell.home_taskbar);
+    assert_eq!(shell.home_visibility.value(), 1.0);
+    assert!((shell.taskbar_surface.value() - 1.0).abs() < 0.001);
+    shell.sync_home_context(1920.0, 1080.0, true, false);
+    assert_eq!(
+        shell.home_visibility.value(),
+        1.0,
+        "no blank frame after recents closes"
+    );
+    assert!(shell.home_active && shell.home_taskbar);
+}
+
+#[test]
+fn smart_dock_calendar_and_taskbar_targets_follow_the_painted_geometry() {
+    // A child process owns the live design. Parallel tablet tests keep theirs.
+    const FIXTURE: &str = "MATERIALAND_SMART_DOCK_TEST";
+    if std::env::var_os(FIXTURE).is_none() {
+        let result = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("--exact")
+            .arg(std::thread::current().name().unwrap())
+            .env(FIXTURE, "1")
+            .status()
+            .unwrap();
+        assert!(result.success());
+        return;
+    }
+    let mut shell = Shell::new(vec![], ThemeSpec::default());
+    config::install_design(config::Design::default());
+    shell.home.date_width = 154.0;
+    for (w, h) in [(1920.0, 1080.0), (1366.0, 768.0)] {
+        let layout = home_layout(w, h);
+        let (cx, cy, r) = layout.clock_geometry();
+        let hit = |x: f32, y: f32| {
+            shell.home_hit(
+                w,
+                h,
+                (f64::from(layout.area.x + x), f64::from(layout.area.y + y)).into(),
+            )
+        };
+        assert!(layout.clock_visible());
+        assert_eq!(hit(cx, cy), Some(HomeHit::Calendar));
+        assert_eq!(hit(0.0, cy), None);
+        assert_eq!(hit(cx - r, cy - r), None);
+        let a = std::f32::consts::PI / 12.0;
+        assert_eq!(hit(cx + r * 0.98 * a.cos(), cy + r * 0.98 * a.sin()), None);
+        assert_eq!(
+            hit(cx + r * 0.9 * a.cos(), cy + r * 0.9 * a.sin()),
+            Some(HomeHit::Calendar)
+        );
+        assert_eq!(hit(32.0, 38.0), Some(HomeHit::Calendar));
+        assert_eq!(hit(180.0, 38.0), None);
+        assert_eq!(top_inset(), 0.0);
+        let bar = h - bottom_inset();
+        for panel in [
+            launcher_card(w, h),
+            quick_settings_rect(w, h),
+            calendar_rect(w, h),
+        ] {
+            assert!(
+                panel.x >= 0.0 && panel.y >= 0.0 && panel.right() <= w && panel.bottom() <= bar
+            );
+        }
+        let (x, y) = tray_origin(w, h);
+        for action in [StatusAction::Clock, StatusAction::Wifi, StatusAction::Shade] {
+            let local = center(statusbar_button(tray_width(w), action));
+            assert_eq!(
+                system_area_hit(w, h, (local.x + x, local.y + y).into()),
+                Some(action)
+            );
+        }
+    }
 }

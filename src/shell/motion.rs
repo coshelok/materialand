@@ -38,7 +38,7 @@ impl Shell {
     }
 
     pub fn set_launcher_open(&mut self, open: bool) {
-        self.launcher.set_target(if open { 1.0 } else { 0.0 });
+        retarget_panel(&mut self.launcher, open);
         if self.reduce_motion {
             self.launcher.snap(if open { 1.0 } else { 0.0 });
         }
@@ -62,7 +62,7 @@ impl Shell {
 
     pub fn set_quick_settings_open(&mut self, open: bool) {
         self.quick_settings_open = open;
-        self.quick_settings.set_target(if open { 1.0 } else { 0.0 });
+        retarget_panel(&mut self.quick_settings, open);
         if self.reduce_motion {
             self.quick_settings.snap(if open { 1.0 } else { 0.0 });
         }
@@ -78,7 +78,7 @@ impl Shell {
 
     pub fn set_power_open(&mut self, open: bool) {
         self.power_open = open;
-        self.power.set_target(if open { 1.0 } else { 0.0 });
+        retarget_panel(&mut self.power, open);
         if self.reduce_motion {
             self.power.snap(if open { 1.0 } else { 0.0 });
         }
@@ -100,15 +100,6 @@ impl Shell {
         }
     }
 
-    pub fn set_theme_switch(&mut self, dark: bool) {
-        let target = if dark { 1.0 } else { 0.0 };
-        let switch = &mut self.switches[quick_action_index(QuickAction::Theme)];
-        switch.set_target(target);
-        if self.reduce_motion {
-            switch.snap(target);
-        }
-    }
-
     pub fn set_slider_active(&mut self, active: bool) {
         let target = if active { 1.0 } else { 0.0 };
         self.slider.set_target(target);
@@ -123,7 +114,10 @@ impl Shell {
         let switch = &mut self.switches[quick_action_index(QuickAction::ReduceMotion)];
         switch.set_target(if enabled { 1.0 } else { 0.0 });
         if enabled {
+            self.window_geometry.clear();
             self.dock_motion.snap();
+            self.home_visibility.finish();
+            self.taskbar_surface.finish();
             self.home.snap();
             self.calendar.animation.finish();
             self.launcher_scroll.snap(self.launcher_scroll_target);
@@ -148,39 +142,10 @@ impl Shell {
                 s.snap(s.value());
             }
             self.window_in.clear();
+            self.window_out.clear();
             self.launch_origins = Default::default();
             self.press.clear();
         }
-    }
-
-    pub fn begin_theme_change(&mut self, old: Theme) {
-        self.reveal = None;
-        if self.reduce_motion {
-            self.prev_theme = None;
-            self.theme_mix.snap(1.0);
-            return;
-        }
-        self.prev_theme = Some(old);
-        self.theme_mix.start(0.0, 1.0);
-    }
-
-    pub fn begin_reveal(&mut self, from: Theme, origin: Point<f64, Logical>) {
-        self.prev_theme = None;
-        self.theme_mix.snap(1.0);
-        if self.reduce_motion {
-            self.reveal = None;
-            return;
-        }
-        self.reveal = Some(Reveal {
-            from,
-            origin,
-            progress: Tween::new(
-                0.0,
-                1.0,
-                crate::config::design().motion.reveal_duration,
-                CubicBezier::emphasized_decelerate(),
-            ),
-        });
     }
 
     pub fn reveal_frame(&self) -> Option<(Theme, Point<f64, Logical>, f32)> {
@@ -189,27 +154,25 @@ impl Shell {
             .map(|r| (r.from, r.origin, r.progress.value()))
     }
 
-    pub fn effective_theme(&self, target: &Theme) -> Theme {
-        match &self.prev_theme {
-            Some(prev) if !self.theme_mix.is_done() => {
-                Theme::blend(prev, target, self.theme_mix.value())
-            }
-            _ => *target,
-        }
-    }
-
     pub fn tick(&mut self, dt: f32) -> bool {
         let mut active = self.dock_motion.tick(dt);
+        self.window_geometry.retain(|_, motion| {
+            let moving = motion.step(dt);
+            active |= moving;
+            moving
+        });
+        active |= self.home_visibility.step(dt);
+        active |= self.taskbar_surface.step(dt);
         active |= self.shade_scroll_motion.step(dt);
         active |= self.notice_scroll.step(dt);
         self.shade_scroll = self.shade_scroll_motion.value().max(0.0);
         active |= self.home.tick(dt);
         active |= self.calendar.animation.step(dt);
         active |= self.launcher_scroll.step(dt);
-        active |= self.launcher.step(dt);
+        active |= self.launcher.step_panel(dt);
         active |= self.brightness.step(dt);
-        active |= self.quick_settings.step(dt);
-        active |= self.power.step(dt);
+        active |= self.quick_settings.step_panel(dt);
+        active |= self.power.step_panel(dt);
         active |= self.night_light.step(dt);
         active |= self.slider.step(dt);
         for s in self.switches.iter_mut() {
@@ -219,6 +182,10 @@ impl Shell {
             active |= s.step(dt);
         }
         self.window_in.retain(|_, s| !s.settled());
+        for departure in self.window_out.values_mut() {
+            active |= departure.motion.step(dt);
+        }
+        self.window_out.retain(|_, d| !d.motion.settled());
         for p in self.press.values_mut() {
             active |= p.scale.step(dt);
             if let Some(r) = &mut p.ripple {
@@ -247,4 +214,14 @@ impl Shell {
         }
         active
     }
+}
+
+fn retarget_panel(spring: &mut Spring, open: bool) {
+    let motion = &config::design().motion;
+    let (stiffness, damping) = if tablet_mode() {
+        (motion.sheet_stiffness, motion.sheet_damping)
+    } else {
+        (motion.spatial_stiffness, motion.spatial_damping)
+    };
+    spring.set_panel_target(open, stiffness, damping);
 }

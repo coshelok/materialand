@@ -4,6 +4,7 @@ pub mod clients;
 pub mod clock;
 pub mod runtime;
 pub mod session_bus;
+pub(crate) mod settings;
 mod tick;
 use crate::{backend, config, desktop::State, graphics::text::Fonts, theme::ThemeSpec, Result};
 use smithay::{backend::allocator::Format, reexports::wayland_server::Display};
@@ -33,6 +34,13 @@ pub fn run() -> Result<()> {
         std::env::args().skip(1),
         std::env::var("MATERIALAND_NESTED").is_ok_and(|v| v == "1"),
     )?;
+    if matches!(mode, cli::Mode::Settings | cli::Mode::Sound) {
+        return settings::launch(if mode == cli::Mode::Sound {
+            "Sound"
+        } else {
+            "Appearance"
+        });
+    }
     if mode == cli::Mode::Help {
         cli::help();
         return Ok(());
@@ -72,7 +80,9 @@ pub fn run() -> Result<()> {
             let ticker = Ticker::new(&mut state);
             backend::drm::run(event_loop, display, state, listener, ticker, backend)
         }
-        cli::Mode::Help
+        cli::Mode::Sound
+        | cli::Mode::Settings
+        | cli::Mode::Help
         | cli::Mode::PrintConfig
         | cli::Mode::CheckConfig
         | cli::Mode::InitConfig

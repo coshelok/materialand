@@ -19,6 +19,16 @@ pub enum OverviewAction {
     Close,
     Split,
 }
+fn footer_action(width: f32, local: Point<f64, Logical>) -> OverviewAction {
+    let buttons = shell::recent_action_rects(width);
+    if buttons[1].contains_rounded(local, buttons[1].h / 2.0) {
+        OverviewAction::Close
+    } else if buttons[0].contains_rounded(local, buttons[0].h / 2.0) {
+        OverviewAction::Split
+    } else {
+        OverviewAction::Select
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OverviewHit {
     pub index: usize,
@@ -67,12 +77,17 @@ impl Default for Overview {
     }
 }
 impl Overview {
+    fn retarget_progress(&mut self, open: bool) {
+        let d = &config::design().overview;
+        self.progress
+            .set_panel_target(open, d.transition_stiffness, d.transition_damping);
+    }
     pub fn drag_progress(&mut self, progress: f32) {
         self.progress.snap(progress);
     }
     pub fn release_gesture(&mut self, open: bool, velocity: f32, reduced: bool) {
         self.open = open;
-        self.progress.set_target(if open { 1.0 } else { 0.0 });
+        self.retarget_progress(open);
         if reduced {
             self.progress.finish();
         } else {
@@ -191,13 +206,12 @@ impl Overview {
                 return None;
             }
             let action = if pos.y as f32 >= r.bottom() {
-                if pos.x as f32 > r.right() - 56.0 * scale {
-                    OverviewAction::Close
-                } else if pos.x as f32 > r.right() - 112.0 * scale {
-                    OverviewAction::Split
-                } else {
-                    OverviewAction::Select
-                }
+                let local = (
+                    (pos.x - f64::from(r.x)) / f64::from(scale),
+                    (pos.y - f64::from(r.bottom())) / f64::from(scale),
+                )
+                    .into();
+                footer_action(self.card_size(w, h).0, local)
             } else {
                 OverviewAction::Select
             };
@@ -261,7 +275,7 @@ impl Overview {
             self.cancel_drag(hit.index, reduced);
         }
         self.open = false;
-        self.progress.set_target(0.0);
+        self.retarget_progress(false);
         self.pressed = None;
         self.background_pressed = false;
         self.scroll_accum = 0.0;
@@ -271,7 +285,8 @@ impl Overview {
         }
     }
     pub fn tick(&mut self, dt: f32) -> bool {
-        let mut active = self.progress.step(dt) | self.position.step(dt) | self.grid_page.step(dt);
+        let mut active =
+            self.progress.step_panel(dt) | self.position.step(dt) | self.grid_page.step(dt);
         for item in &mut self.items {
             active |= item.motion.tick(dt, self.reduced);
         }
@@ -360,6 +375,7 @@ impl State {
         }
     }
     pub fn open_overview(&mut self) {
+        self.shell.clear_departures();
         crate::input::prepare_shell_overlay(self);
         self.overview.background_pressed = false;
         self.overview.pressed = None;
@@ -379,6 +395,7 @@ impl State {
         self.overview.open = true;
         self.overview.pending_split = None;
         self.sync_overview();
+        self.shell.clear_geometry_transitions();
         let focused = self.windows.focused.as_ref();
         self.overview.selected = self
             .overview
@@ -396,7 +413,7 @@ impl State {
         self.overview
             .grid_page
             .snap((slot / (d.grid_columns * d.grid_rows) as f32).floor());
-        self.overview.progress.set_target(1.0);
+        self.overview.retarget_progress(true);
         if self.shell.reduce_motion {
             self.overview.progress.finish();
         }
@@ -461,7 +478,8 @@ impl State {
             }
             let frame = self.overview_frame(&window);
             let origin = self
-                .split_pose(&window, frame)
+                .mode_window_pose(&window, frame)
+                .or_else(|| self.split_pose(&window, frame))
                 .unwrap_or_else(|| self.shell.window_presentation(&window, frame));
             self.shell.cancel_window_open(&window);
             let slot = self
@@ -568,6 +586,20 @@ impl State {
 mod tests {
     use super::*;
     #[test]
+    fn recent_footer_gaps_and_rounded_corners_do_not_close_apps() {
+        assert_eq!(
+            footer_action(500.0, (450.0, 32.0).into()),
+            OverviewAction::Close
+        );
+        assert_eq!(
+            footer_action(500.0, (350.0, 32.0).into()),
+            OverviewAction::Split
+        );
+        for point in [(382.0, 32.0), (499.0, 8.0), (450.0, 2.0)] {
+            assert_eq!(footer_action(500.0, point.into()), OverviewAction::Select);
+        }
+    }
+    #[test]
     fn recent_cards_fit_the_work_area_and_neighbors_have_depth() {
         let overview = Overview::default();
         for (w, h) in [(640.0, 480.0), (1280.0, 800.0), (1920.0, 1080.0)] {
@@ -592,13 +624,13 @@ mod tests {
         }
     }
     #[test]
-    fn overview_has_a_gentle_start_and_keeps_rendering_its_rebound_at_every_refresh_rate() {
+    fn overview_rebounds_on_entry_and_exits_without_bounce_at_every_refresh_rate() {
         for hz in [60, 90, 120, 144, 240] {
             let mut overview = Overview {
                 open: true,
                 ..Default::default()
             };
-            overview.progress.set_target(1.0);
+            overview.retarget_progress(true);
             let dt = 1.0 / hz as f32;
             overview.tick(dt);
             assert!(overview.motion_progress() > 0.0 && overview.motion_progress() < 0.05);
@@ -611,18 +643,13 @@ mod tests {
             assert!(overshot);
             assert_eq!(overview.motion_progress(), 1.0);
             overview.close(false);
-            let mut rebound = false;
+            let mut previous = overview.motion_progress();
             for _ in 0..hz * 3 {
                 overview.tick(dt);
-                if overview.motion_progress() < -0.001 {
-                    rebound = true;
-                    assert!(
-                        overview.visible(),
-                        "closing must not cut off the spring tail"
-                    );
-                }
+                let progress = overview.motion_progress();
+                assert!(progress >= 0.0 && progress <= previous);
+                previous = progress;
             }
-            assert!(rebound);
             assert!(!overview.visible());
             overview.progress.snap(1.0);
             overview.close(true);

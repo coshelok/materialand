@@ -41,3 +41,13 @@ pub(super) fn atomic_write(path: &Path, contents: &str) -> io::Result<()> {
     }
     result
 }
+
+pub(super) fn config_lock(path: &Path) -> io::Result<fs::File> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| io::Error::other("missing config directory"))?;
+    fs::create_dir_all(parent)?;
+    let file = fs::File::open(parent)?;
+    file.lock()?;
+    Ok(file)
+}

@@ -1,3 +1,9 @@
+# Historical Pixel visual passes
+
+The active brief is now [Pixel Tablet 2025 at Full HD](TABLET_REDESIGN.md).
+The notes below record earlier work and its historical evidence; their size
+matrices and acceptance statements are not the current visual target.
+
 # Pixel visual pass
 
 The user paused the engineering backlog on 2026-10-23 and requested a visual
@@ -168,3 +174,78 @@ display frame pacing remain pending. The README motion GIF was regenerated.
 The release build succeeds; `target/release/materialand --help` and `--check-config`
 pass. Formatting and `git diff --check` pass. All three videos pass full ffmpeg
 decode. The running compositor was not restarted and the binary was not installed.
+
+
+## Direction-aware panel motion, 2026-11-02
+
+Shade, drawer and recents now distinguish arrival from dismissal. Opening keeps
+its configured spring and bounded rebound. Closing uses 1.8 times the configured
+stiffness and damping of at least 1.0, retaining the current position and velocity
+when reversed. A closing fling stops at zero rather than bringing an offscreen
+panel back into view. Existing motion settings remain the source of entrance
+parameters; no user configuration was rewritten.
+
+Shade content fades and shade/drawer backdrops use a quintic curve with zero
+slope and acceleration at its endpoints. Spatial overshoot stays separate from
+opacity. The curve is evaluated in double precision to prevent rounding-induced
+backward steps near full opacity. Native text geometry and cached rasters remain
+unchanged. Touchpad release velocity now uses a 24 ms exponential filter, making
+its response depend on elapsed time rather than the number of device events.
+
+These are Android-inspired refinements, not an exact platform animation copy.
+Minimize/maximize transitions remain separate backlog items. Tests cover motion
+reversal, fast closing flings, frame partitioning, event cadence and monotonic
+opacity. Physical presentation and touchpad feel require a direct-session check.
+
+Validation: 234 tests passed, 14 explicitly ignored. Clippy all-targets with
+warnings denied, formatting, diff checks, release build, `--help` and
+`--check-config` passed. Three regenerated videos decode fully and their final
+closing trajectories decrease to zero without reappearance. Opening/closing
+frames were inspected and the README GIF refreshed. Earlier videos and CSVs
+are preserved in `target/visual-audit/before-motion-20261102` for comparison.
+These previews use the shell painter with fixtures, not a live session capture.
+
+
+## Google Pixel Tablet layout, 2026-11-03
+
+The user explicitly selected Google Pixel Tablet as the reference. Its
+[Home/taskbar guide](https://support.google.com/googlepixeltablet/answer/13590881?hl=en)
+and [split-screen guide](https://support.google.com/googlepixeltablet/answer/13555049?hl=en)
+provide the functional reference; product imagery supplied the visual reference.
+
+Implemented in the compositor:
+- Tablet taskbar with existing pinned/running app identities, launch/restore and
+  a drawer button; neutral Material surfaces and circular artwork containers.
+- Pin/unpin and Home actions both available in the app context menu, including
+  keyboard selection. Existing saved pins and workspace positions are preserved.
+- Taskbar accessible in recents; normal windows and Home reserve its space.
+  Fullscreen apps hide it. Drawer/shade expansion moves it below the screen,
+  sharing the same progress during dragging and reversal; hidden targets are inert.
+- A larger functional clock/date header on wide landscape Home layouts, with
+  calendar access. Compact layouts retain the smaller date header.
+- Centered, width-limited two-pane shade on large displays. Fullscreen shell
+  sheets cover the taskbar area while normal windows avoid it.
+
+The existing staggered shade reveal, native-size text, gesture tracking and
+spring entrance/critically damped dismissal remain in use. This is an adaptation
+of the Pixel Tablet layout for Linux applications, not a verified pixel-identical
+replica or Android compatibility layer. Preview apps are fixtures; no Google
+services, weather data, or device capabilities are simulated in the actual shell.
+
+
+## Wide Home shelf and modal system surfaces (2026-11-03)
+
+Wide Home uses a shared bottom row: search at the left and app shortcuts at the
+right. The app row moves to the center for applications and recents, gaining a
+surface capsule while Home widgets fade away. Both rendering and pointer routing
+use the moving geometry. A rotation/output resize immediately reflows the row;
+Reduce motion skips the transition. Narrow and short screens retain a centered
+taskbar beneath search.
+
+The power menu is a centered tablet dialog with large Power off/Restart controls
+and a separate Log out row. It expands uniformly over a dimmed background, reverses
+its spring when dismissed, and consumes input until the closing surface disappears.
+Static fixture previews cover both themes and four output sizes, including 320 px.
+This is a Linux adaptation of the selected reference, not a claim of Android service
+compatibility or exact platform timing. Full redesign progress and remaining work
+are tracked in `TABLET_REDESIGN.md`.

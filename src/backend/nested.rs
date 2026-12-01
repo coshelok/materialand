@@ -12,7 +12,12 @@ use smithay::{
 };
 use std::time::Instant;
 pub fn run() -> Result<()> {
-    let (mut backend, mut events) = winit::init::<GlesRenderer>()?;
+    let (mut backend, mut events) = winit::init_from_attributes::<GlesRenderer>(
+        ::winit::window::Window::default_attributes()
+            .with_inner_size(::winit::dpi::PhysicalSize::new(1920, 1080))
+            .with_title("MateriaLand")
+            .with_visible(true),
+    )?;
     backend.window().set_cursor_visible(false);
     let formats = backend
         .renderer()
@@ -76,6 +81,12 @@ pub fn run() -> Result<()> {
         }
         app::clients::accept(&mut display, &listener)?;
         dirty |= app::clients::dispatch(&mut display, &mut state)? > 0;
+        if let Some(settings) = &ticker.settings {
+            dirty |= settings.poll(&mut state,|args,state|{
+                if args["op"]=="display"{Ok(serde_json::json!({"nested":true,"width":state.display.size.w,"height":state.display.size.h,"refresh":refresh}))}
+                else{Err("The host controls this output".into())}
+            });
+        }
         let was_animating = animating;
         animating = ticker.tick(&mut state, budget);
         dirty |= was_animating || animating;

@@ -70,6 +70,14 @@ impl Shell {
         let edge = (2.0 * d.shade.brightness_icon_x).min(w / 3.0);
         let filled = (edge + t * (w - edge - h / 2.0)).clamp(h.min(w), w);
         s.fill_round_rect(x, y, filled, h, h / 2.0, fill);
+        if self.brightness_available {
+            // Thumb and stop remain distinct from the filled track at either end.
+            let thumb = (x + filled - 10.0).clamp(x + h / 2.0, x + w - 10.0);
+            s.fill_round_rect(thumb - 3.0, y + 14.0, 6.0, h - 28.0, 3.0, theme.on_primary);
+            if t < 0.94 {
+                s.circle(x + w - 18.0, y + h / 2.0, 3.0, theme.on_surface_variant);
+            }
+        }
         fonts.draw_icon_centered(
             s,
             x + d.shade.brightness_icon_x,
@@ -115,14 +123,15 @@ impl Shell {
         let d = config::design();
         let squeeze = self.press_scale(PressKey::Tile(index));
         let t = self.switch_spring(action).clamp(0.0, 1.0);
-        let fill = Theme::mix(theme.surface_container_highest, theme.primary, t);
+        let fill = Theme::mix(theme.surface_container_high, theme.primary, t);
         let on = Theme::mix(theme.on_surface, theme.on_primary, t);
         let w = tile.w * squeeze;
         let h = tile.h * squeeze;
         let x = tile.x + (tile.w - w) / 2.0;
         let y = tile.y + (tile.h - h) / 2.0;
-        // Classic Pixel controls retain a capsule silhouette in both states.
-        let radius = h.min(w) / 2.0;
+        // Expressive controls morph with the same reversible state spring as
+        // their color: inactive capsules become softer square active tiles.
+        let radius = (h.min(w) / 2.0) * (1.0 - t) + material::CARD_RADIUS.min(h / 2.0) * t;
         s.fill_round_rect(x, y, w, h, radius, fill);
         let compact = tile.w < 196.0;
         let icon_y = if compact { 23.0 } else { tile.h / 2.0 };
@@ -139,7 +148,7 @@ impl Shell {
         let right = if details && !compact { 40.0 } else { 18.0 };
         let text_width = (tile.w - label_x - right).max(1.0);
         let label_y = if compact {
-            tile.h - 49.0
+            tile.h - 54.0
         } else {
             tile.h / 2.0 - 22.0
         };
@@ -149,14 +158,14 @@ impl Shell {
             tile.h / 2.0 + 3.0
         };
         let label_style = if compact {
-            TextStyle::title_small()
+            material::body()
         } else {
-            TextStyle::title_medium()
+            material::title()
         };
         let status_style = if compact {
-            TextStyle::body_small()
+            material::label()
         } else {
-            TextStyle::body_medium()
+            material::body()
         };
         let label = fit_text(fonts, label_style, label, text_width);
         fonts.draw_text_role(
@@ -168,6 +177,7 @@ impl Shell {
             on,
         );
         let status = match action {
+            QuickAction::Settings => "Open settings".into(),
             QuickAction::Wifi => self.system_status.wifi.label.clone(),
             QuickAction::Bluetooth => self.system_status.bluetooth.label.clone(),
             QuickAction::Brightness if !self.brightness_available => "Unavailable".into(),
@@ -258,7 +268,7 @@ impl Shell {
             } else {
                 self.system_status.devices.len()
             };
-            (quick_tiles_top()
+            (connection_content_top()
                 + 48.0
                 + count as f32 * config::design().power.row_height
                 + config::design().quick_settings.padding

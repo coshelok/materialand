@@ -75,24 +75,26 @@ pub(super) fn on_key(
         state.end_split();
         return FilterResult::Intercept(());
     }
-    if mods.logo && (raw == Keysym::Tab || raw == Keysym::s) {
+    let chord = match raw {
+        Keysym::Tab => Some(config::BindingKey::Tab),
+        Keysym::Return => Some(config::BindingKey::Return),
+        sym => char::from_u32(smithay::input::keyboard::xkb::keysym_to_utf32(sym))
+            .map(config::BindingKey::Char),
+    };
+    let action = chord.and_then(|key| config::binding_for(mods.logo, key));
+    let navigation = match action {
+        Some(config::BindingAction::Overview) => Some(shell::NavAction::Overview),
+        Some(config::BindingAction::Shade) => Some(shell::NavAction::Shade),
+        Some(config::BindingAction::Launcher) => Some(shell::NavAction::Launcher),
+        Some(config::BindingAction::Home) => Some(shell::NavAction::Home),
+        _ => None,
+    };
+    if let Some(nav) = navigation {
         state.swallowed_keys.insert(code);
-        super::navigation::perform(
-            state,
-            if raw == Keysym::Tab {
-                shell::NavAction::Overview
-            } else {
-                shell::NavAction::Shade
-            },
-        );
+        super::navigation::perform(state, nav);
         return FilterResult::Intercept(());
     }
-    if mods.logo && raw == Keysym::p {
-        state.swallowed_keys.insert(code);
-        super::navigation::perform(state, shell::NavAction::Launcher);
-        return FilterResult::Intercept(());
-    }
-    if state.overview.open && !(mods.logo && raw == Keysym::h) {
+    if state.overview.open && state.shell.app_menu.is_none() {
         state.swallowed_keys.insert(code);
         match sym {
             Keysym::Escape => {
@@ -132,11 +134,6 @@ pub(super) fn on_key(
         }
         return FilterResult::Intercept(());
     }
-    if mods.logo && raw == Keysym::h {
-        state.swallowed_keys.insert(code);
-        show_home(state);
-        return FilterResult::Intercept(());
-    }
     if state.shell.app_menu.is_some() {
         state.swallowed_keys.insert(code);
         if sym == Keysym::Return || sym == Keysym::KP_Enter {
@@ -152,11 +149,7 @@ pub(super) fn on_key(
             }
         } else if sym == Keysym::Up || sym == Keysym::Down {
             if let Some(menu) = &mut state.shell.app_menu {
-                menu.selected = if shell::tablet_mode() {
-                    1
-                } else {
-                    usize::from(sym == Keysym::Down)
-                };
+                menu.selected = usize::from(sym == Keysym::Down);
             }
         } else if sym == Keysym::Escape {
             state.shell.close_app_menu();
@@ -245,30 +238,16 @@ pub(super) fn on_key(
         return FilterResult::Intercept(());
     }
 
-    // Chords the shell owns (see `config::KEY_BINDINGS`): Super+P opens the
-    // launcher, Super+Return a terminal, Super+D toggles the theme and
-    // Super+Q closes the focused window. Everything else stays with clients.
-    // The chord key is read from the raw Latin keysym so the chords keep
-    // working while a non-Latin layout (Russian, for one) is selected.
-    let chord_sym = handle.raw_latin_sym_or_raw_current_sym().unwrap_or(sym);
-    let chord = if sym == Keysym::Return {
-        Some(config::BindingKey::Return)
-    } else {
-        char::from_u32(smithay::input::keyboard::xkb::keysym_to_utf32(chord_sym))
-            .filter(|c| !c.is_control())
-            .map(config::BindingKey::Char)
-    };
-    if let Some(action) = chord.and_then(|key| config::binding_for(mods.logo, key)) {
+    if let Some(action) = action {
         state.swallowed_keys.insert(code);
         match action {
-            config::BindingAction::Home => show_home(state),
+            config::BindingAction::Home
+            | config::BindingAction::Shade
+            | config::BindingAction::Launcher
+            | config::BindingAction::Overview => unreachable!("navigation handled above"),
             config::BindingAction::Terminal => {
                 let terminal = state.shell.terminal.clone();
                 spawn_program(&terminal);
-            }
-            config::BindingAction::Launcher => {
-                let w = state.display.size.w as f32;
-                open_launcher(state, shell::topbar_button_rect(w, TopAction::Launcher));
             }
             config::BindingAction::ToggleTheme => {
                 let w = state.display.size.w as f32;

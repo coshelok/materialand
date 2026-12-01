@@ -6,6 +6,9 @@ use std::time::{Duration, Instant};
 /// Drives the parts of the shell that depend on wall-clock time: the top-bar
 /// clock and the animation springs. Shared by the nested and the KMS loops.
 pub struct Ticker {
+    pub(crate) settings: Option<super::settings::Server>,
+    palette: crate::theme::dms::Palette,
+    generation: u64,
     last_clock: Instant,
     last_frame: Instant,
     animating: bool,
@@ -13,12 +16,23 @@ pub struct Ticker {
 
 impl Ticker {
     pub fn new(state: &mut State) -> Self {
+        sync_home_context(state);
         state.shell.sync_dock(
             state.display.size.w as f32,
             &crate::input::dock_items(state),
         );
         state.shell.update_time(LocalTime::now());
+        let mut palette = crate::theme::dms::Palette::default();
+        if let Some(theme) = palette.refresh(state.theme_spec) {
+            state.theme = theme;
+            state.using_dms_palette = true;
+        }
         Self {
+            settings: super::settings::Server::start()
+                .map_err(|e| tracing::warn!(%e,"settings service unavailable"))
+                .ok(),
+            palette,
+            generation: 0,
             last_clock: Instant::now(),
             last_frame: Instant::now(),
             animating: false,
@@ -45,6 +59,7 @@ impl Ticker {
         }
         dirty |= crate::input::update_decoration_hover(state);
         dirty |= state.poll_appearance();
+        dirty |= sync_home_context(state);
         dirty |= state.shell.sync_dock(state.display.size.w as f32, &items);
         state
             .shell
@@ -56,7 +71,18 @@ impl Ticker {
         // Update the clock once per second, but only mark the frame dirty when
         // the displayed minute actually changes: an idle compositor must not
         // repaint once per second just to redraw the same "HH:MM".
-        if self.last_clock.elapsed().as_secs() >= 1 {
+        let generation =
+            crate::config::DESIGN_GENERATION.load(std::sync::atomic::Ordering::Relaxed);
+        if self.last_clock.elapsed().as_secs() >= 1 || generation != self.generation {
+            self.generation = generation;
+            let imported = self.palette.refresh(state.theme_spec);
+            state.using_dms_palette = imported.is_some();
+            if let Some(theme) = imported {
+                if theme != state.theme {
+                    state.theme = theme;
+                    dirty = true;
+                }
+            }
             self.last_clock = Instant::now();
             dirty |= state.shell.update_time(LocalTime::now());
         }
@@ -73,13 +99,17 @@ impl Ticker {
             | state.tick_overview(dt)
             | state.tick_split(dt)
             | crate::input::tick_shortcut_drag(state, dt);
+        state.shell.follow_departure_destinations(
+            state.display.size.w as f32,
+            state.display.size.h as f32,
+            &items,
+        );
         if self.animating {
             dirty = true;
         }
-        let hover = if !crate::shell::tablet_mode()
-            && !state.shell.launcher_open
+        let hover = if !state.shell.launcher_open
             && state.shell.app_menu.is_none()
-            && !state.has_fullscreen_window()
+            && (!state.has_fullscreen_window() || state.overview.open)
         {
             state.shell.dock_hit(
                 state.display.size.w as f32,
@@ -93,6 +123,16 @@ impl Ticker {
         dirty |= state.shell.set_hover_dock(hover);
         dirty
     }
+}
+
+fn sync_home_context(state: &mut State) -> bool {
+    let home = state.windows.space.elements().next().is_none();
+    state.shell.sync_home_context(
+        state.display.size.w as f32,
+        state.display.size.h as f32,
+        home,
+        state.overview.visible(),
+    )
 }
 
 /// Preserve real frame time during motion, but never consume a new animation

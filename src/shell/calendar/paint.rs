@@ -43,6 +43,15 @@ impl Shell {
                 design.shape.extra_large,
                 theme.surface_container_low,
             );
+            // A distinct tonal surface groups month navigation and day cells.
+            s.fill_round_rect(
+                pad + 12.0,
+                pad + design.calendar.nav_y - 12.0,
+                card.w - 24.0,
+                (card.h - design.calendar.nav_y).max(1.0),
+                material::CARD_RADIUS,
+                theme.surface_container,
+            );
             let x = pad + design.calendar.padding;
             let now = &self.calendar.now;
             fonts.draw_text_role(
@@ -69,7 +78,7 @@ impl Shell {
             );
             let date = fit_text(
                 fonts,
-                TextStyle::body_medium(),
+                material::body(),
                 &now.date_text(),
                 card.w - 2.0 * design.calendar.padding,
             );
@@ -77,7 +86,7 @@ impl Shell {
                 &mut s,
                 x,
                 pad + design.calendar.date_y,
-                TextStyle::body_medium(),
+                material::body(),
                 &date,
                 theme.on_surface,
             );
@@ -85,7 +94,7 @@ impl Shell {
                 &mut s,
                 x,
                 pad + design.calendar.zone_y,
-                TextStyle::label_medium(),
+                material::label(),
                 &now.zone,
                 theme.on_surface_variant,
             );
@@ -98,7 +107,7 @@ impl Shell {
                 &mut s,
                 x,
                 pad + design.calendar.month_y,
-                TextStyle::title_small(),
+                material::title(),
                 &month,
                 theme.on_surface,
             );
@@ -113,7 +122,7 @@ impl Shell {
                 let color = if self.calendar.pressed == Some(action) {
                     theme.primary_container
                 } else {
-                    theme.secondary_container
+                    theme.surface_container_high
                 };
                 s.fill_round_rect(rx, ry, r.w, r.h, r.h / 2.0, color);
                 fonts.draw_icon_centered(
@@ -132,12 +141,12 @@ impl Shell {
                 design.calendar.max_row_height,
             );
             for (i, label) in ["M", "T", "W", "T", "F", "S", "S"].iter().enumerate() {
-                let tw = fonts.text_width_styled(TextStyle::label_medium(), label);
+                let tw = fonts.text_width_styled(material::label(), label);
                 fonts.draw_text_role(
                     &mut s,
                     pad + design.calendar.grid_padding + (i as f32 + 0.5) * cell - tw / 2.0,
                     pad + design.calendar.weekdays_y,
-                    TextStyle::label_medium(),
+                    material::label(),
                     label,
                     theme.on_surface_variant,
                 );
@@ -161,12 +170,12 @@ impl Shell {
                     );
                 }
                 let text = day.to_string();
-                let tw = fonts.text_width_styled(TextStyle::label_large(), &text);
+                let tw = fonts.text_width_styled(material::body(), &text);
                 fonts.draw_text_role(
                     &mut s,
                     cx - tw / 2.0,
                     cy - design.calendar.day_label_offset,
-                    TextStyle::label_large(),
+                    material::body(),
                     &text,
                     if today {
                         theme.on_primary

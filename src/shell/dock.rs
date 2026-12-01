@@ -21,6 +21,9 @@ impl Shell {
             .i32(win_w.round() as i32)
             .i32(win_h.round() as i32)
             .u64(theme.cache_key())
+            .i32(rect.w.round() as i32)
+            .bool(self.home_taskbar)
+            .bool(self.home_active)
             .i32(self.hover_dock.map_or(-1, |i| i as i32));
         for item in items {
             match item {
@@ -32,14 +35,19 @@ impl Shell {
             }
         }
         let cache_key = key.finish();
-        let animating =
-            self.dock_animating() || self.press.keys().any(|k| matches!(k, PressKey::Dock(_)));
+        let animating = (self.dock_animating() || !self.taskbar_surface.settled())
+            || self.press.keys().any(|k| matches!(k, PressKey::Dock(_)));
         if !animating {
             if let Some(piece) = self.dock_cache.iter().find(|p| p.key == cache_key) {
                 return masked_from(&piece.surface, mask, &piece.buffer, loc);
             }
         }
-        let mut s = floating_dock::surface(theme, rect.w, rect.h);
+        let background = if tablet_home_shelf(win_w, win_h) {
+            self.taskbar_surface.value().clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let mut s = floating_dock::surface(theme, rect.w, rect.h, background);
         let foreground = floating_dock::foreground(theme);
 
         for (i, item) in items.iter().enumerate() {
@@ -54,6 +62,15 @@ impl Shell {
             let key = PressKey::Dock(i);
             let scale = self.press_scale(key);
 
+            if tablet_mode() {
+                s.circle(
+                    cx,
+                    cy,
+                    icon_size / 2.0 * scale,
+                    theme.surface_container_high,
+                );
+            }
+            let artwork_scale = if tablet_mode() { 0.82 } else { 1.0 };
             match item {
                 DockItem::Launcher => {
                     s.circle(cx, cy, icon_size / 2.0 * scale, theme.primary_container);
@@ -67,10 +84,11 @@ impl Shell {
                     );
                 }
                 DockItem::Launch(app) => {
-                    if !self
-                        .app_icon(&app.icon)
-                        .paint(&mut s, (cx, cy), icon_size * scale)
-                    {
+                    if !self.app_icon(&app.icon).paint(
+                        &mut s,
+                        (cx, cy),
+                        icon_size * scale * artwork_scale,
+                    ) {
                         let icon = config::icon_for_key(&app.icon);
                         let (fill, on) = app_colors(theme, &app.icon);
                         s.circle(cx, cy, icon_size / 2.0 * scale, fill);
@@ -99,11 +117,18 @@ impl Shell {
                             cy - h / 2.0,
                             w,
                             h,
-                            design.shape.large,
+                            if tablet_mode() {
+                                w / 2.0
+                            } else {
+                                design.shape.large
+                            },
                             theme.primary_container,
                         );
                     }
-                    if !self.app_icon(k).paint(&mut s, (cx, cy), icon_size * scale) {
+                    if !self
+                        .app_icon(k)
+                        .paint(&mut s, (cx, cy), icon_size * scale * artwork_scale)
+                    {
                         fonts.draw_icon_centered(
                             &mut s,
                             cx,
@@ -132,7 +157,11 @@ impl Shell {
                         },
                         design.dock.indicator_height,
                         design.dock.indicator_radius,
-                        theme.on_primary_fixed_variant,
+                        if tablet_mode() {
+                            theme.primary
+                        } else {
+                            theme.on_primary_fixed_variant
+                        },
                     );
                 }
             }

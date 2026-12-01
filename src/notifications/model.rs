@@ -56,13 +56,18 @@ impl Store {
         if let Some(old) = self.view.items.iter_mut().find(|n| n.id == id) {
             *old = notice;
         } else {
-            if self.view.items.len() >= 64 {
+            while self.view.items.len() >= crate::config::design().notifications.history_limit {
                 let oldest = self.view.items[0].id;
                 self.close(oldest, 4);
             }
             self.view.items.push(notice);
         }
         self.deadlines.retain(|(key, _)| *key != id);
+        let timeout = if timeout < 0 {
+            crate::config::design().notifications.default_seconds as i32 * 1000
+        } else {
+            timeout
+        };
         if timeout > 0 {
             self.deadlines
                 .push((id, Instant::now() + Duration::from_millis(timeout as u64)));

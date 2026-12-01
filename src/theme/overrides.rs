@@ -76,6 +76,9 @@ impl Theme {
         } else {
             &colors.light
         };
+        self.apply_roles(overrides);
+    }
+    pub(crate) fn apply_roles(&mut self, overrides: &std::collections::BTreeMap<String, String>) {
         for (name, value) in overrides {
             let Some(color) = parse_role_color(value) else {
                 continue;

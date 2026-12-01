@@ -6,6 +6,8 @@ pub enum Mode {
     Nested,
     Probe,
     Help,
+    Settings,
+    Sound,
     PrintConfig,
     CheckConfig,
     InitConfig,
@@ -16,6 +18,8 @@ pub fn parse(args: impl IntoIterator<Item = String>, nested_env: bool) -> Result
     for arg in args {
         let next = match arg.as_str() {
             "--nested" => Mode::Nested,
+            "--sound-settings" => Mode::Sound,
+            "--settings" => Mode::Settings,
             "--check" => Mode::Probe,
             "--help" | "-h" => Mode::Help,
             "--print-default-config" => Mode::PrintConfig,
@@ -45,6 +49,7 @@ pub fn help() {
 Usage: materialand [MODE]
 
   --nested                run in a window on the current desktop
+  --settings              open Materialand Settings in this session
   --check                 inspect DRM connectors without modesetting
   --init-config           create config.toml if missing, migrating saved appearance
   --compact-config        remove redundant defaults, keeping a backup

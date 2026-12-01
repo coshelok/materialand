@@ -1,6 +1,28 @@
 //! Android-style app identity strips and actions; live pixels are composed on the GPU.
 use super::*;
 
+/// Footer-local rectangles shared by painting and transformed pointer routing.
+pub fn recent_action_rects(width: f32) -> [RectF; 2] {
+    let gap = 12.0f32.min(width / 5.0);
+    let button_w = ((width - gap) / 2.0).clamp(1.0, 112.0);
+    let x = (width - 2.0 * button_w - gap).max(0.0);
+    let h = (config::design().overview.footer_height - 16.0).max(1.0);
+    [
+        RectF {
+            x,
+            y: 8.0,
+            w: button_w,
+            h,
+        },
+        RectF {
+            x: x + button_w + gap,
+            y: 8.0,
+            w: button_w,
+            h,
+        },
+    ]
+}
+
 impl Shell {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn paint_recent_card(
@@ -19,6 +41,21 @@ impl Shell {
             (h + d.app_header_height + d.footer_height).ceil() as u32,
         );
         let badge = d.app_header_height * 0.7;
+        let label_style = material::body();
+        let label = fit_text(fonts, label_style, &meta.title, (w - badge - 36.0).max(1.0));
+        let identity_width = (badge + 28.0 + fonts.text_width_styled(label_style, &label)).min(w);
+        s.fill_round_rect(
+            0.0,
+            2.0,
+            identity_width,
+            d.app_header_height - 4.0,
+            (d.app_header_height - 4.0) / 2.0,
+            if focused {
+                theme.primary_container
+            } else {
+                theme.surface_container
+            },
+        );
         let icon = self.window_icon(meta);
         if !icon.paint(&mut s, (badge / 2.0, d.app_header_height / 2.0), badge) {
             s.circle(
@@ -36,20 +73,14 @@ impl Shell {
                 theme.on_primary_fixed,
             );
         }
-        let label = fit_text(
-            fonts,
-            TextStyle::title_small(),
-            &meta.title,
-            (w - badge - 24.0).max(1.0),
-        );
         fonts.draw_text_role(
             &mut s,
             badge + 12.0,
-            (d.app_header_height - TextStyle::title_small().line_height) / 2.0,
-            TextStyle::title_small(),
+            (d.app_header_height - label_style.line_height) / 2.0,
+            label_style,
             &label,
             if focused {
-                theme.primary
+                theme.on_primary_container
             } else {
                 theme.on_surface
             },
@@ -63,23 +94,28 @@ impl Shell {
             theme.surface_container_low,
         );
         let footer_y = d.app_header_height + h;
-        let button_h = (d.footer_height - 16.0).max(1.0);
-        for (x, icon, active) in [
-            (
-                w - 84.0,
-                if selected {
-                    "check_circle"
-                } else {
-                    "splitscreen"
-                },
-                selected,
-            ),
-            (w - 28.0, "close", false),
-        ] {
-            s.circle(
-                x,
-                footer_y + d.footer_height / 2.0,
-                button_h / 2.0,
+        for (index, button) in recent_action_rects(w).into_iter().enumerate() {
+            let active = index == 0 && selected;
+            let icon = if index == 1 {
+                "close"
+            } else if selected {
+                "check_circle"
+            } else {
+                "splitscreen"
+            };
+            let label = if index == 1 {
+                "Close"
+            } else if selected {
+                "Selected"
+            } else {
+                "Split"
+            };
+            s.fill_round_rect(
+                button.x,
+                footer_y + button.y,
+                button.w,
+                button.h,
+                button.h / 2.0,
                 if active {
                     theme.primary_container
                 } else {
@@ -88,10 +124,23 @@ impl Shell {
             );
             fonts.draw_icon_centered(
                 &mut s,
-                x,
-                footer_y + d.footer_height / 2.0,
+                button.x + 22.0,
+                footer_y + button.y + button.h / 2.0,
                 icon,
                 config::design().statusbar.icon_size,
+                if active {
+                    theme.on_primary_container
+                } else {
+                    theme.on_surface
+                },
+            );
+            let label = fit_text(fonts, material::label(), label, (button.w - 44.0).max(1.0));
+            fonts.draw_text_role(
+                &mut s,
+                button.x + 40.0,
+                footer_y + button.y + (button.h - material::label().line_height) / 2.0,
+                material::label(),
+                &label,
                 if active {
                     theme.on_primary_container
                 } else {

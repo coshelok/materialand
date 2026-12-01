@@ -9,6 +9,7 @@ pub use layout::{home_layout, HomeHit};
 
 pub struct Home {
     workspace: config::Workspace,
+    date_width: f32,
     last_size: (f32, f32),
     pub apps: Vec<AppEntry>,
     page: usize,
@@ -23,7 +24,8 @@ impl Home {
     pub(super) fn new() -> Self {
         Self {
             workspace: config::Workspace::default(),
-            last_size: (1280.0, 800.0),
+            date_width: 0.0,
+            last_size: (1920.0, 1080.0),
             apps: vec![],
             page: 0,
             position: Spring::spatial(0.0),

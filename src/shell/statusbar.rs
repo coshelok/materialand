@@ -18,6 +18,44 @@ pub fn statusbar_rect(w: f32) -> RectF {
 }
 pub fn statusbar_button(w: f32, action: StatusAction) -> RectF {
     let d = &config::design().statusbar;
+    if smart_dock() {
+        let design = config::design();
+        let items = &design.smart_dock.tray;
+        let width = |key: &str| match key {
+            "clock" => d.clock_width,
+            "battery" => d.battery_width,
+            _ => d.item_width,
+        };
+        let scale = ((w - 2.0 * d.padding).max(1.0)
+            / items.iter().map(|key| width(key)).sum::<f32>().max(1.0))
+        .min(1.0);
+        let key = match action {
+            StatusAction::Clock => "clock",
+            StatusAction::Notifications => "notifications",
+            StatusAction::Wifi => "wifi",
+            StatusAction::Bluetooth => "bluetooth",
+            StatusAction::Shade => "battery",
+        };
+        let mut x = w - d.padding - items.iter().map(|key| width(key) * scale).sum::<f32>();
+        for item in items {
+            let size = width(item) * scale;
+            if item == key {
+                return RectF {
+                    x,
+                    y: 0.0,
+                    w: size,
+                    h: d.height,
+                };
+            }
+            x += size;
+        }
+        return RectF {
+            x: w + 256.0,
+            y: 0.0,
+            w: 0.0,
+            h: 0.0,
+        };
+    }
     let scale = ((w - 2.0 * d.padding).max(1.0)
         / (d.clock_width + 3.0 * d.item_width + d.battery_width))
         .min(1.0);
@@ -38,8 +76,23 @@ pub fn statusbar_button(w: f32, action: StatusAction) -> RectF {
         h: d.height,
     }
 }
+pub fn tray_origin(w: f32, h: f32) -> (f64, f64) {
+    let d = config::design();
+    (
+        (w - tray_width(w)) as f64,
+        (h - d.dock.margin - (d.dock.height + d.statusbar.height) / 2.0) as f64,
+    )
+}
+pub fn system_area_hit(w: f32, h: f32, pos: Point<f64, Logical>) -> Option<StatusAction> {
+    if smart_dock() {
+        let (x, y) = tray_origin(w, h);
+        statusbar_hit(tray_width(w), (pos.x - x, pos.y - y).into())
+    } else {
+        statusbar_hit(w, pos)
+    }
+}
 pub fn statusbar_hit(w: f32, pos: Point<f64, Logical>) -> Option<StatusAction> {
-    if !tablet_mode() || !statusbar_rect(w).contains(pos) {
+    if (!tablet_mode() && !smart_dock()) || !statusbar_rect(w).contains(pos) {
         return None;
     }
     Some(

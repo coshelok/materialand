@@ -52,7 +52,11 @@ pub(crate) fn finish_compositor_press(state: &mut State, pos: Point<f64, Logical
     if super::shortcut_drag::release(state, pos) {
         return;
     }
-    if state.overview.open {
+    if state.overview.open
+        && state.shell.press_dock.is_none()
+        && state.shell.press_top.is_none()
+        && state.shell.app_menu.is_none()
+    {
         if let Some(mut hit) = state.overview.pressed.take() {
             if state.overview.drag_y < -config::design().overview.dismiss_threshold {
                 hit.action = crate::desktop::overview::OverviewAction::Close;
@@ -134,10 +138,7 @@ pub(crate) fn finish_compositor_press(state: &mut State, pos: Point<f64, Logical
         return;
     }
     let mut consumed = false;
-    let mut qs_pos = state
-        .shell
-        .quick_settings_placement(w, h, state.shell.quick_settings_progress())
-        .unmap(pos);
+    let mut qs_pos = state.shell.shade_content_point(w, h, pos).unwrap_or(pos);
     let launcher_pos = state
         .shell
         .launcher_placement(w, h, state.shell.launcher_progress())
@@ -148,13 +149,14 @@ pub(crate) fn finish_compositor_press(state: &mut State, pos: Point<f64, Logical
     qs_pos.y += f64::from(state.shell.shade_scroll);
     let power_pos = state
         .shell
-        .power_placement(w, state.shell.power_progress())
+        .power_placement(w, h, state.shell.power_progress())
         .unmap(pos);
 
     if let Some(action) = state.shell.press_top.take() {
         consumed = true;
         state.shell.press_end(PressKey::Top(action));
-        if shell::topbar_hit(w, pos) == Some(action) {
+        if matches!(super::target::target(state, pos), super::target::Target::Shell(super::target::Control::Top(released)) if released == action)
+        {
             perform_top_action(state, action);
         }
     }
@@ -164,6 +166,7 @@ pub(crate) fn finish_compositor_press(state: &mut State, pos: Point<f64, Logical
         state.shell.press_end(PressKey::Dock(i));
         let items = dock_items(state);
         if state.shell.dock_hit(w, h, items.len(), pos) == Some(i) {
+            state.overview.close(state.shell.reduce_motion);
             let serial = state.next_serial();
             match items.get(i).cloned() {
                 Some(DockItem::Launcher) => {
@@ -244,7 +247,7 @@ pub(crate) fn finish_compositor_press(state: &mut State, pos: Point<f64, Logical
     if let Some(i) = state.shell.press_power.take() {
         consumed = true;
         state.shell.press_end(PressKey::Power(i));
-        if state.shell.power_open && shell::power_row_at(w, power_pos) == Some(i) {
+        if state.shell.power_open && shell::power_row_at(w, h, power_pos) == Some(i) {
             if let Some(action) = shell::POWER_ACTIONS.get(i).copied() {
                 perform_power_action(state, action);
             }
@@ -354,19 +357,9 @@ pub(super) fn perform_quick_action(state: &mut State, action: QuickAction) {
                 state.shell.set_system_status(state.services.status.clone());
             }
         }
-        QuickAction::Theme => {
-            // Radial reveal grows out of the tile the user pressed.
-            let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
-            let mut tile = shell::quick_setting_tile_rect(w, h, shell::quick_action_index(action));
-            tile.y -= state.shell.shade_scroll;
-            let tile = state
-                .shell
-                .quick_settings_placement(w, h, state.shell.quick_settings_progress())
-                .map_rect(tile);
-            state.toggle_theme(Point::from((
-                tile.x as f64 + tile.w as f64 / 2.0,
-                tile.y as f64 + tile.h as f64 / 2.0,
-            )));
+        QuickAction::Sound | QuickAction::Settings => {
+            state.shell.set_quick_settings_open(false);
+            crate::app::settings::open(action == QuickAction::Sound);
         }
         QuickAction::NightLight => {
             if state.shell.night_light_available {

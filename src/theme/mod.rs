@@ -5,6 +5,7 @@ mod cache_key;
 pub use cache_key::KeyHash;
 mod seed;
 pub use seed::*;
+pub mod dms;
 mod overrides;
 mod roles;
 pub use overrides::{parse_role_color, valid_role};

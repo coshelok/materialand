@@ -80,7 +80,7 @@ fn pauses_boundaries_and_reduced_motion_do_not_leave_inertia_running() {
         tick(&mut state, 1.0 / 60.0);
     }
     assert!(!state.touchpad_scroll.coasting);
-    state.shell.scroll_launcher(1280.0, 800.0, 100000.0);
+    state.shell.scroll_launcher(1920.0, 1080.0, 100000.0);
     state.shell.follow_touchpad_scroll();
     flick(&mut state);
     assert!(!tick(&mut state, 1.0 / 60.0));
@@ -114,7 +114,7 @@ fn device_and_column_ownership_survive_cursor_motion() {
             .collect(),
         ..Default::default()
     };
-    let rect = shell::notification_panel(1280.0, 800.0);
+    let rect = shell::notification_panel(1920.0, 1080.0);
     state.cursor = (
         f64::from(rect.x + rect.w / 2.0),
         f64::from(rect.y + rect.h / 2.0),
@@ -136,17 +136,18 @@ fn home_turns_one_existing_page_per_horizontal_sequence_and_ignores_vertical_mot
     state.shell.launcher_open = false;
     state.shell.set_launcher_open(false);
     // State::new uses an in-memory workspace until load_home is requested.
-    let per_page = shell::home_layout(1280.0, 800.0).per_page;
+    let per_page = shell::home_layout(1920.0, 1080.0).per_page;
     state
         .shell
         .place_home_app(state.shell.apps[0].clone(), per_page)
         .unwrap();
-    state.cursor = (500.0, 300.0).into();
+    let grid = shell::home_layout(1920.0, 1080.0).grid;
+    state.cursor = (f64::from(grid.x + 60.0), f64::from(grid.y + 60.0)).into();
     input(&mut state, "pad".into(), Some(1.0), Some(100.0), 1000);
     assert_eq!(
         state
             .shell
-            .home_drop_index(1280.0, 800.0, state.cursor)
+            .home_drop_index(1920.0, 1080.0, state.cursor)
             .unwrap()
             / per_page,
         0
@@ -155,7 +156,7 @@ fn home_turns_one_existing_page_per_horizontal_sequence_and_ignores_vertical_mot
     assert_eq!(
         state
             .shell
-            .home_drop_index(1280.0, 800.0, state.cursor)
+            .home_drop_index(1920.0, 1080.0, state.cursor)
             .unwrap()
             / per_page,
         1
@@ -164,7 +165,7 @@ fn home_turns_one_existing_page_per_horizontal_sequence_and_ignores_vertical_mot
     assert_eq!(
         state
             .shell
-            .home_drop_index(1280.0, 800.0, state.cursor)
+            .home_drop_index(1920.0, 1080.0, state.cursor)
             .unwrap()
             / per_page,
         1
@@ -174,7 +175,7 @@ fn home_turns_one_existing_page_per_horizontal_sequence_and_ignores_vertical_mot
     assert_eq!(
         state
             .shell
-            .home_drop_index(1280.0, 800.0, state.cursor)
+            .home_drop_index(1920.0, 1080.0, state.cursor)
             .unwrap()
             / per_page,
         0

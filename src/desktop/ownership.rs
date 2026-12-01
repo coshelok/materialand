@@ -9,6 +9,7 @@ pub struct WindowManager {
     pub meta: HashMap<Window, WindowMeta>,
     pub focused: Option<Window>,
     pub cascade: i32,
+    pub pending_mode: HashMap<Window, super::mode_transition::ModePlacement>,
     pub pending_resize: HashMap<Window, super::resize::ResizePlacement>,
 }
 pub struct DisplayModel {

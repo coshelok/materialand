@@ -27,7 +27,7 @@ impl Shell {
         pad: f32,
     ) {
         let wifi = self.connection_page == Some(QuickAction::Wifi);
-        let top = quick_tiles_top();
+        let top = connection_content_top();
         let row_h = config::design().power.row_height;
         let heading = fit_text(
             fonts,
@@ -107,21 +107,38 @@ impl Shell {
         }
         for (i, (name, status)) in labels.iter().enumerate() {
             let y = pad + top + 48.0 + i as f32 * row_h - self.shade_scroll;
-            let name = fit_text(fonts, TextStyle::title_small(), name, rect.w - 48.0);
+            body.fill_round_rect(
+                pad + 24.0,
+                y + 2.0,
+                rect.w - 48.0,
+                row_h - 4.0,
+                material::CARD_RADIUS / 2.0,
+                theme.surface_container_high,
+            );
+            fonts.draw_icon_centered(
+                &mut body,
+                pad + 48.0,
+                y + row_h / 2.0,
+                if wifi { "wifi" } else { "bluetooth" },
+                24.0,
+                theme.primary,
+            );
+            let text_width = (rect.w - 136.0).max(1.0);
+            let name = fit_text(fonts, material::body(), name, text_width);
             fonts.draw_text_role(
                 &mut body,
-                pad + 24.0,
+                pad + 76.0,
                 y + 4.0,
-                TextStyle::title_small(),
+                material::body(),
                 &name,
                 theme.on_surface,
             );
-            let status = fit_text(fonts, TextStyle::body_small(), status, rect.w - 48.0);
+            let status = fit_text(fonts, material::label(), status, text_width);
             fonts.draw_text_role(
                 &mut body,
-                pad + 24.0,
+                pad + 76.0,
                 y + 28.0,
-                TextStyle::body_small(),
+                material::label(),
                 &status,
                 theme.on_surface_variant,
             );

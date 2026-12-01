@@ -1,6 +1,53 @@
 # Configuration
 
-Design settings live in `~/.config/materialand/config.toml` (or `$XDG_CONFIG_HOME/materialand/config.toml`). See [Design configuration](DESIGN.md) for layout, typography, colors and animations. Environment variables supply defaults for settings omitted from this file; keyboard and display options remain environment settings.
+Design settings live in `~/.config/materialand/config.toml` (or `$XDG_CONFIG_HOME/materialand/config.toml`). See [Design configuration](DESIGN.md) for layout, typography, colors and animations. Environment variables supply defaults for settings omitted from this file; XKB options remain available through the environment.
+
+## Smart Dock desktop
+
+Open **Settings** from the app menu or the shade. Search by setting name or choose a category. Switches and lists save on selection. Press Enter to apply an edited value, or use the reset arrow to inherit its default. Settings validates changes before writing and preserves unrelated TOML values and comments.
+
+```toml
+[navigation]
+mode = "smart_dock"
+tablet_maximize_apps = true
+
+[smart_dock]
+height = 56
+icon_size = 38
+gap = 8
+tray = ["notifications", "wifi", "bluetooth", "battery", "clock"]
+
+[appearance]
+palette_source = "dms"
+dms_mode = "auto"
+```
+
+Tray order runs from left to right. Omit an item to hide it. `home.show_clock` and `home.show_date` control desktop widgets. `shortcuts` configures the Super bindings. The theme shortcut opens Appearance while an imported DMS palette is active.
+
+The compositor follows `$XDG_CACHE_HOME/dms/dms-colors.json` (normally `~/.cache/dms/dms-colors.json`). Automatic mode follows the export. Choose `light` or `dark` to use that scheme from the same file. Startup uses the local Material seed until a valid export is available. If an update is incomplete, the compositor retains the last valid colors. Set `palette_source = "local"` to use the local seed and palette variant.
+
+Schema 2 is the default. The first launch with schema 1 saves the original as `config.toml.pre-smart-dock`, then upgrades the file. The old tablet default moves to Smart Dock. An explicit `desktop` remains classic. Select `tablet` after migration to keep using the tablet layout.
+
+## Optional Pixel Tablet layout
+
+The tablet profile targets **1920×1080**, using the Pixel Tablet Material
+3 Expressive (2025) direction. It supplies a coherent Home, drawer, taskbar, shade,
+status strip, recents, calendar and app-menu geometry even when an older complete config file exists.
+The file is not rewritten, and appearance, font, motion and input preferences are
+retained. Nested sessions request a 1920×1080 window; the host can constrain it.
+
+To opt into individual layout overrides, set this in the existing navigation table:
+
+```toml
+[navigation]
+mode = "tablet"
+visual_profile = "custom"
+```
+
+Use `visual_profile = "pixel_tablet_2025"` to restore the built-in tablet geometry.
+The bottom Home indicator also accepts a mouse click; releasing outside it cancels
+that action. Fullscreen apps hide it together with the status strip.
+
 
 ## Appearance
 
@@ -18,7 +65,7 @@ For a first launch before a config exists:
 MATERIALAND_THEME=dark MATERIALAND_SEED='#6b85b3' ./target/release/materialand
 ```
 
-Light/dark mode, palette and reduced motion apply immediately and save in the background to the `appearance` table in `config.toml`. Rapid changes are coalesced to the latest choice, and normal shutdown waits for the final write. Saved preferences return before the next session's first frame. A failed save remains visible in the shade header with Retry; fix malformed configuration or filesystem permissions before retrying. Other settings and comments are preserved. When this file is missing, the legacy `appearance` file is migrated automatically. New configs contain all settings, with comments explaining each parameter. Partial files remain supported and inherit omitted defaults.
+Local light/dark mode, palette and reduced motion are stored in the `appearance` table. Rapid changes are coalesced to the latest choice, and normal shutdown waits for the final write. Saved preferences return before the next session's first frame. A failed save remains visible in the shade header with Retry; fix malformed configuration or filesystem permissions before retrying. Other settings and comments are preserved. When this file is missing, the legacy `appearance` file is migrated automatically. New configs contain all settings, with comments explaining each parameter. Partial files remain supported and inherit omitted defaults.
 
 ## Touchpad
 
@@ -89,3 +136,23 @@ also returns to the main page. Home's date opens the calendar. `home.max_width`
 now bounds the centered workspace; `launcher.width` also bounds the app grid and
 search field in the full-screen drawer. Existing shortcut identities and saved
 cells are retained, with overflow remapped when the available grid changes.
+
+
+### Panel entrance and dismissal
+
+`motion.sheet_stiffness` and `motion.sheet_damping` control shade/drawer entrance
+in tablet mode. Dismissal derives its spring from these values: stiffness × 1.8,
+with damping at least 1.0 to avoid oscillation. Recents follows the same rule using
+`overview.transition_stiffness` and `overview.transition_damping`; desktop panels
+use the spatial motion values. Reversing a transition preserves its current pose
+and velocity. Reduce motion still snaps directly to the requested state.
+
+
+### Tablet application placement
+
+`navigation.tablet_maximize_apps = true` opens resizable primary applications in
+the work area, above the taskbar and below the status strip. Dialogs with a parent
+and windows whose size limits prevent that layout stay floating. Explicit client
+fullscreen/maximized requests are preserved. Set this option to `false` to keep
+new primary windows floating, or use `navigation.mode = "desktop"` for desktop
+placement. Existing configuration files inherit the new default when omitted.

@@ -30,6 +30,10 @@ pub struct Shell {
     pub pinned: Vec<AppEntry>,
     pins: config::Pins,
     dock_motion: dock_motion::DockMotion,
+    home_taskbar: bool,
+    home_active: bool,
+    home_visibility: Spring,
+    taskbar_surface: Spring,
     /// Command that opens a terminal (the pinned one, or a fallback).
     pub terminal: Vec<String>,
     pub terminal_app: AppEntry,
@@ -43,6 +47,7 @@ pub struct Shell {
     pub notifications: crate::notifications::Snapshot,
     pub notifications_open: bool,
     statusbar_cache: LayerCache,
+    navigation_handle: LayerCache,
     pub shade_scroll: f32,
     shade_scroll_motion: Spring,
     shade_scroll_target: f32,
@@ -64,7 +69,7 @@ pub struct Shell {
     pub clock: String,
     pub calendar: calendar::Calendar,
     calendar_layer: LayerCache,
-    spec: ThemeSpec,
+    pub(crate) spec: ThemeSpec,
     /// Caches for the static chrome. Rebuilding these with tiny-skia on every
     /// frame dominates the frame cost, so each buffer is keyed by its inputs and
     /// only regenerated when they change. The lists keep a couple of entries so
@@ -122,6 +127,8 @@ pub struct Shell {
     slider: Spring,
     /// Window entrance springs, `0` (hidden) .. `1` (rest).
     window_in: HashMap<Window, window_motion::Entrance>,
+    window_out: HashMap<Window, window_motion::Departure>,
+    window_geometry: HashMap<Window, window_motion::GeometryMotion>,
     launch_origins: window_motion::LaunchOrigins,
     /// Per-control press/ripple animation state.
     press: HashMap<PressKey, PressAnim>,
@@ -186,6 +193,7 @@ pub use types::*;
 mod app_grid;
 mod buttons;
 mod launcher_tile;
+mod material;
 mod placement;
 pub use placement::shade_contour;
 mod shade_reveal;
@@ -202,6 +210,7 @@ mod navigation;
 pub use navigation::*;
 
 mod overview;
+pub use overview::recent_action_rects;
 
 mod shortcut_drag;
 

@@ -18,7 +18,6 @@ impl State {
                     self.theme_spec.light()
                 };
                 self.shell.set_reduce_motion(appearance.reduce_motion);
-                self.shell.set_theme_switch(appearance.dark);
             }
             Err(error) => {
                 tracing::warn!(%error, "could not load appearance; using startup defaults");
@@ -65,17 +64,19 @@ impl State {
         self.save_appearance();
     }
 
-    pub fn toggle_theme(&mut self, origin: Point<f64, Logical>) {
-        // Continue from the palette currently on screen when toggled mid-animation.
-        let old = self.shell.effective_theme(&self.theme);
+    pub fn toggle_theme(&mut self, _origin: Point<f64, Logical>) {
+        if self.using_dms_palette {
+            crate::app::settings::open(false);
+            return;
+        }
+
         let dark = !self.theme.is_dark;
         self.theme = if dark {
             self.theme_spec.dark()
         } else {
             self.theme_spec.light()
         };
-        self.shell.set_theme_switch(dark);
-        self.shell.begin_reveal(old, origin);
+
         self.save_appearance();
         // Scene assembly lazily prepares the visible layers once per frame.
         // Rasterising here delays input and also warms hidden desktop chrome.
@@ -85,14 +86,14 @@ impl State {
         if self.theme_spec.variant == variant {
             return;
         }
-        let old = self.shell.effective_theme(&self.theme);
+
         self.theme_spec.variant = variant;
         self.theme = if self.theme.is_dark {
             self.theme_spec.dark()
         } else {
             self.theme_spec.light()
         };
-        self.shell.begin_theme_change(old);
+
         self.save_appearance();
     }
 }

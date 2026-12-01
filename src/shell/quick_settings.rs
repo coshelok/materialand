@@ -180,18 +180,20 @@ impl Shell {
                 theme.shadow,
             );
         }
-        layer.fill_round_rect(
-            pad,
-            pad,
-            rect.w,
-            rect.h,
-            if tablet_mode() && design.shade.fullscreen {
-                0.0
-            } else {
-                design.shape.extra_large
-            },
-            theme.surface_container_low,
-        );
+        if !dual_column || self.connection_page.is_some() || self.appearance_page {
+            layer.fill_round_rect(
+                pad,
+                pad,
+                rect.w,
+                rect.h,
+                if tablet_mode() && design.shade.fullscreen {
+                    0.0
+                } else {
+                    design.shape.extra_large
+                },
+                theme.surface_container_low,
+            );
+        }
         let clock_style = if tablet_mode()
             && !self.notifications_open
             && self.connection_page.is_none()
@@ -321,14 +323,21 @@ impl Shell {
         }
         if !self.appearance_page {
             let tiles = [
-                ("dark_mode", "Dark theme", QuickAction::Theme),
+                ("settings", "Settings", QuickAction::Settings),
                 ("nightlight", "Night light", QuickAction::NightLight),
-                ("reduce_motion", "Reduce motion", QuickAction::ReduceMotion),
+                if smart_dock() {
+                    ("volume_up", "Sound", QuickAction::Sound)
+                } else {
+                    ("animation", "Reduce motion", QuickAction::ReduceMotion)
+                },
                 ("brightness_6", "Brightness", QuickAction::Brightness),
                 ("wifi", "Wi-Fi", QuickAction::Wifi),
                 ("bluetooth", "Bluetooth", QuickAction::Bluetooth),
             ];
             for (i, (icon, label, action)) in tiles.iter().enumerate() {
+                if !quick_tile_visible(*action) {
+                    continue;
+                }
                 let tile = quick_setting_tile(rect, i, 1.0);
                 // The painter and input share the final tile geometry.
                 let x = tile.x - rect.x + pad;
@@ -408,7 +417,9 @@ impl Shell {
                     QuickAction::Bluetooth => Some(&self.system_status.bluetooth),
                     _ => None,
                 };
-                let status: String = if let Some(radio) = radio {
+                let status: String = if *action == QuickAction::Settings {
+                    "Open settings".into()
+                } else if let Some(radio) = radio {
                     if radio.busy {
                         "Working…".into()
                     } else if !radio.available {
@@ -420,6 +431,8 @@ impl Shell {
                     || (*action == QuickAction::NightLight && !self.night_light_available)
                 {
                     "Unavailable".into()
+                } else if *action == QuickAction::Sound {
+                    "Volume and output".into()
                 } else if *action == QuickAction::Brightness && self.brightness_error {
                     "Couldn’t change".into()
                 } else if *action == QuickAction::Brightness {
@@ -443,7 +456,10 @@ impl Shell {
                     &status,
                     on,
                 );
-                if *action != QuickAction::Brightness {
+                if !matches!(
+                    action,
+                    QuickAction::Brightness | QuickAction::Settings | QuickAction::Sound
+                ) {
                     draw_m3_switch(
                         &mut body,
                         x + tile.w - design.switch.width - design.quick_settings.label_x,
@@ -476,47 +492,57 @@ impl Shell {
                 self.draw_ripple(&mut body, key, &clip, on);
             }
 
-            let button = shade_style_button(rect);
-            let x = button.x - rect.x + pad;
-            let y = button.y - rect.y + pad - self.shade_scroll;
-            body.fill_round_rect(
-                x,
-                y,
-                button.w,
-                button.h,
-                button.h / 2.0,
-                theme.surface_container_high,
-            );
-            fonts.draw_icon_centered(
-                &mut body,
-                x + 28.0,
-                y + button.h / 2.0,
-                "palette",
-                22.0,
-                theme.on_surface_variant,
-            );
-            let label = fit_text(
-                fonts,
-                TextStyle::title_small(),
-                "Wallpaper & style",
-                button.w - 96.0,
-            );
-            fonts.draw_text_role(
-                &mut body,
-                x + 56.0,
-                y + (button.h - TextStyle::title_small().line_height) / 2.0,
-                TextStyle::title_small(),
-                &label,
-                theme.on_surface,
-            );
-            fonts.draw_icon_centered(
-                &mut body,
-                x + button.w - 24.0,
-                y + button.h / 2.0,
-                "chevron_right",
-                22.0,
-                theme.on_surface_variant,
-            );
+            if !smart_dock() {
+                let button = shade_style_button(rect);
+                let x = button.x - rect.x + pad;
+                let y = button.y - rect.y + pad - self.shade_scroll;
+                body.fill_round_rect(
+                    x,
+                    y,
+                    button.w,
+                    button.h,
+                    button.h / 2.0,
+                    theme.surface_container_high,
+                );
+                fonts.draw_icon_centered(
+                    &mut body,
+                    x + 28.0,
+                    y + button.h / 2.0,
+                    "palette",
+                    22.0,
+                    theme.on_surface_variant,
+                );
+                let label = fit_text(
+                    fonts,
+                    TextStyle {
+                        size: 20.0,
+                        line_height: 28.0,
+                        ..TextStyle::title_small()
+                    },
+                    "Wallpaper & style",
+                    button.w - 96.0,
+                );
+                fonts.draw_text_role(
+                    &mut body,
+                    x + 56.0,
+                    y + (button.h - 28.0) / 2.0,
+                    TextStyle {
+                        size: 20.0,
+                        line_height: 28.0,
+                        ..TextStyle::title_small()
+                    },
+                    &label,
+                    theme.on_surface,
+                );
+                fonts.draw_icon_centered(
+                    &mut body,
+                    x + button.w - 24.0,
+                    y + button.h / 2.0,
+                    "chevron_right",
+                    22.0,
+                    theme.on_surface_variant,
+                );
+            }
         } else {
             if tablet_mode() {
                 let description = fit_text(
@@ -595,7 +621,7 @@ impl Shell {
                 );
                 let name = fit_text(
                     fonts,
-                    TextStyle::label_small(),
+                    material::body(),
                     variant_i.name(),
                     cw - design.quick_settings.chip_label_x
                         - design.quick_settings.chip_label_padding,
@@ -603,11 +629,21 @@ impl Shell {
                 fonts.draw_text_role(
                     &mut body,
                     x + design.quick_settings.chip_label_x,
-                    cy - TextStyle::label_small().line_height / 2.0,
-                    TextStyle::label_small(),
+                    cy - material::body().line_height / 2.0,
+                    material::body(),
                     &name,
                     on,
                 );
+                if selected {
+                    fonts.draw_icon_centered(
+                        &mut body,
+                        x + cw - 22.0,
+                        cy,
+                        "check_circle",
+                        20.0,
+                        theme.primary,
+                    );
+                }
                 let clip = round_rect_path(x, y, cw, ch, ch / 2.0);
                 self.draw_ripple(&mut body, key, &clip, on);
             }

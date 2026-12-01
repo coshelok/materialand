@@ -6,6 +6,64 @@ task. Original request: collect every audit finding likely to frustrate an
 ordinary user or lead to an issue, then start fixing them. Fixes are authorized;
 publishing GitHub issues, commits, messages, and releases was not requested.
 
+## Current objective — 2026-12-01
+
+The user approved this desktop for the 0.7.0 release. [Release notes](RELEASE_NOTES.md)
+
+Use Bliss OS Smart Dock as the desktop reference. Source Material roles from the DMS export. Keep the optional Pixel tablet layout. The single-output desktop reserves the taskbar for maximized windows and gives fullscreen clients the entire output.
+
+- [x] Smart Dock, app menu and tray share logical output coordinates. The clock face and date label have individual targets. At 1920×1080 a click at (12,145) left the calendar closed, and (1250,145) opened it. The launcher and shade opened above opposite ends of the taskbar.
+- [x] The Settings tile opens the searchable Settings client. DMS light/auto switching and reset worked in the nested session. The Displays page reported the host output at 1920×1080 and 144 Hz.
+- [x] The schema migration backs up an existing v1 file, migrates tablet defaults, and preserves explicit classic desktop preferences. Favorites and workspace positions have independent storage.
+- [x] A GTK Wayland client reported maximized → fullscreen → restored sizes of 1920×1024 → 1920×1080 → 1920×1024 and 1366×712 → 1366×768 → 1366×712. Returning the nested host to Full HD reflowed the live window. A 360×220 transient kept its requested size.
+- [x] The Settings capture contains the exact exported DMS surface, card, primary and text RGB values in both selected modes. The latest release passed formatting, strict Clippy and 255 tests. Twenty-one opt-in tests were skipped by the default run.
+- [ ] Exercise the direct DRM mode change, confirmation timeout, hardware brightness and device selection on a physical seat.
+- [ ] Compare spacing, symbols and animation timing against matching captures of the reference systems. Visual parity remains an estimate.
+
+## Previous objective — 2026-11-21
+
+Follow the reference-led brief in [Hybrid redesign](HYBRID_REDESIGN.md). Start with everyday controls and sender identity in the tablet shade, then Home, the drawer, Recents and gesture transitions.
+
+## Previous checkpoint — 2026-11-11
+
+Latest reference confirmation (2026-11-12): Pixel Tablet with Material 3
+Expressive, the 2025 generation. Treat this as the primary visual and motion
+reference when continuing the redesign. Existing hybrid implementation is a
+checkpoint, not evidence of visual parity with Pixel Tablet.
+
+Current handoff: the active objective remains DMS Material styling combined with
+PixelOS/Android arrangement. Palette light/dark Full HD previews were inspected;
+24 static previews and the release build passed. A subsequent palette reveal-band
+fix prevents cards being split between moving strips; 253 CPU tests and Clippy
+pass. Rebuild and motion verification for that final fix remain pending. See
+`HYBRID_REDESIGN.md`, "Verified checkpoint and reveal alignment".
+
+The active goal is a complete hybrid redesign: Material styling from DMS with
+Android/PixelOS arrangement. This supersedes both the earlier exact Pixel copy
+and the completed research-only request. Keep 1920×1080 visual acceptance.
+Read `docs/HYBRID_REDESIGN.md` for the current implementation checklist and
+`docs/DESIGN_REFERENCES.md` for primary sources. Do not stop at research or claim
+the previous tablet implementation already satisfies this new brief.
+
+## Previous implementation priority — 2026-11-04
+
+The previous task was a **complete visual reconstruction of Pixel Tablet with
+Material 3 Expressive (September 2025), at 1920×1080**. This user instruction
+supersedes the general priority order below for the present iteration. Read
+`docs/TABLET_REDESIGN.md` first after context recovery. Do not substitute further
+window-policy engineering for visual progress. Visual previews use Full HD only;
+functional/protocol/numerical tests retain meaningful independent inputs.
+
+
+Current checkpoint: `TABLET_REDESIGN.md` (2026-11-11) records the Full HD
+reconstruction, sequential shade-row movement with matching hit coordinates,
+Home indicator and recents identity capsules. 249 tests and Clippy passed including
+the final backdrop-opacity adjustment; the release build, CLI configuration check
+and full decoding of all three Full HD shell motion videos passed. Precise Pixel
+fidelity is **not** verified; reference screenshots/video
+are needed before further speculative visual changes.
+
+
 ## Rules and priorities
 
 - Prioritize correct window/input behavior and preservation of user work, then
@@ -42,8 +100,9 @@ publishing GitHub issues, commits, messages, and releases was not requested.
 - [x] **U06. Animations slow down when frames are missed.** Entrance caps each step
   at 1/30 s, Spring at 0.05 s. Preserve elapsed motion time after the first frame;
   protection against long idle periods must not stretch ordinary animations.
-- [ ] **U07. Minimizing happens abruptly.** Add a consistent minimize/restore/Home
-  transition; preserve the client, focus, and access to saved work.
+- [~] **U07. Minimizing happens abruptly.** Reversible presentation-only minimize/
+  restore implemented in T02 of `TABLET_REDESIGN.md`; focus/input are removed
+  immediately. CPU checks pass; native client integration is pending socket access.
 - [ ] **U08. Maximize/fullscreen changes geometry abruptly.** Add an interruptible
   transition synchronized with configure/commit; test returning from fullscreen.
 - [~] **U09. The shade, launcher, and recents do not follow finger movement.**
@@ -152,6 +211,57 @@ publishing GitHub issues, commits, messages, and releases was not requested.
 - Real DRM/VT/hotplug and nested sessions; mockups do not replace these checks.
 
 ## Continuation / handoff
+
+**Active goal: complete Google Pixel Tablet redesign.** On 2026-11-03 the user
+explicitly expanded the task beyond improving the existing appearance. Continue
+from `docs/TABLET_REDESIGN.md`; its T01–T08 packages cover the complete shell,
+window behavior and transitions. Do not treat the taskbar pass as completion.
+
+
+2026-11-03 (full tablet redesign continuation): added the unified wide Home shelf,
+animated Home/app taskbar positioning, fading Home content, centered tablet power
+modal and output-resize reflow. Shared input geometry follows these surfaces;
+closing power menus block click-through. Minimize now follows the animated taskbar
+icon instead of a stale screen coordinate. Home remains ready beneath recents'
+own crossfade; the taskbar capsule has an independent spring. 245 CPU tests pass,
+17 ignored; Clippy
+all-targets passes. Static and motion previews are regenerated; the final release build,
+`--help` and `--check-config` pass; both offscreen EGL tests pass. Authoritative status and integration edges are in
+`TABLET_REDESIGN.md`. Full redesign remains in progress, especially mode transitions,
+split proportions, moving minimize destinations and native-session acceptance.
+
+
+2026-11-03: user selected Google Pixel Tablet as the visual reference. Current
+implementation restores a functional tablet taskbar with pinned/running apps,
+reserved window/home space, neutral Material surfaces and circular app artwork.
+It moves down with drawer/shade expansion; input follows its visibility. Large
+landscape home layouts gain a real clock/date header linked to the calendar.
+Wide shade columns are centered and width-limited; overlays can cover the taskbar.
+The taskbar also works in recents, including its pin/Home context menu and keyboard
+selection. Full suite: 236 passed, 14 explicitly ignored. Focused menu regression
+and Clippy all-targets pass after the final keyboard-priority fix. The first
+48-image sweep passed; light/dark landscape Home, narrow Home and wide dark shade
+were inspected. Final preview regeneration and release build are in progress.
+Preserve earlier motion work and the user's deletion of release notes; no
+commit/install/restart requested.
+
+2026-11-02: animation refinement requested. Shade, drawer and recents now use
+their configured entrance spring on opening and 1.8 times its stiffness with at
+least critical damping on dismissal. Retargeting preserves position and velocity;
+a closing fling is stopped at zero so hidden panels cannot bounce back onscreen.
+Shade content and drawer/shade scrims use a quintic opacity curve with flat
+endpoints. Gesture velocity filtering uses a 24 ms time constant instead of a
+fixed weight per event. Existing reduced-motion and gesture ownership behavior
+is retained. New regressions cover reversal continuity, refresh/event cadence,
+fast flings and bounded monotonic opacity. Verification: 234 tests pass, 14
+explicitly ignored; Clippy all-targets with warnings denied, formatting and diff
+checks pass. Release build, `--help` and `--check-config` pass. All three regenerated
+motion videos decode successfully; their final closing segments decrease to zero
+without rebound. Opening and closing frames were inspected; README GIF refreshed.
+Previous videos/trajectories are in `target/visual-audit/before-motion-20261102`.
+Previews remain synthetic: direct-session frame pacing and touchpad feel are not
+verified. No install, session restart or user-config changes performed.
+Preserve the pre-existing user deletion of `docs/RELEASE_NOTES.md`.
 
 2026-10-28: the user resumed U09 and specifically requested sequential shade reveal.
 Implemented continuous three-finger shade/drawer and four-finger recents tracking

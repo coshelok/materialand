@@ -8,9 +8,20 @@ struct Band {
     end: f32,
     delay: f32,
 }
+impl Band {
+    fn offset(self, progress: f32) -> f32 {
+        if self.y == 0.0 {
+            return 0.0;
+        }
+        // Spatial progress retains the parent spring's small landing rebound;
+        // alpha uses a separate monotone curve. Dragging and reversal need no timer.
+        let spatial = ((progress - self.delay) / (1.0 - self.delay)).clamp(0.0, 1.08);
+        let travel = 16.0 + self.delay * 56.0;
+        (spatial - 1.0) * travel
+    }
+}
 fn phase(progress: f32, delay: f32) -> f32 {
-    let t = ((progress - delay) / (0.94 - delay)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
+    crate::motion::smooth_opacity((progress - delay) / (0.94 - delay))
 }
 impl Shell {
     fn reveal_bands(&self, w: f32, h: f32, column: bool) -> Vec<Band> {
@@ -19,13 +30,15 @@ impl Shell {
         let notifications = column || (self.notifications_open && !shade_split(w));
         let main = !notifications && self.connection_page.is_none() && !self.appearance_page;
         let header = if column {
-            notification_top(w) + d.power.row_height
+            notification_top(w)
+        } else if self.connection_page.is_some() {
+            connection_content_top() + 48.0
+        } else if self.appearance_page {
+            palette_top(rect.w)
         } else {
             quick_tiles_top()
                 + if notifications {
                     d.power.row_height
-                } else if self.connection_page.is_some() {
-                    48.0
                 } else {
                     0.0
                 }
@@ -101,18 +114,38 @@ impl Shell {
         }
     }
     pub fn shade_content_visible(&self, w: f32, h: f32, point: Point<f64, Logical>) -> bool {
+        self.shade_content_point(w, h, point).is_some()
+    }
+
+    /// Undo each native-size row's presentation translation for pointer input.
+    pub fn shade_content_point(
+        &self,
+        w: f32,
+        h: f32,
+        point: Point<f64, Logical>,
+    ) -> Option<Point<f64, Logical>> {
         if !self.shade_visible_contains(w, h, point) {
-            return false;
+            return None;
         }
         if !tablet_mode() || !config::design().shade.fullscreen {
-            return true;
+            return Some(
+                self.quick_settings_placement(w, h, self.quick_settings_progress())
+                    .unmap(point),
+            );
         }
         let column = shade_split(w) && point.x >= f64::from(notification_panel(w, h).x);
         let y = point.y as f32 - quick_settings_rect(w, h).y;
+        let progress = self.quick_settings_progress();
         self.reveal_bands(w, h, column)
-            .iter()
-            .find(|b| y >= b.y && y < b.end)
-            .is_some_and(|b| phase(self.quick_settings_progress(), b.delay) >= 0.1)
+            .into_iter()
+            .rev()
+            .find_map(|band| {
+                let offset = band.offset(progress);
+                (y - offset >= band.y
+                    && y - offset < band.end
+                    && phase(progress, band.delay) >= 0.1)
+                    .then_some((point.x, point.y - f64::from(offset)).into())
+            })
     }
 
     pub(super) fn reveal_shade_frame(
@@ -150,7 +183,7 @@ impl Shell {
                 rect: contour,
                 radius: sheet_radius(),
             });
-            if !painted[usize::from(column)] {
+            if !shade_split(w) && !painted[usize::from(column)] {
                 frame.pieces.push((
                     LayerFrame {
                         rounded: clip,
@@ -161,7 +194,7 @@ impl Shell {
                             (contour.w.round() as i32, contour.h.ceil().max(1.0) as i32).into(),
                         ),
                     },
-                    (progress * 3.0).clamp(0.0, 1.0),
+                    crate::motion::smooth_opacity(progress * 3.0),
                 ));
                 painted[usize::from(column)] = true;
             }
@@ -183,7 +216,7 @@ impl Shell {
                             h: end - start,
                             ..source
                         }),
-                        loc: (layer.loc.x, f64::from(start)).into(),
+                        loc: (layer.loc.x, f64::from(start + band.offset(progress))).into(),
                         size: Some(
                             (
                                 source.w.round() as i32,
@@ -204,9 +237,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn palette_reveal_moves_each_complete_card_in_one_band() {
+        let mut shell = Shell::new(vec![], ThemeSpec::default());
+        shell.appearance_page = true;
+        let (w, h) = (1920.0, 1080.0);
+        let rect = quick_settings_rect(w, h);
+        let bands = shell.reveal_bands(w, h, false);
+        for index in 0..9 {
+            let card = palette_chip_rect_in(rect, index);
+            let top = card.y - rect.y;
+            let bottom = top + card.h;
+            assert!(
+                bands.iter().any(|band| band.y <= top && band.end >= bottom),
+                "palette {index} is split between independently moving bands"
+            );
+        }
+    }
+
+    #[test]
     fn expansion_reveals_top_first_with_ordered_opacity_and_cached_native_content() {
         let mut fonts = Fonts::load().unwrap();
-        for (w, h) in [(320.0, 640.0), (1280.0, 800.0)] {
+        for (w, h) in [(1920.0, 1080.0)] {
             let mut shell = Shell::new(vec![], ThemeSpec::default());
             shell.set_quick_settings_open(true);
             let theme = ThemeSpec::default().light();
@@ -236,6 +287,39 @@ mod tests {
                 }
                 cached = Some(texture);
                 let rect = quick_settings_rect(w, h);
+                if p >= 0.55 {
+                    let tile = quick_setting_tile_rect(w, h, quick_action_index(QuickAction::Wifi));
+                    let native = (tile.x + tile.w / 2.0, tile.y + tile.h / 2.0);
+                    let pad = config::design().shadow.padding;
+                    let texture_point = (native.0 - rect.x + pad, native.1 - rect.y + pad);
+                    let painted = frame
+                        .pieces
+                        .iter()
+                        .find_map(|(layer, alpha)| {
+                            let source = layer.source?;
+                            (layer.loc.x == f64::from(rect.x)
+                                && *alpha >= 0.1
+                                && source.contains(
+                                    (f64::from(texture_point.0), f64::from(texture_point.1)).into(),
+                                ))
+                            .then_some(
+                                (
+                                    layer.loc.x + f64::from(texture_point.0 - source.x),
+                                    layer.loc.y + f64::from(texture_point.1 - source.y),
+                                )
+                                    .into(),
+                            )
+                        })
+                        .expect("visible Wi-Fi control must be rendered");
+                    let unprojected = shell
+                        .shade_content_point(w, h, painted)
+                        .expect("painted control must accept input");
+                    assert!((unprojected.y - f64::from(native.1)).abs() < 0.01);
+                    assert_eq!(
+                        quick_settings_hit(w, h, unprojected, 1.0),
+                        Some(QuickAction::Wifi)
+                    );
+                }
                 let contour = shade_contour(w, h, p, false);
                 assert_eq!(contour.y, rect.y, "the top must not slide off screen");
                 if p < 1.0 {

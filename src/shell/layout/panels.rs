@@ -17,8 +17,18 @@ pub fn brightness_popup(win_w: f32) -> RectF {
 }
 
 /// Card of the session menu, anchored under the top-bar user button.
-pub fn power_menu_rect(win_w: f32) -> RectF {
+pub fn power_menu_rect(win_w: f32, win_h: f32) -> RectF {
     let design = crate::config::design();
+    if tablet_mode() {
+        let w = (win_w - 32.0).clamp(1.0, 440.0);
+        let h = (win_h - 32.0).clamp(1.0, 332.0);
+        return RectF {
+            x: (win_w - w) / 2.0,
+            y: (win_h - h) / 2.0,
+            w,
+            h,
+        };
+    }
     let bar = topbar_rect(win_w);
     let w = design
         .power
@@ -37,9 +47,31 @@ pub fn power_menu_rect(win_w: f32) -> RectF {
 }
 
 /// Screen rectangle of one session-menu row.
-pub fn power_row_rect(win_w: f32, index: usize) -> RectF {
+pub fn power_row_rect(win_w: f32, win_h: f32, index: usize) -> RectF {
     let design = crate::config::design();
-    let card = power_menu_rect(win_w);
+    let card = power_menu_rect(win_w, win_h);
+    if tablet_mode() {
+        let pad = 24.0f32.min(card.w / 10.0);
+        let gap = 16.0;
+        let header = 64.0f32.min(card.h / 4.0);
+        let footer = 64.0f32.min(card.h / 4.0);
+        let height = (card.h - header - footer - pad - gap).max(1.0);
+        return if index < 2 {
+            RectF {
+                x: card.x + pad + index as f32 * ((card.w - 2.0 * pad + gap) / 2.0),
+                y: card.y + header,
+                w: (card.w - 2.0 * pad - gap) / 2.0,
+                h: height,
+            }
+        } else {
+            RectF {
+                x: card.x + pad,
+                y: card.bottom() - pad - footer,
+                w: card.w - 2.0 * pad,
+                h: footer,
+            }
+        };
+    }
     RectF {
         x: card.x + design.power.padding,
         y: card.y
@@ -51,8 +83,8 @@ pub fn power_row_rect(win_w: f32, index: usize) -> RectF {
 }
 
 /// Index of the session-menu row under `pos`, if any.
-pub fn power_row_at(win_w: f32, pos: Point<f64, Logical>) -> Option<usize> {
-    (0..POWER_ACTIONS.len()).find(|i| power_row_rect(win_w, *i).contains(pos))
+pub fn power_row_at(win_w: f32, win_h: f32, pos: Point<f64, Logical>) -> Option<usize> {
+    (0..POWER_ACTIONS.len()).find(|i| power_row_rect(win_w, win_h, *i).contains(pos))
 }
 
 pub fn quick_settings_rect(win_w: f32, win_h: f32) -> RectF {
@@ -62,19 +94,19 @@ pub fn quick_settings_rect(win_w: f32, win_h: f32) -> RectF {
         if d.fullscreen {
             let margin = sheet_inset(win_w);
             let width = if shade_split(win_w) {
-                (win_w - 2.0 * margin - design.quick_settings.tile_gap) / 2.0
+                ((win_w - 2.0 * margin).min(d.width) - 48.0) / 2.0
             } else {
                 (win_w - 2.0 * margin).min(d.width).max(1.0)
             };
             return RectF {
                 x: if shade_split(win_w) {
-                    margin
+                    (win_w - 2.0 * width - 48.0) / 2.0
                 } else {
                     (win_w - width) / 2.0
                 },
                 y: top_inset() + margin,
                 w: width,
-                h: (win_h - top_inset() - bottom_inset() - 2.0 * margin).max(1.0),
+                h: (win_h - top_inset() - 2.0 * margin).max(1.0),
             };
         }
         let w = d.width.min((win_w - 2.0 * d.margin).max(1.0));
@@ -86,6 +118,20 @@ pub fn quick_settings_rect(win_w: f32, win_h: f32) -> RectF {
             y: top_inset() + d.margin,
             w,
             h,
+        };
+    }
+    if smart_dock() {
+        let gap = 8.0f32.min(win_w / 8.0).min(win_h / 8.0);
+        let width = (win_w - 2.0 * gap).clamp(1.0, 540.0);
+        let bottom = (win_h - bottom_inset() - gap).max(1.0);
+        let qs = &design.quick_settings;
+        let content = quick_tiles_top() + 3.0 * qs.tile_height + 2.0 * qs.tile_gap + qs.padding;
+        let height = (bottom - gap).clamp(1.0, content.max(1.0));
+        return RectF {
+            x: win_w - gap - width,
+            y: bottom - height,
+            w: width,
+            h: height,
         };
     }
     let bar = topbar_rect(win_w);
@@ -122,7 +168,7 @@ pub fn notification_panel(w: f32, h: f32) -> RectF {
     let left = quick_settings_rect(w, h);
     if shade_split(w) {
         RectF {
-            x: left.right() + config::design().quick_settings.tile_gap,
+            x: left.right() + 48.0,
             ..left
         }
     } else {
@@ -182,6 +228,10 @@ pub fn quick_setting_tile_rect(win_w: f32, win_h: f32, index: usize) -> RectF {
     quick_setting_tile(quick_settings_rect(win_w, win_h), index, 1.0)
 }
 
+pub fn quick_tile_visible(action: QuickAction) -> bool {
+    action != QuickAction::Brightness || !tablet_mode()
+}
+
 pub fn quick_settings_hit(
     win_w: f32,
     win_h: f32,
@@ -190,18 +240,26 @@ pub fn quick_settings_hit(
 ) -> Option<QuickAction> {
     let rect = quick_settings_rect(win_w, win_h);
     let actions = [
-        QuickAction::Theme,
+        QuickAction::Settings,
         QuickAction::NightLight,
-        QuickAction::ReduceMotion,
+        if smart_dock() {
+            QuickAction::Sound
+        } else {
+            QuickAction::ReduceMotion
+        },
         QuickAction::Brightness,
         QuickAction::Wifi,
         QuickAction::Bluetooth,
     ];
-    actions.iter().enumerate().find_map(|(i, action)| {
-        quick_setting_tile(rect, i, progress)
-            .contains(pos)
-            .then_some(*action)
-    })
+    actions
+        .iter()
+        .enumerate()
+        .filter(|(_, action)| quick_tile_visible(**action))
+        .find_map(|(i, action)| {
+            quick_setting_tile(rect, i, progress)
+                .contains(pos)
+                .then_some(*action)
+        })
 }
 
 pub fn palette_columns(width: f32) -> usize {
@@ -272,6 +330,15 @@ pub fn brightness_hit(win_w: f32, pos: Point<f64, Logical>) -> Option<f32> {
     Some(BRIGHTNESS_MIN + t * (BRIGHTNESS_MAX - BRIGHTNESS_MIN))
 }
 
+/// Connection pages have no clock hero or brightness slider.
+pub fn connection_content_top() -> f32 {
+    if tablet_mode() {
+        (config::design().quick_settings.subtitle_y + 48.0).max(112.0)
+    } else {
+        quick_tiles_top()
+    }
+}
+
 pub fn quick_tiles_top() -> f32 {
     let d = config::design();
     if tablet_mode() {
@@ -293,9 +360,12 @@ pub fn quick_columns(width: f32) -> usize {
 pub fn palette_top(_width: f32) -> f32 {
     quick_tiles_top() + config::design().quick_settings.palette_title_gap
 }
-/// The style entry follows the six controls; palettes live on their own page.
+/// The tablet slider owns brightness; Style occupies its former grid slot.
 pub fn shade_style_button(rect: RectF) -> RectF {
     let d = &config::design().quick_settings;
+    if tablet_mode() {
+        return quick_setting_tile(rect, quick_action_index(QuickAction::Brightness), 1.0);
+    }
     RectF {
         x: rect.x + d.padding,
         y: rect.y
@@ -307,8 +377,12 @@ pub fn shade_style_button(rect: RectF) -> RectF {
 }
 pub fn shade_scroll_max(w: f32, h: f32) -> f32 {
     let card = quick_settings_rect(w, h);
-    (shade_style_button(card).bottom() + config::design().quick_settings.padding - card.bottom())
-        .max(0.0)
+    let end = if smart_dock() {
+        quick_setting_tile(card, 5, 1.0).bottom()
+    } else {
+        shade_style_button(card).bottom()
+    };
+    (end + config::design().quick_settings.padding - card.bottom()).max(0.0)
 }
 pub fn shade_header_hit(w: f32, h: f32, pos: Point<f64, Logical>) -> Option<TopAction> {
     let r = quick_settings_rect(w, h);

@@ -15,12 +15,12 @@ Existing files are preserved by `--init-config`. New files contain every built-i
 
 User files can override only the settings they need. Omitted values inherit startup environment defaults, then the built-in document. Only settings explicitly present in the file override startup environment defaults.
 
-Changes to the file apply when the session restarts; rebuilding is unnecessary. Light/dark mode, palette and reduced motion change immediately through quick settings and save back to this same file. Saving these preferences preserves other settings and comments, including edits made since startup. Writes use atomic replacement.
+Changes to the file apply when the session restarts; rebuilding is unnecessary. Use Settings to edit the running shell and save to this same file. Startup-only settings such as font directories take effect on restart. Saving these preferences preserves other settings and comments, including edits made since startup. Writes use atomic replacement.
 
 ## Partial-file example
 
 ```toml
-schema_version = 1
+schema_version = 2
 
 [appearance]
 theme = "dark"
@@ -86,7 +86,7 @@ Home and drawer use original `.desktop` icons, resolved through the selected GTK
 
 Home and drawer icons are cached separately from their backgrounds. Page changes and scrolling move and crop those textures on the GPU; the drawer scrollbar has its own small cache. The fullscreen shade uses fixed-header and scrolling-body crops of a shared cached texture. Status controls render above overlay scrims. Recent-app headers and chrome participate in the same theme reveal as the shell.
 
-`navigation.mode = "tablet"` is the default: the old topbar and application dock are replaced by a slim top status strip. The bottom Back/Home/Recents controls and their reserved space have been removed; bare Super returns home on release. The legacy navigation dimensions remain accepted for the invisible launcher animation origin. `[statusbar]` controls the reserved height, padding, icons and hit areas. `statusbar.font_size` sets clock and battery text (18 logical pixels by default). Clock text aligns toward its adjacent notification button; battery text aligns to the screen inset. Window placement and home layout respect this inset; fullscreen content uses the full output. `navigation.mode = "desktop"` restores both older components; saved dock pins are retained. Window placement and home layout share the same reserved insets.
+`navigation.mode = "tablet"` is the default: a slim top status strip and a floating app taskbar frame the workspace. There are no Back/Home/Recents buttons; bare Super returns home on release. The taskbar displays pinned and running apps, remains interactive in recents, and moves below the output as the shade/drawer expands. Window geometry reserves its height plus margin; fullscreen clients use the full output. Fullscreen shell sheets cover the taskbar area. The legacy navigation dimensions remain accepted for the invisible launcher animation origin. `[statusbar]` controls the reserved height, padding, icons and hit areas. `statusbar.font_size` sets clock and battery text (18 logical pixels by default). Clock text aligns toward its adjacent notification button; battery text aligns to the screen inset. Window placement and home layout respect this inset; fullscreen content uses the full output. `navigation.mode = "desktop"` restores both older components; saved dock pins are retained. Window placement and home layout share the same reserved insets.
 
 The `[shade]` dimensions apply to the tablet system sheet. Existing `[quick_settings]` and typography tokens still style its controls. The body scrolls independently of its fixed header on smaller outputs. `[overview]` controls live recent-window cards: `transition_*` tunes entry/return, `reflow_*` tunes neighboring cards sliding into a gap, and `dismiss_*` tunes upward dismissal and its drag threshold. `dismiss_damping` must be at least 1 to avoid a downward rebound. `close_response_timeout` controls when an app that remains open returns to the row. Geometry retains the entry spring rebound while opacity stays bounded, and window decorations move with client pixels. `[split]` controls the visible divider gap, its wider `divider_hit_width` and preferred minimum pane width, subject to client minimum sizes. `[drag]` controls pointer movement needed to start dragging and the edge dwell used to change home pages.
 

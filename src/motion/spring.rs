@@ -50,6 +50,11 @@ impl Spring {
         )
     }
 
+    #[cfg(test)]
+    pub(crate) fn velocity(&self) -> f32 {
+        self.velocity
+    }
+
     pub fn value(&self) -> f32 {
         self.value
     }
@@ -61,6 +66,30 @@ impl Spring {
 
     pub fn set_target(&mut self, target: f32) {
         self.target = target;
+    }
+
+    /// Entrance can rebound; dismissal should leave promptly without oscillating.
+    /// Retuning changes acceleration, never the current position or velocity.
+    pub fn set_panel_target(&mut self, open: bool, stiffness: f32, damping_ratio: f32) {
+        self.stiffness = stiffness * if open { 1.0 } else { 1.8 };
+        self.damping =
+            2.0 * if open {
+                damping_ratio
+            } else {
+                damping_ratio.max(1.0)
+            } * self.stiffness.sqrt();
+        self.set_target(if open { 1.0 } else { 0.0 });
+    }
+
+    /// A fast closing fling can cross zero even with critical damping. Once the
+    /// panel leaves the screen, stop it there instead of letting it reappear.
+    pub fn step_panel(&mut self, dt: f32) -> bool {
+        let active = self.step(dt);
+        if self.target == 0.0 && self.value < 0.0 {
+            self.finish();
+            return false;
+        }
+        active
     }
 
     /// Carry measured drag velocity into the released spring (units per second).

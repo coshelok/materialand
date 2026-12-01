@@ -39,19 +39,20 @@ pub fn on_pointer_motion(state: &mut State, location: Point<f64, Logical>, time:
         } else {
             shell::topbar_hit(w, location)
         });
-    state
-        .shell
-        .set_hover_dock(if state.shell.launcher_open || shell::tablet_mode() {
+    state.shell.set_hover_dock(
+        if state.shell.launcher_open || (state.has_fullscreen_window() && !state.overview.open) {
             None
         } else {
             state.shell.dock_hit(w, h, dock_item_count(state), location)
-        });
+        },
+    );
     state.shell.set_hover_power(if state.shell.power_open {
         shell::power_row_at(
             w,
+            h,
             state
                 .shell
-                .power_placement(w, state.shell.power_progress())
+                .power_placement(w, h, state.shell.power_progress())
                 .unmap(location),
         )
     } else {
@@ -232,6 +233,19 @@ pub fn on_pointer_button<B: InputBackend, E: PointerButtonEvent<B>>(state: &mut 
                 && shell::statusbar_hit(w, state.cursor).is_some())
         {
             state.shell.set_quick_settings_open(false);
+            state.shell.consume_menu_release = button == BTN_LEFT;
+            state.swallowed_buttons.insert(button);
+            return;
+        }
+    }
+    if shell::tablet_mode() && state.shell.power_open {
+        let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
+        let local = state
+            .shell
+            .power_placement(w, h, state.shell.power_progress())
+            .unmap(state.cursor);
+        if !shell::power_menu_rect(w, h).contains(local) {
+            state.shell.set_power_open(false);
             state.shell.consume_menu_release = button == BTN_LEFT;
             state.swallowed_buttons.insert(button);
             return;

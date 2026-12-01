@@ -4,35 +4,35 @@ use super::*;
 #[test]
 #[ignore = "writes synthetic spring-motion videos; requires ffmpeg"]
 fn write_expressive_motion_previews() {
+    write_motion_scenarios(&["shade", "launcher", "shade-gesture"]);
+}
+
+#[test]
+#[ignore = "writes light/dark palette reveal videos; requires ffmpeg"]
+fn write_palette_motion_previews() {
+    write_motion_scenarios(&["shade-style", "shade-style-dark"]);
+}
+
+fn write_motion_scenarios(names: &[&str]) {
     use std::io::Write;
     use std::process::{Command, Stdio};
 
     std::fs::create_dir_all("target/visual-audit").unwrap();
     let mut fonts = Fonts::load().unwrap();
-    let theme = ThemeSpec::default().light();
-    let (w, h) = (640, 480);
-    let apps: Vec<_> = [
-        ("Browser", "public"),
-        ("Terminal", "terminal"),
-        ("Code", "code"),
-        ("Files", "folder"),
-        ("Music", "music_note"),
-        ("Photos", "photo"),
-        ("Mail", "mail"),
-        ("Calculator", "calculate"),
-    ]
-    .into_iter()
-    .map(|(name, icon)| AppEntry {
-        name: name.into(),
-        exec: "/bin/true".into(),
-        icon: icon.into(),
-        terminal: false,
-        desktop_file: Some(format!("/applications/{name}.desktop").into()),
-    })
-    .collect();
-    for name in ["shade", "launcher", "shade-gesture"] {
+    let (w, h) = (1920, 1080);
+    let apps = tablet_preview_apps();
+    for &name in names {
+        let theme = if name.ends_with("-dark") {
+            ThemeSpec::default().dark()
+        } else {
+            ThemeSpec::default().light()
+        };
         let mut shell = Shell::new(apps.clone(), ThemeSpec::default());
-        shell.clock = "14:32".into();
+        for app in &apps {
+            shell.toggle_home_app(app.clone()).unwrap();
+        }
+        set_tablet_preview_state(&mut shell);
+        shell.appearance_page = name.starts_with("shade-style");
         shell.render_wallpaper(&theme, w, h, None);
         let wallpaper = shell.wallpapers.last().unwrap().surface.pixmap.clone();
         let path = format!("target/visual-audit/expressive-{name}");
@@ -45,7 +45,7 @@ fn write_expressive_motion_previews() {
                 "-pixel_format",
                 "rgba",
                 "-video_size",
-                "640x480",
+                "1920x1080",
                 "-framerate",
                 "30",
                 "-i",
@@ -130,6 +130,19 @@ fn write_expressive_motion_previews() {
                 1.0,
                 None,
             );
+            shell.sync_home_context(w as f32, h as f32, true, false);
+            let area = home::home_layout(w as f32, h as f32).area;
+            let home = shell.render_home(&theme, &mut fonts, w as f32, h as f32);
+            for (i, (layer, alpha)) in home.pieces.iter().enumerate() {
+                let size = if i == 0 {
+                    (area.w.ceil() as u32, area.h.ceil() as u32)
+                } else {
+                    let side = config::design().launcher.tile_size.ceil() as u32;
+                    (side, side)
+                };
+                paint_preview_layer(&mut canvas, layer, *alpha, size);
+            }
+            paint_preview_taskbar(&mut canvas, &mut shell, &mut fonts, &theme, w, h);
             if progress > 0.001 {
                 let frame = if name.starts_with("shade") {
                     shell.render_quick_settings(
@@ -198,7 +211,7 @@ fn raster(mut buffer: MemoryRenderBuffer, w: u32, h: u32) -> Surface {
 fn write_appearance_error_previews() {
     std::fs::create_dir_all("target/visual-audit").unwrap();
     let mut fonts = Fonts::load().unwrap();
-    for (w, h) in [(320, 640), (1280, 800)] {
+    for (w, h) in [(1920, 1080)] {
         for (name, theme) in [
             ("light", ThemeSpec::default().light()),
             ("dark", ThemeSpec::default().dark()),
@@ -247,26 +260,8 @@ fn write_appearance_error_previews() {
 fn write_tablet_design_previews() {
     std::fs::create_dir_all("target/visual-audit").unwrap();
     let mut fonts = Fonts::load().unwrap();
-    let apps: Vec<_> = [
-        ("Browser", "public"),
-        ("Terminal", "terminal"),
-        ("Code", "code"),
-        ("Files", "folder"),
-        ("Music", "music_note"),
-        ("Photos", "photo"),
-        ("Mail", "mail"),
-        ("Calculator", "calculate"),
-    ]
-    .into_iter()
-    .map(|(name, icon)| AppEntry {
-        name: name.into(),
-        exec: "/bin/true".into(),
-        icon: icon.into(),
-        terminal: false,
-        desktop_file: Some(format!("/applications/{name}.desktop").into()),
-    })
-    .collect();
-    for (w, h) in [(320, 640), (640, 480), (1280, 800), (1920, 1080)] {
+    let apps = tablet_preview_apps();
+    for (w, h) in [(1920, 1080)] {
         for (name, theme) in [
             ("light", ThemeSpec::default().light()),
             ("dark", ThemeSpec::default().dark()),
@@ -274,44 +269,10 @@ fn write_tablet_design_previews() {
             let mut shell = Shell::new(apps.clone(), ThemeSpec::default());
             shell.clamp_home_page(w as f32, h as f32);
             shell.set_reduce_motion(true);
-            shell.set_theme_switch(theme.is_dark);
-            shell.clock = "14:32".into();
-            shell.brightness_available = true;
-            shell.night_light_available = true;
-            shell.notifications = crate::notifications::Snapshot {
-                available: true,
-                revision: 1,
-                items: vec![crate::notifications::Notice {
-                    id: 1,
-                    app: "Mail".into(),
-                    summary: "A new message".into(),
-                    body: "Your notification appears here.".into(),
-                }],
-                ..Default::default()
-            };
+            set_tablet_preview_state(&mut shell);
             for app in &apps {
                 shell.toggle_home_app(app.clone()).unwrap();
             }
-            shell.set_system_status(crate::system::Status {
-                battery: Some(crate::system::Battery {
-                    percent: 67,
-                    charging: false,
-                    plugged: false,
-                }),
-                wifi: crate::system::Radio {
-                    available: true,
-                    enabled: true,
-                    label: "Home Wi-Fi".into(),
-                    busy: false,
-                },
-                bluetooth: crate::system::Radio {
-                    available: true,
-                    enabled: true,
-                    label: "1 connected".into(),
-                    busy: false,
-                },
-                ..Default::default()
-            });
             shell.render_wallpaper(&theme, w, h, None);
             let mut canvas = Surface::new(w, h);
             canvas.blit(
@@ -320,6 +281,7 @@ fn write_tablet_design_previews() {
                 1.0,
                 None,
             );
+            shell.sync_home_context(w as f32, h as f32, true, false);
             let area = home::home_layout(w as f32, h as f32).area;
             let frame = shell.render_home(&theme, &mut fonts, w as f32, h as f32);
             for (i, (layer, alpha)) in frame.pieces.iter().enumerate() {
@@ -332,6 +294,7 @@ fn write_tablet_design_previews() {
                 paint_preview_layer(&mut canvas, layer, *alpha, size);
             }
             let home_canvas = canvas.pixmap.clone();
+            paint_preview_taskbar(&mut canvas, &mut shell, &mut fonts, &theme, w, h);
             let wallpaper = shell.wallpapers.last().unwrap().surface.pixmap.clone();
             write_recent_preview(&mut shell, &mut fonts, &theme, &wallpaper, name, w, h);
             paint_preview_bars(&mut canvas, &mut shell, &mut fonts, &theme, w, h);
@@ -339,6 +302,75 @@ fn write_tablet_design_previews() {
                 .pixmap
                 .save_png(format!(
                     "target/visual-audit/materialand-tablet-{name}-{w}-home.png"
+                ))
+                .unwrap();
+            shell.set_calendar_open(true);
+            let calendar = shell.render_calendar(&theme, &mut fonts, w as f32, h as f32, None);
+            let mut calendar_canvas = Surface {
+                pixmap: canvas.pixmap.clone(),
+            };
+            let surface = &shell.calendar_layer.as_ref().unwrap().surface;
+            for (layer, alpha) in &calendar.pieces {
+                paint_preview_layer(
+                    &mut calendar_canvas,
+                    layer,
+                    *alpha,
+                    (surface.width(), surface.pixmap.height()),
+                );
+            }
+            calendar_canvas
+                .pixmap
+                .save_png(format!(
+                    "target/visual-audit/materialand-tablet-{name}-{w}-calendar.png"
+                ))
+                .unwrap();
+            shell.set_calendar_open(false);
+            shell.open_app_menu(apps[0].clone(), (960.0, 650.0).into());
+            for selected in 0..2 {
+                shell.app_menu.as_mut().unwrap().selected = selected;
+                let (buffer, loc) = shell
+                    .render_app_menu(&theme, &mut fonts, w as f32, h as f32, None)
+                    .unwrap();
+                let rect = app_menu_rect(w as f32, h as f32, (960.0, 650.0).into());
+                let pad = config::design().shadow.padding;
+                let mut menu_canvas = Surface {
+                    pixmap: canvas.pixmap.clone(),
+                };
+                menu_canvas.blit(
+                    &raster(
+                        buffer,
+                        (rect.w + 2.0 * pad).ceil() as u32,
+                        (rect.h + 2.0 * pad).ceil() as u32,
+                    ),
+                    SkTransform::from_translate(loc.x as f32, loc.y as f32),
+                    1.0,
+                    None,
+                );
+                menu_canvas
+                    .pixmap
+                    .save_png(format!(
+                        "target/visual-audit/materialand-tablet-{name}-{w}-app-menu-{selected}.png"
+                    ))
+                    .unwrap();
+            }
+            shell.close_app_menu();
+            let mut power_canvas = Surface {
+                pixmap: canvas.pixmap.clone(),
+            };
+            let power = shell.render_power_menu(&theme, &mut fonts, w as f32, h as f32, 1.0, None);
+            for (i, (layer, alpha)) in power.pieces.iter().enumerate() {
+                let size = if i == 0 {
+                    (1, 1)
+                } else {
+                    let surface = &shell.power_layer.as_ref().unwrap().surface;
+                    (surface.width(), surface.pixmap.height())
+                };
+                paint_preview_layer(&mut power_canvas, layer, *alpha, size);
+            }
+            power_canvas
+                .pixmap
+                .save_png(format!(
+                    "target/visual-audit/materialand-tablet-{name}-{w}-power.png"
                 ))
                 .unwrap();
             shell.set_launcher_open(true);
@@ -408,9 +440,14 @@ fn write_tablet_design_previews() {
                     "target/visual-audit/materialand-tablet-{name}-{w}-shade.png"
                 ))
                 .unwrap();
-            for page in ["notifications", "style"] {
+            for page in ["notifications", "style", "wifi", "bluetooth"] {
                 shell.notifications_open = page == "notifications";
                 shell.appearance_page = page == "style";
+                shell.connection_page = match page {
+                    "wifi" => Some(QuickAction::Wifi),
+                    "bluetooth" => Some(QuickAction::Bluetooth),
+                    _ => None,
+                };
                 let frame = shell.render_quick_settings(
                     &theme,
                     &mut fonts,
@@ -458,9 +495,15 @@ fn write_recent_preview(
     w: u32,
     h: u32,
 ) {
-    let mut canvas = Surface {
-        pixmap: wallpaper.clone(),
-    };
+    let mut canvas = Surface::new(w, h);
+    canvas.blit(
+        &Surface {
+            pixmap: wallpaper.clone(),
+        },
+        SkTransform::identity(),
+        1.0,
+        None,
+    );
     let d = &config::design().overview;
     canvas.fill_round_rect(
         0.0,
@@ -472,7 +515,7 @@ fn write_recent_preview(
     );
     let overview = crate::desktop::overview::Overview::default();
     let size = overview.card_size(w as f32, h as f32);
-    let header = shell.overview_header(theme, fonts, w as f32, "Recent apps");
+    let header = shell.overview_header(theme, fonts, w as f32, "");
     canvas.blit(
         &raster(header, w, d.header_height.ceil() as u32),
         SkTransform::identity(),
@@ -511,6 +554,13 @@ fn write_recent_preview(
             None,
         );
     }
+    shell.sync_home_context(w as f32, h as f32, false, true);
+    shell.dock_motion = Default::default();
+    paint_preview_taskbar(&mut canvas, shell, fonts, theme, w, h);
+    shell.sync_home_context(w as f32, h as f32, true, false);
+    shell.home_visibility.finish();
+    shell.taskbar_surface.finish();
+    shell.dock_motion = Default::default();
     paint_preview_bars(&mut canvas, shell, fonts, theme, w, h);
     canvas
         .pixmap
@@ -575,15 +625,49 @@ fn paint_preview_layer(canvas: &mut Surface, layer: &LayerFrame, alpha: f32, siz
     }
 }
 
+fn paint_preview_taskbar(
+    canvas: &mut Surface,
+    shell: &mut Shell,
+    fonts: &mut Fonts,
+    theme: &Theme,
+    w: u32,
+    h: u32,
+) {
+    // Fixture applications stand in for pinned apps; never change user pins.
+    let mut items = vec![DockItem::Launcher];
+    items.extend(shell.apps.iter().take(5).cloned().map(DockItem::Launch));
+    shell.sync_dock(w as f32, &items);
+    let rect = shell.dock_rect(w as f32, h as f32, items.len());
+    let pad = floating_dock_padding();
+    let (buffer, loc) = shell.render_dock(theme, fonts, w as f32, h as f32, &items, None, None);
+    canvas.blit(
+        &raster(
+            buffer,
+            (rect.w.ceil() + 2.0 * pad) as u32,
+            (rect.h.ceil() + 2.0 * pad) as u32,
+        ),
+        SkTransform::from_translate(loc.x as f32, loc.y as f32),
+        1.0,
+        None,
+    );
+}
+
 fn paint_preview_bars(
     canvas: &mut Surface,
     shell: &mut Shell,
     fonts: &mut Fonts,
     theme: &Theme,
     w: u32,
-    _h: u32,
+    h: u32,
 ) {
     let (buffer, _) = shell.render_statusbar(theme, fonts, w as f32);
+    let (handle, loc) = shell.render_navigation_handle(theme, w as f32, h as f32);
+    canvas.blit(
+        &raster(handle, 144, 6),
+        SkTransform::from_translate(loc.x as f32, loc.y as f32),
+        1.0,
+        None,
+    );
     canvas.blit(
         &raster(buffer, w, config::design().statusbar.height.ceil() as u32),
         SkTransform::identity(),
@@ -641,7 +725,7 @@ fn write_installed_icons_preview() {
     }
     let mut fonts = Fonts::load().unwrap();
     let theme = ThemeSpec::default().light();
-    let (w, h) = (1280, 800);
+    let (w, h) = (1920, 1080);
     let frame = shell.render_launcher(&theme, &mut fonts, w as f32, h as f32, 1.0, None);
     let mut canvas = Surface::new(w, h);
     canvas.clear(theme.surface_container_low);
@@ -668,7 +752,7 @@ fn write_installed_icons_preview() {
         .pixmap
         .save_png("target/visual-audit/installed-app-icons.png")
         .unwrap();
-    let mut identities = Surface::new(1280, 800);
+    let mut identities = Surface::new(1920, 1080);
     identities.clear(theme.surface);
     for (index, app) in shell.apps.iter().take(8).enumerate() {
         let meta = crate::desktop::WindowMeta {
@@ -690,4 +774,128 @@ fn write_installed_icons_preview() {
         .pixmap
         .save_png("target/visual-audit/installed-app-identities.png")
         .unwrap();
+}
+
+fn set_tablet_preview_state(shell: &mut Shell) {
+    shell.clock = "14:32".into();
+    shell.brightness_available = true;
+    shell.night_light_available = true;
+    shell.notifications = crate::notifications::Snapshot {
+        available: true,
+        revision: 1,
+        items: vec![
+            crate::notifications::Notice {
+                id: 1,
+                app: "Photos".into(),
+                summary: "Your photos are ready".into(),
+                body: "12 photos added to Weekend.".into(),
+            },
+            crate::notifications::Notice {
+                id: 2,
+                app: "Calendar".into(),
+                summary: "Coffee with Robin".into(),
+                body: "Today, 15:00–16:00".into(),
+            },
+            crate::notifications::Notice {
+                id: 3,
+                app: "Messages".into(),
+                summary: "Sam".into(),
+                body: "Are we still on for this weekend?".into(),
+            },
+        ],
+        ..Default::default()
+    };
+    shell.set_system_status(crate::system::Status {
+        battery: Some(crate::system::Battery {
+            percent: 67,
+            charging: false,
+            plugged: false,
+        }),
+        wifi: crate::system::Radio {
+            available: true,
+            enabled: true,
+            label: "Home Wi-Fi".into(),
+            busy: false,
+        },
+        bluetooth: crate::system::Radio {
+            available: true,
+            enabled: true,
+            label: "1 connected".into(),
+            busy: false,
+        },
+        networks: vec![
+            crate::system::WifiNetwork {
+                ssid: "Home Wi-Fi".into(),
+                signal: 92,
+                secure: true,
+                active: true,
+            },
+            crate::system::WifiNetwork {
+                ssid: "Guest network with a deliberately long display name".into(),
+                signal: 68,
+                secure: true,
+                active: false,
+            },
+        ],
+        devices: vec![crate::system::BluetoothDevice {
+            path: "/fixture/headphones".into(),
+            name: "Headphones".into(),
+            connected: true,
+        }],
+        ..Default::default()
+    });
+    shell.calendar.now.year = 2026;
+    shell.calendar.now.month = 11;
+    shell.calendar.now.day = 4;
+    shell.calendar.now.weekday = 2;
+    shell.calendar.now.hour = 14;
+    shell.calendar.now.minute = 32;
+    shell.calendar.now.second = 0;
+    shell.calendar.now.zone = "UTC".into();
+}
+
+fn tablet_preview_apps() -> Vec<AppEntry> {
+    [
+        ("Browser", "public"),
+        ("Terminal", "terminal"),
+        ("Code", "code"),
+        ("Files", "folder"),
+        ("Music", "music_note"),
+        ("Photos", "photo"),
+        ("Mail", "mail"),
+        ("Calculator", "calculate"),
+        ("Settings", "settings"),
+        ("Calendar", "calendar_month"),
+        ("Notes", "description"),
+        ("Videos", "movie"),
+        ("Maps", "map"),
+        ("Clock", "schedule"),
+        ("Contacts", "person"),
+        ("Camera", "photo_camera"),
+        ("Downloads", "download"),
+        ("Documents", "description"),
+        ("Messages", "chat"),
+        ("Recorder", "mic"),
+        ("Help", "help"),
+        ("System monitor", "monitor"),
+        ("Paint", "palette"),
+        ("Archive manager", "folder"),
+        ("Remote desktop", "computer"),
+        ("Text editor", "edit"),
+        ("Passwords", "lock"),
+        ("Weather", "cloud"),
+        ("Reader", "menu_book"),
+        ("Software", "apps"),
+        ("Connections", "wifi"),
+        ("Accessibility", "accessibility"),
+    ]
+    .into_iter()
+    .map(|(name, icon)| AppEntry {
+        name: name.into(),
+        exec: "/bin/true".into(),
+        icon: icon.into(),
+        terminal: false,
+        desktop_file: Some(format!("/applications/{name}.desktop").into()),
+    })
+    .collect()
 }
