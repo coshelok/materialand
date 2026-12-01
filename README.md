@@ -1,7 +1,7 @@
 # MateriaLand
 
 An Android-inspired Wayland desktop for Linux, built with Rust and Smithay.
-Its default desktop follows Bliss OS Smart Dock, with Material colors from Dank Material Shell.
+Its default desktop follows Bliss OS Smart Dock, with Material colors from [Dank Material Shell](https://github.com/Ali-SZ/DankMaterialShell).
 
 [What's new in 0.7.0](docs/RELEASE_NOTES.md) · [Install](docs/INSTALLATION.md) · [Controls](docs/USAGE.md) · [Configure](docs/CONFIGURATION.md)
 
