@@ -1,3 +1,52 @@
+# MateriaLand 0.8.0
+
+Desktop Experience Update. This release builds on the Smart Dock desktop from
+0.7.0 with faster navigation, search, media and notification controls, and
+direct access to running windows and application actions.
+
+## Navigation and app menus
+
+Selecting an app from its pin, home shortcut or launcher entry returns its most
+recently used window, including after Home; other windows of that app stay
+reachable separately. Back moves one layer at a time through shell panels, and
+a horizontal three-finger swipe switches between the last two tasks. An app
+context menu now lists its declared `.desktop` actions and open windows in
+recent-use order; choosing a window restores it when minimized.
+
+## Search
+
+The launcher searches app names, open-window titles and Settings pages. Results
+are typed targets: choosing a window restores and focuses it, while choosing a
+setting opens that page. An empty query remains the app-only drawer.
+
+## Shade, sound and media
+
+The Sound tile lists playback devices and confirms the new default reported by
+the audio server. The shade shows the active MPRIS player with previous,
+play/pause and next controls; it stops querying while hidden. Notifications now
+support actions, grouping by app, collapse/expand and quiet mode (Do Not
+Disturb). Messages received in quiet mode are retained and are included by
+Clear all. Settings can reorder or hide Smart Dock tiles and tray items.
+
+## Motion and appearance
+
+Ripples, window entrances and shell panels share one analytic spring integrator.
+Entrances can rebound before settling exactly at client size, and reduced motion
+still settles immediately. New configuration uses the system palette names;
+existing `palette_source = "dms"` and `dms_mode` values are read and migrated on
+the next save. The new `smart_dock.tiles` list controls quick-setting order and
+visibility.
+
+## Compatibility and limits
+
+Older `[easing]`, `motion.theme_duration` and `motion.reveal_duration` keys remain
+readable but no longer drive animation. The release passed 271 default tests and
+separate opt-in Wayland/D-Bus and EGL tests. Physical touchpad gestures, audio
+switching, direct DRM startup and logout from a local TTY still need checks on
+the target laptop. [Validation details](VALIDATION.md)
+
+---
+
 # MateriaLand 0.7.0
 
 Smart Dock is the new default desktop. Inspired by Bliss OS, it puts the app menu and pinned or running apps at the left of the taskbar, with system controls and the calendar on the right. The desktop clock opens the calendar only when you click its face. The date has its own click target.

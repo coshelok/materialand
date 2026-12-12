@@ -4,7 +4,7 @@
 
 ## Build and run
 
-Install Rust, `pkg-config` and development libraries for DRM, EGL, GBM, GLES, libinput, libseat, udev, Wayland, xkbcommon, GdkPixbuf, librsvg (2.52 or newer) and Cairo. The [CI workflow](../.github/workflows/ci.yml) lists the packages used on Ubuntu.
+Install Rust, `pkg-config` and development libraries for DRM, EGL, GBM, GLES, libinput, libseat, udev, Wayland, xkbcommon, GdkPixbuf, librsvg (2.52 or newer) and Cairo. The [CI workflow](../.github/workflows/ci.yml) lists the packages used on Ubuntu. `rust-toolchain.toml` pins Rust 1.100.1; rustup selects it automatically.
 
 ```sh
 cargo build --release --locked

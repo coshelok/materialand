@@ -86,3 +86,25 @@ Smithay continues to own protocol validation, buffer/surface-tree handling, keyb
 `input::gestures` snapshots the active shell layer at swipe begin. Inverse gestures dismiss their owner; blocked transitions and unrelated panels cannot fall through to global navigation. Libinput device-add events apply the configured tapping preferences, including hotplugged touchpads.
 
 `shell::statusbar` shares cached palette endpoints and hit geometry for the compact tablet status strip. Its height feeds the common work-area inset. `notifications` registers a session-local D-Bus server after the private bus starts; a background worker owns socket I/O and close signals. The compositor consumes revisioned snapshots and renders the shade list without making synchronous D-Bus calls.
+
+## Desktop experience additions
+
+`system::worker` owns one persistent system-bus connection for NetworkManager
+and BlueZ, publishes revisioned snapshots and wakes the event loop through
+`app::Wake`. Audio output selection and MPRIS media use their own workers; MPRIS
+queries run only while the shade is visible. External radio commands still share
+the system worker, so one slow command can delay another action.
+
+`shell::search` builds typed app, window and Settings results. Window entries
+follow the focused-window history and are rebuilt from the current dock items;
+selecting one restores or focuses the actual window instead of matching a title
+string at activation time. The app menu snapshots declared `.desktop` actions
+and open windows when it opens, so a client closing during selection cannot
+redirect the click to another row.
+
+Notification actions, grouping and quiet mode are part of the revisioned shade
+snapshot. The compositor validates the notification generation before sending
+an action signal over the private session bus. Group collapse state and quiet
+mode stay in memory for the session; quiet mode retains incoming messages for
+Clear all. Media transport commands follow the player's advertised capabilities
+and never block rendering.

@@ -14,6 +14,12 @@ an individual window by menu, and a client closing between press and release.
 The three-finger swipe test injected gesture events into the input handler.
 Physical device behavior remains to be verified.
 
+On 2026-12-12 the default `cargo test --all-targets --locked` run passed 271
+tests with 27 ignored. A separate opt-in run passed 14 native Wayland client
+tests plus the private-D-Bus notification and media tests; two offscreen EGL
+tests also passed. These counts cover the 0.8.0 release commit; the physical and
+visual checks below remain open.
+
 ## Smart Dock session check, 2026-12-01
 
 The release binary ran under Hyprland with `--nested`. A native GTK 4 test client recorded its configured surface size after each resize and xdg-toplevel state change. The taskbar was 56 logical pixels high.

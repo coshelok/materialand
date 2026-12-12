@@ -6,6 +6,25 @@ task. Original request: collect every audit finding likely to frustrate an
 ordinary user or lead to an issue, then start fixing them. Fixes are authorized;
 publishing GitHub issues, commits, messages, and releases was not requested.
 
+## Release 0.8.0 — 2026-12-12
+
+The Desktop Experience Update is tagged and published. [Release notes](RELEASE_NOTES.md)
+This release includes the Smart Dock navigation and settings work below, spring
+motion, system-palette naming, media controls, notification actions, grouping
+and quiet mode, launcher search and app-menu window/action rows.
+
+Verification on 2026-12-12: 271 default tests passed with 27 ignored by the
+default run. A separate opt-in run passed 14 native Wayland client tests plus the
+private-D-Bus notification and media tests; two offscreen EGL tests also passed. A
+nested session checked tile ordering/hiding/reset, palette migration, search and
+sound descriptions; it could not test a physical seat. Physical touchpad
+gestures, audio switching, direct DRM startup and logout from a local TTY
+remain open.
+
+`Cargo.toml` and `Cargo.lock` now report version 0.8.0, but the binary still has
+no `--version` option; U33 remains partly open. Remote CI and visual regression
+are still not verified (U39).
+
 ## Smart Dock navigation and settings — 2026-12-12
 
 - [x] Preserve focus history across Home and route app activation to the most recently used matching window. Keep other windows reachable.
@@ -15,11 +34,12 @@ publishing GitHub issues, commits, messages, and releases was not requested.
 - [x] Add ordering and visibility controls for Smart Dock tiles and tray items. Use the same geometry for rendering and hit testing.
 - [ ] Exercise physical touchpad gestures, audio switching, direct DRM startup and logout from a local TTY.
 - [x] List individual windows and declared desktop actions in the app menu. Restore minimized tasks and ignore clicks on windows that closed during selection.
-- [ ] Continue with media controls, notification actions, grouping and Do Not Disturb, then app, window and settings search.
+- [x] Continue with media controls, notification actions, grouping and Do Not Disturb, then app, window and settings search. Implemented and covered by unit, private-D-Bus and native Wayland tests; visual checks remain in VALIDATION.
 
-Formatting, cargo check, strict Clippy and 264 default tests passed. Of 24
-opt-in tests, 13 native Wayland client tests, one private D-Bus test and two
-offscreen EGL tests passed separately. The client tests cover Home, a
+At the Smart Dock checkpoint, formatting, cargo check, strict Clippy and 264
+default tests passed. Of 24 opt-in tests, 13 native Wayland client tests, one
+private D-Bus test and two offscreen EGL tests passed separately. The release
+run at the top of this file supersedes these counts. The client tests cover Home, a
 three-window swipe, restoring an individual minimized window and a stale row
 after client destruction. The gesture inputs were injected in the harness.
 The nonblocking writer test now retries a busy lock as the frame loop does.
@@ -55,7 +75,7 @@ launcher switching directly to its final size. Local capture:
 `target/validation/spring-motion-SkwdP6/spring.mp4`. Physical DRM/VRR
 presentation remains unmeasured.
 
-## Current objective — 2026-12-01
+## Previous objective — 2026-12-01 (released as 0.7.0)
 
 The user approved this desktop for the 0.7.0 release. [Release notes](RELEASE_NOTES.md)
 
@@ -126,14 +146,16 @@ are needed before further speculative visual changes.
 
 ## P0 — incorrect behavior and loss of control
 
-- [~] **U01. A window reappears after its close animation.** Based on code inspection:
+- [x] **U01. A window reappears after its close animation.** Based on code inspection:
   `take_closed_windows` removes the fade-out before `send_close`; the live window
   becomes opaque again. Test a slow client, rejected close, save dialog, repeated
   close, and reduced motion. Never hide a save dialog or leave an invisible
-  window holding keyboard focus.
-- [~] **U02. An app takes focus without user interaction.** The activation handler
+  window holding keyboard focus. Verified by the 2026-12-12 native Wayland
+  rejected-close/save-dialog test.
+- [x] **U02. An app takes focus without user interaction.** The activation handler
   ignores token data. Validate seat/serial/source/age, consume tokens, and remove
-  expired ones; legitimate activation must keep working.
+  expired ones; legitimate activation must keep working. Verified by the
+  2026-12-12 native Wayland activation-token test.
 - [~] **U03. Clicks or keyboard input reach an invisible or moving window.** Check
   opening, closing, split, recents, popups, and VT switching; rendered and input
   coordinates must agree, and consumed presses must have matching releases.
@@ -149,9 +171,10 @@ are needed before further speculative visual changes.
 - [x] **U06. Animations slow down when frames are missed.** Entrance caps each step
   at 1/30 s, Spring at 0.05 s. Preserve elapsed motion time after the first frame;
   protection against long idle periods must not stretch ordinary animations.
-- [~] **U07. Minimizing happens abruptly.** Reversible presentation-only minimize/
+- [x] **U07. Minimizing happens abruptly.** Reversible presentation-only minimize/
   restore implemented in T02 of `TABLET_REDESIGN.md`; focus/input are removed
-  immediately. CPU checks pass; native client integration is pending socket access.
+  immediately. CPU checks pass; the 2026-12-12 native Wayland minimize/restore
+  test also passed.
 - [ ] **U08. Maximize/fullscreen changes geometry abruptly.** Add an interruptible
   transition synchronized with configure/commit; test returning from fullscreen.
 - [~] **U09. The shade, launcher, and recents do not follow finger movement.**
@@ -165,8 +188,9 @@ are needed before further speculative visual changes.
   policy for CSD/SSD and normal/maximized/split/fullscreen states; preserve protruding
   popups and transparency, and avoid duplicate borders/shadows. Do not force borders
   on all CSD clients.
-- [~] **U12. Server-side window buttons do not respond to hover/press.** Add states,
+- [x] **U12. Server-side window buttons do not respond to hover/press.** Add states,
   trigger on release inside the original button, and cancel on exit/input reset.
+  Verified by the 2026-12-12 native Wayland titlebar release/cancellation test.
 - [ ] **U13. Resizing or changing a title causes stutters.** SSD decorations cover
   the entire window with a large transparent area. Measure and split the titlebar
   and shadow into small cacheable elements; test narrow windows and long titles.
@@ -178,16 +202,22 @@ are needed before further speculative visual changes.
 - [~] **U16. Rapid opening, closing, and theme reversals cause jumps.** Check
   interruptions and reversals of every transition; preserve current pose/velocity,
   the final frame, and reduced motion. Repeated actions must not accumulate animations.
+  The 2026-12-05 spring pass covers ripples, window entrances and shell panels;
+  every transition still needs interruption/reversal checks.
 
 ## P1 — responsiveness and background operations
 
 - [ ] **U17. Nested mode consumes CPU/battery while idle.** Replace polling at the
   display refresh rate with event/deadline waits without delaying clients or animations.
-- [ ] **U18. Notifications and toggle results appear late.** Worker channels should
+- [x] **U18. Notifications and toggle results appear late.** Worker channels should
   wake the event loop instead of waiting for an idle tick that can take a second.
-- [ ] **U19. Bluetooth delays Wi-Fi and vice versa.** A shared worker and external
+  Implemented: services, settings and media call the event-loop `Wake`; no idle-tick
+  dependency remains. Physical latency still needs measurement on the target laptop.
+- [~] **U19. Bluetooth delays Wi-Fi and vice versa.** A shared worker and external
   commands serialize operations. Separate queues/updates, consider persistent D-Bus,
-  and show actual state, errors, and a clear busy indication.
+  and show actual state, errors, and a clear busy indication. One persistent system
+  bus and event-driven snapshot refreshes are implemented; external commands still
+  share the worker, so a slow action can delay another.
 - [ ] **U20. Cannot connect to a new secured Wi-Fi network or a new Bluetooth device.**
   The current interface is limited to nmcli without password entry and paired
   Bluetooth devices. Complete flows for secrets, pairing, and cancellation are needed.
@@ -219,17 +249,22 @@ are needed before further speculative visual changes.
 - [ ] **U30. An app fails to launch, but the user does not know why.** Child process
   stdout/stderr are currently suppressed. Provide a clear launch error and accessible
   diagnostics without exposing private data.
-- [ ] **U31. Notifications cannot be opened or acted on.** The server currently
+- [x] **U31. Notifications cannot be opened or acted on.** The server currently
   advertises only body/persistence. Implement actions and activation consistently
-  with U02; do not advertise a capability before it works.
+  with U02; do not advertise a capability before it works. Actions are now
+  advertised and emitted; the private-D-Bus test covers default and named action
+  invocation. Grouping and quiet mode have unit tests.
 
 ## P2/P3 — installation and expected desktop capabilities
 
 - [x] **U32. Fonts and icons disappear after installation on another computer.** Add
   an installer and resource paths outside the checkout; test launching from an
   arbitrary working directory without the sources.
-- [ ] **U33. The diagnostic version does not match the release.** Release commit
+- [~] **U33. The diagnostic version does not match the release.** Release commit
   v0.5.0, Cargo v0.4.0. Use a single version source and a verifiable build/install process.
+  As of 2026-12-12 the release tag is 0.8.0 and `Cargo.toml`/`Cargo.lock` report
+  0.8.0; the binary still has no `--version` option, and the version is maintained
+  manually rather than derived from the release tag.
 - [ ] **U34. Everything is tiny on HiDPI; a second monitor does not work.** Implement
   scaling and multiple outputs with consistent input/render/window coordinates;
   a separate work phase.
@@ -245,7 +280,9 @@ are needed before further speculative visual changes.
   with clear user choice/permission; a separate phase.
 - [ ] **U39. Regressions are discovered only after users update.** Enable integration
   Wayland/D-Bus/EGL tests in suitable CI jobs and visual regression checks at reference
-  sizes/themes; maintain a separate manual GPU/VT/hotplug/real-app matrix.
+  sizes/themes; maintain a separate manual GPU/VT/hotplug/real-app matrix. The CI
+  integration job now excludes all manual `write_*` generators; remote CI and visual
+  regression are still unverified.
 - [ ] **U40. Hardware/nested-mode limitations are unclear.** Make disabled/unavailable/
   error states consistent for brightness, Night light, radios, and gestures; show
   a brief reason and an available action without fake toggles.
@@ -260,6 +297,9 @@ are needed before further speculative visual changes.
 - Real DRM/VT/hotplug and nested sessions; mockups do not replace these checks.
 
 ## Continuation / handoff
+
+> Historical. The current release is 0.8.0; see the first section. The notes
+> below record earlier design iterations and their evidence.
 
 **Active goal: complete Google Pixel Tablet redesign.** On 2026-11-03 the user
 explicitly expanded the task beyond improving the existing appearance. Continue

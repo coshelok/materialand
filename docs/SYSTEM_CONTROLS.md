@@ -1,6 +1,6 @@
 # System controls
 
-Open the shade with three fingers down, `Super+S`, or the top status strip. Swipe three fingers up to dismiss it; this does not open the launcher. The header opens the clock/calendar and session menu. The body contains radio toggles, display/appearance controls and palettes; it scrolls on small outputs.
+Open the shade with three fingers down, `Super+S`, or the top status strip. Swipe three fingers up to dismiss it; this does not open the launcher. The header opens the clock/calendar and session menu. The body contains radio toggles, media controls, notification actions, display/appearance controls and palettes; it scrolls on small outputs.
 
 ## Battery
 
@@ -14,6 +14,13 @@ The list uses `pactl` with PulseAudio or the PipeWire PulseAudio service.
 An open list refreshes every four seconds and after a selection. The check
 mark follows the server's reported default. An application pinned to a specific
 device can keep playing there. Volume control uses `wpctl` when available.
+
+## Media
+
+The shade shows the active MPRIS player above notifications: title, artist and
+play/pause, previous and next buttons. A button stays disabled when the player
+does not advertise that capability. Commands go to the player's session-bus
+owner; the compositor stops querying MPRIS while the shade is hidden.
 
 ## Wi-Fi
 
@@ -33,12 +40,12 @@ To discover and pair new devices, install `blueman-manager` and open pairing set
 
 All service queries and commands run outside the compositor thread, with timeouts. Controls show **Working…** during an outstanding action and then reflect a new service reading. Missing services/hardware show **Unavailable**. Service permissions and hardware switches remain authoritative; Materialand does not invoke sudo or modify service policies.
 
-Audio, Wi-Fi and Bluetooth controls affect the user's actual machine, including when Materialand runs nested. Hardware brightness and Night light retain their direct-session-only behavior.
+Audio, media, Wi-Fi and Bluetooth controls affect the user's actual machine, including when Materialand runs nested. Hardware brightness and Night light retain their direct-session-only behavior.
 
 ## Status strip and notifications
 
 In tablet mode the top status strip shows time, battery and actual Wi-Fi/Bluetooth state. Tap the clock for date/time, a radio icon for its device list, the battery/empty strip for quick settings, or the bell for notifications. An indicator beside the bell appears only when messages exist. The strip reserves space above normal/maximized/split windows and is hidden by ordinary fullscreen content; explicitly opened shell overlays can show it again.
 
-Materialand hosts `org.freedesktop.Notifications` on its private session bus. Applications launched in this session can send plain-text messages; the list supports replacement, explicit expiry, individual dismissal and Clear all. Default messages remain until dismissed. Dismissal and expiry emit the standard close signal. The service follows the [desktop notification protocol](https://specifications.freedesktop.org/notification/latest/protocol.html), advertising text and persistence; actions, images and sounds are not advertised. Messages are kept in memory for this session, with a maximum of 64 current entries.
+Materialand hosts `org.freedesktop.Notifications` on its private session bus. Applications launched in this session can send plain-text messages; the list supports replacement, explicit expiry, individual dismissal, Clear all, actions and grouping by app. Selecting a notification or its default action invokes the action exposed over D-Bus; up to two named actions are shown directly, with a **More** page for longer lists. The group badge expands or collapses messages from one app. Quiet mode hides incoming messages from the list while retaining them for Clear all. Default messages remain until dismissed. Dismissal and expiry emit the standard close signal. The service follows the [desktop notification protocol](https://specifications.freedesktop.org/notification/latest/protocol.html), advertising text, persistence and actions; images and sounds are not advertised. Messages are kept in memory for this session, with a maximum of 64 current entries.
 
 If the private bus or notification service cannot start, the list reports that it is unavailable. The host desktop's notification service is not replaced in nested mode.

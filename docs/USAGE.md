@@ -7,7 +7,7 @@
 | Input | Action |
 | --- | --- |
 | Tap `Super` (Win), or `Super+H` | Show home and minimize open windows |
-| Taskbar app-menu button or `Super+P` | Open the launcher; type to search, Enter to launch, Escape to close |
+| Taskbar app-menu button or `Super+P` | Open the launcher; type to search apps, windows and settings, Enter to launch, Escape to close |
 | Three-finger swipe up | Open the launcher; close the shade when it is open |
 | Three-finger swipe down | Open the shade; close the launcher when it is open |
 | Three-finger swipe left or right | Switch to the previous task on release |
@@ -33,6 +33,14 @@ its most recently used window, including after Home. Other windows of that app
 stay available separately. A horizontal three-finger swipe switches between
 the last two tasks. Back cancels the first selection in split setup before
 closing recent apps.
+
+## Search
+
+Typing in the launcher searches app names, open-window titles and Settings
+pages. Results are ordered by exact, prefix and substring matches. Arrow keys
+move through them; Enter launches an app, restores and focuses a window, or
+opens the matching Settings page. Backspace deletes the last character; Escape
+or Back closes the launcher.
 
 ## Gesture ownership
 
@@ -77,7 +85,11 @@ Right-click an app to add/remove its home shortcut. Drag an icon to any free cel
 
 In Smart Dock, open **Settings → Notifications & controls** to [rearrange tiles or hide them](images/smart-dock-tiles.png). The **Taskbar** page has the same controls for tray icons. Choose **Sound** in the shade to see the current playback device, select a different output or open full sound settings. Back returns to the tiles.
 
-Wi-Fi and Bluetooth tiles show actual service state. Click a tile to toggle the radio; its chevron opens available Wi-Fi networks or paired Bluetooth devices. The shade also shows battery percentage and charging state. In the wide tablet layout, quick settings and notifications sit side by side with independent scrolling. On compact outputs, the status-strip bell opens the notification page. Notifications support individual dismissal and Clear all. See [System controls](SYSTEM_CONTROLS.md) for dependencies and connection setup.
+Wi-Fi and Bluetooth tiles show actual service state. Click a tile to toggle the radio; its chevron opens available Wi-Fi networks or paired Bluetooth devices. The shade also shows battery percentage and charging state. In the wide tablet layout, quick settings and notifications sit side by side with independent scrolling. On compact outputs, the status-strip bell opens the notification page. Notifications support individual dismissal, Clear all, named and default actions, grouping by app, collapse/expand and quiet mode. See [System controls](SYSTEM_CONTROLS.md) for dependencies and connection setup.
+
+When a media player is active, the shade shows its title and artist above the
+notifications. Use previous, play/pause and next; unavailable transport controls
+stay disabled. The player is not queried while the shade is closed.
 
 ## App icons
 

@@ -129,7 +129,7 @@ Manage these through an application's context menu. Drag home shortcuts into fre
 
 ## Navigation and system services
 
-The default `[navigation] mode = "tablet"` uses a home screen, app grid, recent-app overview and system shade, with the top status controls and no bottom navigation buttons. Bare Super returns home on release; Super chords retain their existing actions. Set `mode = "desktop"` to restore the topbar and app dock. See the [controls table](USAGE.md#keyboard-and-gestures) for gestures and keyboard shortcuts.
+The default `[navigation] mode = "smart_dock"` uses the bottom Smart Dock taskbar, home grid, launcher, recent-app overview and system shade. The optional `mode = "tablet"` uses the top status controls and no bottom navigation buttons; bare Super returns home on release and Super chords retain their existing actions. Set `mode = "desktop"` to restore the topbar and app dock. See the [controls table](USAGE.md#keyboard-and-gestures) for gestures and keyboard shortcuts.
 
 Battery, Wi-Fi and Bluetooth readings come from Linux power-supply attributes, NetworkManager and BlueZ respectively. [System controls](SYSTEM_CONTROLS.md) documents runtime dependencies and connection setup. No radio state is stored in the design configuration.
 

@@ -1,8 +1,16 @@
 # README preview assets
 
-These images come from Materialand's own shell painter. They use fixture apps and
-service data, so they must be described as synthetic previews rather than live
-Wayland screenshots or evidence of hardware compatibility.
+The painter previews below use fixture apps and service data, so they must be
+described as synthetic previews rather than live Wayland screenshots or evidence
+of hardware compatibility. The Settings captures noted below come from a nested
+session and are not hardware evidence either.
+
+## Current README captures
+
+`smart-dock-home.png` is a synthetic Smart Dock preview. `smart-dock-settings.png`
+and `smart-dock-tiles.png` are nested-session Settings captures from the 0.8.0
+validation pass; they show the Appearance page and the ordered quick-setting
+tiles. `shade-motion.gif` remains a synthetic painter animation.
 
 | Asset | Source under `target/visual-audit/` |
 | --- | --- |
