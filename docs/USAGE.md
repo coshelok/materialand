@@ -10,12 +10,14 @@
 | Taskbar app-menu button or `Super+P` | Open the launcher; type to search, Enter to launch, Escape to close |
 | Three-finger swipe up | Open the launcher; close the shade when it is open |
 | Three-finger swipe down | Open the shade; close the launcher when it is open |
+| Three-finger swipe left or right | Switch to the previous task on release |
+| Escape, keyboard Back or mouse Back | Go back one step in the shell. Applications receive the key or button when no panel is open |
 | Four-finger swipe up | Open recent apps |
 | Four-finger swipe down | Close recent apps |
 | `Super+Tab` / `Super+S` | Toggle recent apps / system shade |
 | `Super+BackSpace` | Leave split screen and restore both windows |
 | `Super+Enter` | Open a terminal |
-| `Super+D` | Open Appearance with DMS, or switch the local light/dark theme |
+| `Super+D` | Open Appearance with the system palette, or switch the local light/dark theme |
 | `Super+Q` | Close the focused window |
 | Desktop clock, date, or tray clock | Open date, time and calendar |
 | Bell / Wi-Fi / Bluetooth in the system tray | Open notifications / networks / paired devices |
@@ -25,6 +27,12 @@
 Smart Dock places apps on the left and system controls on the right. Click the battery area to open quick settings, or press `Super+S`. Choose **Settings** for desktop, input and hardware preferences. A maximized client fits above the bottom panel. An application requesting fullscreen gets the complete output. The panel returns when the client exits fullscreen.
 
 The optional tablet layout uses a compact Android-style status strip at the top (time, notifications, radios and battery), with a floating taskbar for pinned and running applications at the bottom. A bare Super press returns home on release; using Super in a shortcut does not trigger Home. Ordinary windows reserve space for the status strip and taskbar; fullscreen applications hide both. The taskbar slides away as the shade or app drawer opens, and remains usable in recent apps. Right-click an app and choose Pin to taskbar or Unpin from taskbar; home shortcuts remain independent. Escape dismisses the current overlay.
+
+Selecting an app from its pin, desktop shortcut or launcher entry brings back
+its most recently used window, including after Home. Other windows of that app
+stay available separately. A horizontal three-finger swipe switches between
+the last two tasks. Back cancels the first selection in split setup before
+closing recent apps.
 
 ## Gesture ownership
 
@@ -50,11 +58,24 @@ Launcher and shade lists follow two-finger motion directly, then coast on releas
 
 On wide, sufficiently tall outputs, recent apps use a two-row tablet grid; compact outputs use a carousel. Scroll or use arrow keys, click a preview to restore it, and use its close button or drag it upward to close it. The card continues upward after release; once it leaves the screen, the app receives a normal close request and neighboring cards slide into the gap. A short drag returns smoothly. Applications may still ask to save work; a card returns if its app ignores or cancels closing. Click the split icon under one preview, then click another preview or its split icon to complete the pair. Click the first icon again to cancel. If the apps need more room, the first selection stays active so you can choose another app. Drag the divider or either adjacent inner window edge to resize both panes; right-click the divider or maximize either app to leave split screen.
 
+## App shortcuts and windows
+
+Right-click an app in the launcher, taskbar or home grid. The first two rows
+manage its taskbar pin and home shortcut. The following rows show the actions
+listed in its `.desktop` file, then its open windows in recent-use order.
+Selecting a window brings it forward, restoring it if minimized. An action
+such as **New window** starts the command supplied by the app.
+
+Scroll inside a long menu or use the arrow keys. Home and End select the
+first and last rows. Press Enter to activate or Escape to dismiss.
+
 ## Home shortcuts
 
 Right-click an app to add/remove its home shortcut. Drag an icon to any free cell, or drag it from the launcher onto home. Empty cells stay empty; dropping onto another shortcut swaps the two. Hold an icon near the right edge to create another page. Positions persist in `workspace.json`; existing home shortcuts migrate from `home-apps`, which is kept intact. On taller displays, the date above the shortcut grid opens the calendar. Wide landscape layouts also show a large clock in that header. The grid is centered and limited in width; saved empty cells and shortcut positions are preserved.
 
 ## Quick settings and notifications
+
+In Smart Dock, open **Settings → Notifications & controls** to [rearrange tiles or hide them](images/smart-dock-tiles.png). The **Taskbar** page has the same controls for tray icons. Choose **Sound** in the shade to see the current playback device, select a different output or open full sound settings. Back returns to the tiles.
 
 Wi-Fi and Bluetooth tiles show actual service state. Click a tile to toggle the radio; its chevron opens available Wi-Fi networks or paired Bluetooth devices. The shade also shows battery percentage and charging state. In the wide tablet layout, quick settings and notifications sit side by side with independent scrolling. On compact outputs, the status-strip bell opens the notification page. Notifications support individual dismissal and Clear all. See [System controls](SYSTEM_CONTROLS.md) for dependencies and connection setup.
 

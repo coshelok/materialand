@@ -1,5 +1,45 @@
 //! Gesture, keyboard and mouse entry points share the same shell transitions.
 use super::*;
+/// Return false on the workspace so applications still receive Back and Escape.
+pub(super) fn back(state: &mut State) -> bool {
+    if state.shell.app_menu.is_some() {
+        state.shell.close_app_menu();
+    } else if state.shell.power_open {
+        state.shell.set_power_open(false);
+    } else if state.shell.calendar.open {
+        state.shell.set_calendar_open(false);
+    } else if state.shell.brightness_open {
+        state.finish_interaction(BTN_LEFT);
+        state.shell.set_brightness_open(false);
+    } else if state.overview.open {
+        if state.overview.pending_split.take().is_none() {
+            state.overview.close(state.shell.reduce_motion);
+        }
+    } else if state.shell.launcher_open {
+        close_launcher(state);
+    } else if state.shell.quick_settings_open {
+        if state.shell.notifications_open
+            || state.shell.connection_page.is_some()
+            || state.shell.appearance_page
+        {
+            shade_root(state);
+        } else {
+            state.shell.set_quick_settings_open(false);
+        }
+    } else {
+        return false;
+    }
+    state.shell.cancel_presses();
+    true
+}
+
+pub(super) fn shade_root(state: &mut State) {
+    state.shell.connection_page = None;
+    state.shell.appearance_page = false;
+    state.shell.notifications_open = false;
+    state.shell.reset_shade_scroll();
+}
+
 pub(super) fn perform(state: &mut State, action: shell::NavAction) {
     match action {
         shell::NavAction::Home => show_home(state),
@@ -29,16 +69,18 @@ pub(crate) fn open_shade(state: &mut State, open: bool) {
     state.shell.set_brightness_open(false);
     if open {
         super::prepare_shell_overlay(state);
-        state.shell.connection_page = None;
-        state.shell.appearance_page = false;
-        state.shell.notifications_open = false;
-        state.shell.reset_shade_scroll();
-        state.services.request(crate::system::Action::Refresh);
+        shade_root(state);
     }
     state.shell.set_quick_settings_open(open);
 }
 
 pub(super) fn connect(state: &mut State, index: usize) {
+    if state.shell.connection_page == Some(QuickAction::Sound) {
+        if state.services.audio.select(index, &mut state.shell.sound) {
+            state.shell.invalidate_sound_page();
+        }
+        return;
+    }
     if state.shell.connection_page == Some(QuickAction::Wifi) {
         if let Some(network) = state.services.status.networks.get(index) {
             state
@@ -56,6 +98,11 @@ pub(super) fn connect(state: &mut State, index: usize) {
     state.shell.set_system_status(state.services.status.clone());
 }
 pub(super) fn connection_settings(state: &mut State) {
+    if state.shell.connection_page == Some(QuickAction::Sound) {
+        state.shell.set_quick_settings_open(false);
+        crate::app::settings::open(true);
+        return;
+    }
     let wifi = state.shell.connection_page == Some(QuickAction::Wifi);
     let program = if wifi {
         "nm-connection-editor"
@@ -72,6 +119,7 @@ pub(super) fn connection_settings(state: &mut State) {
             exec: "nmtui connect".into(),
             icon: "wifi".into(),
             terminal: true,
+            actions: Default::default(),
             desktop_file: None,
         };
         spawn_program(&entry.command_in_terminal(&state.shell.terminal));

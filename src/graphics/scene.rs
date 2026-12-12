@@ -2,10 +2,10 @@
 use super::{
     chrome,
     layers::Layers,
-    uploads::{push_buffer, push_masked_buffer, push_masked_overlay, push_overlay},
+    uploads::{push_buffer, push_overlay},
     windows,
 };
-use crate::{desktop::State, shell::CircleMask};
+use crate::desktop::State;
 use smithay::backend::renderer::element::utils::{RelocateRenderElement, RescaleRenderElement};
 use smithay::{
     backend::renderer::{element::surface::WaylandSurfaceRenderElement, gles::GlesRenderer},
@@ -17,45 +17,13 @@ pub fn build_ui(
     renderer: &mut GlesRenderer,
     size: Size<i32, Physical>,
 ) -> Vec<UiElement> {
-    let target = state.theme;
-    let mut second = None;
-    let theme = if let Some((from, origin, t)) = state.shell.reveal_frame() {
-        let dx = origin.x.max(f64::from(size.w) - origin.x).max(0.0);
-        let dy = origin.y.max(f64::from(size.h) - origin.y).max(0.0);
-        let mask = super::reveal::program(renderer)
-            .is_some()
-            .then_some(CircleMask {
-                cx: origin.x as f32,
-                cy: origin.y as f32,
-                radius: t.max(0.0) * dx.hypot(dy) as f32,
-            });
-        second = Some((target, mask, if mask.is_some() { 1.0 } else { t }));
-        from
-    } else if let Some((from, alpha)) = state.shell.theme_fade() {
-        second = Some((target, None, alpha));
-        from
-    } else {
-        target
-    };
+    let theme = state.theme;
     let mut scene = Layers::new();
     let mut background = Vec::new();
     let (buffer, loc) = state
         .shell
-        .render_wallpaper(&theme, size.w as u32, size.h as u32, None);
+        .render_wallpaper(&theme, size.w as u32, size.h as u32);
     push_buffer(&mut background, renderer, &buffer, (loc.x, loc.y), None);
-    if let Some((next, mask, alpha)) = second {
-        let (buffer, loc) = state
-            .shell
-            .render_wallpaper(&next, size.w as u32, size.h as u32, None);
-        push_masked_buffer(
-            &mut background,
-            renderer,
-            &buffer,
-            (loc.x, loc.y),
-            Some(alpha),
-            mask,
-        );
-    }
     for element in background {
         scene.single(element);
     }
@@ -69,31 +37,25 @@ pub fn build_ui(
         1.0
     };
     push_overlay(&mut home, renderer, &frame, home_alpha);
-    if let Some((next, mask, alpha)) = second {
-        let frame = state
-            .shell
-            .render_home(&next, &mut state.fonts, size.w as f32, size.h as f32);
-        push_masked_overlay(&mut home, renderer, &frame, alpha * home_alpha, mask);
-    }
     for element in home {
         scene.single(element);
     }
     let opening_windows = if state.overview.visible() {
-        for element in super::overview::paint(state, renderer, size, theme, second) {
+        for element in super::overview::paint(state, renderer, size, theme) {
             scene.single(element);
         }
         Vec::new()
     } else {
-        windows::paint(state, renderer, &mut scene, theme, second)
+        windows::paint(state, renderer, &mut scene, theme)
     };
-    for element in chrome::paint(state, renderer, size, theme, second, opening_windows) {
+    for element in chrome::paint(state, renderer, size, theme, opening_windows) {
         scene.single(element);
     }
     if let Some(drag) = state.shortcut_drag.as_ref().filter(|drag| drag.active) {
         let (buffer, loc) =
             state
                 .shell
-                .render_shortcut_drag(&target, &mut state.fonts, &drag.app, state.cursor);
+                .render_shortcut_drag(&theme, &mut state.fonts, &drag.app, state.cursor);
         let mut elements = Vec::new();
         push_buffer(&mut elements, renderer, &buffer, (loc.x, loc.y), Some(0.94));
         for element in elements {

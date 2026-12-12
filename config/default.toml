@@ -10,8 +10,8 @@ schema_version = 2  # Smart Dock desktop configuration.
 
 # Material palette source and local appearance preferences.
 [appearance]
-palette_source = "dms"  # dms or local
-dms_mode = "auto"  # auto, light or dark
+palette_source = "system"  # system or local
+color_mode = "auto"  # auto, light or dark
 theme = "light"  # Initial mode: "light" or "dark".
 variant = "Tonal spot"  # Palette: "Tonal spot", "Vibrant", "Expressive", "Content", "Fidelity", "Rainbow", "Fruit salad", "Neutral", "Monochrome".
 seed = "#6b85b3"  # Palette seed as #RRGGBB; use "" to extract colors from wallpaper.
@@ -42,10 +42,8 @@ responsive_damping = 0.58  # Damping ratio for responsive motion.
 effects_stiffness = 1000.0  # Spring stiffness for opacity/effect transitions.
 effects_damping = 1.0  # Effect damping ratio; keep >= 1 to avoid opacity overshoot.
 window_stiffness = 220.0  # Spring stiffness for app-opening animations.
-window_damping = 0.9  # Damping ratio for app-opening animations.
-ripple_duration = 0.35  # Click ripple duration in seconds.
-reveal_duration = 0.45  # Circular theme reveal duration in seconds.
-theme_duration = 0.5  # Theme color transition duration in seconds.
+window_damping = 0.76  # Damping ratio for a soft landing when an app opens.
+ripple_duration = 0.35  # Seconds for the critically damped click ripple to reach 99% of its radius.
 overshoot_limit = 1.06  # Maximum panel/control progress; 1.06 allows 6% overshoot.
 panel_initial_scale = 0.86  # Initial brightness/power panel scale relative to final size.
 settings_initial_scale = 0.82  # Initial quick-settings panel scale relative to final size.
@@ -57,11 +55,6 @@ home_offset = 18.0  # Home content's initial vertical reveal offset in pixels.
 calendar_offset = 14.0  # Calendar's initial vertical reveal offset in pixels.
 press_scale = 0.9  # Scale at full press; 0.9 shrinks a control to 90%.
 ripple_radius_ratio = 0.7  # Ripple radius relative to the larger control dimension.
-
-# Cubic Bezier curves: [x1, y1, x2, y2]; x values must be in 0..1.
-[easing]
-standard_decelerate = [0.0, 0.0, 0.0, 1.0]  # Curve used for the expanding click ripple.
-emphasized_decelerate = [0.05, 0.7, 0.1, 1.0]  # Curve used for theme color transitions and circular reveals.
 
 # Initial window placement and compositor-provided titlebars; dimensions are logical pixels.
 [window]
@@ -481,6 +474,7 @@ history_limit = 64  # Number of notifications retained.
 default_seconds = 0  # Timeout when the application supplies none. Zero retains the notification.
 
 [smart_dock]
+tiles = ["settings", "night_light", "sound", "brightness", "wifi", "bluetooth"]  # Visible quick settings, in reading order.
 height = 56.0  # Logical pixels reserved at the bottom.
 icon_size = 38.0  # Taskbar icon diameter.
 gap = 8.0  # Space between application icons.

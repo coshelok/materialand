@@ -8,7 +8,7 @@ Resizable applications open maximized above the taskbar. Fullscreen gives the ap
 
 ## Colors and Settings
 
-The desktop follows the Material color roles and light or dark mode exported by Dank Material Shell. You can also select a scheme explicitly or use a local seed. An incomplete DMS export leaves the last valid palette in place.
+The desktop follows the Material color roles and light or dark mode from the system palette export. You can also select a scheme explicitly or use a local seed. An incomplete system export leaves the last valid palette in place.
 
 Open **Settings** from the app menu or quick settings. The searchable settings window replaces the shade's theme switch and circular reveal. It includes taskbar layout and pins, window behavior, shortcuts, motion, notifications, and pages for displays, sound, networking, Bluetooth and power.
 

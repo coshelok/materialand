@@ -22,6 +22,7 @@ fn state() -> (smithay::reexports::wayland_server::Display<State>, State) {
             exec: "/bin/true".into(),
             icon: String::new(),
             terminal: false,
+            actions: Default::default(),
             desktop_file: Some(format!("/apps/{i}.desktop").into()),
         })
         .collect();
@@ -110,6 +111,7 @@ fn device_and_column_ownership_survive_cursor_motion() {
                 app: "App".into(),
                 summary: "Message".into(),
                 body: "body".into(),
+                ..Default::default()
             })
             .collect(),
         ..Default::default()

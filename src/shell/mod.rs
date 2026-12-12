@@ -4,7 +4,7 @@ use crate::{
     desktop::{ResizeEdges, WindowMeta},
     graphics::canvas::{round_rect_path, Surface},
     graphics::text::Fonts,
-    motion::{CubicBezier, Spring, Tween},
+    motion::Spring,
     style::TextStyle,
     theme::{ColorVariant, KeyHash, Theme, ThemeSpec, VARIANTS},
 };
@@ -38,11 +38,21 @@ pub struct Shell {
     pub terminal: Vec<String>,
     pub terminal_app: AppEntry,
     pub app_menu: Option<AppMenu>,
-    pub press_pin: bool,
     pub consume_menu_release: bool,
     pub launcher_open: bool,
     pub launcher_query: String,
+    pub launcher_selection: Option<usize>,
+    filtered: std::cell::OnceCell<std::rc::Rc<[SearchItem]>>,
+    search_windows: Vec<(Window, String)>,
+    search_source: Option<std::rc::Weak<[DockItem]>>,
+    pub(crate) dock_items: std::cell::OnceCell<std::rc::Rc<[DockItem]>>,
     pub brightness_open: bool,
+    desktop_tiles: [Option<(u64, MemoryRenderBuffer)>; 6],
+    status_revision: u64,
+    pub sound: crate::system::audio::Snapshot,
+    pub player: Option<crate::system::media::Player>,
+    player_layer: LayerCache,
+    media_revision: u64,
     pub system_status: crate::system::Status,
     pub notifications: crate::notifications::Snapshot,
     pub notifications_open: bool,
@@ -74,7 +84,7 @@ pub struct Shell {
     /// frame dominates the frame cost, so each buffer is keyed by its inputs and
     /// only regenerated when they change. The lists keep a couple of entries so
     /// the radial reveal can show two palettes at once.
-    wallpapers: Vec<WallpaperEntry>,
+    wallpaper: Option<WallpaperEntry>,
     topbar_cache: Vec<Piece>,
     dock_cache: Vec<Piece>,
     decor_cache: HashMap<Window, Vec<DecorEntry>>,
@@ -116,11 +126,6 @@ pub struct Shell {
     power: Spring,
     /// Output white-balance progress in `[0, 1]`.
     night_light: Spring,
-    /// Light/dark crossfade progress (used for palette switches).
-    theme_mix: Tween,
-    prev_theme: Option<Theme>,
-    /// Radial palette reveal, used for light/dark switches.
-    reveal: Option<Reveal>,
     /// M3 switch positions, indexed by quick-settings tile.
     switches: [Spring; 6],
     /// Brightness slider handle growth, `0` idle .. `1` grabbed.
@@ -167,11 +172,13 @@ pub use floating_dock::floating_dock_padding;
 mod dock_motion;
 mod feedback;
 mod launcher;
+mod search;
+pub use search::SearchItem;
 mod launcher_scroll;
 mod layout;
 mod model;
 mod pinning;
-pub use app_menu::{app_menu_button, app_menu_home_button, app_menu_rect, AppMenu};
+pub use app_menu::AppMenu;
 mod connections;
 mod motion;
 mod paint;
@@ -219,5 +226,6 @@ mod previews;
 
 mod statusbar;
 pub use statusbar::*;
+mod media;
 mod notifications;
 pub use notifications::NotificationHit;

@@ -75,20 +75,9 @@ impl PowerAction {
     }
 }
 
-/// Actions available in the local quick-settings panel. These are implemented
-/// by the compositor itself; OS radios are intentionally not simulated.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum QuickAction {
-    Sound,
-    Settings,
-    NightLight,
-    ReduceMotion,
-    Brightness,
-    Wifi,
-    Bluetooth,
-}
+pub use crate::config::QuickAction;
 
-/// Index of a quick-settings tile, also used by the motion state.
+/// Cache and spring identity stays fixed when the user moves a tile.
 pub fn quick_action_index(action: QuickAction) -> usize {
     match action {
         QuickAction::Settings => 0,
@@ -204,7 +193,7 @@ pub(super) struct Ripple {
     pub(super) cx: f32,
     pub(super) cy: f32,
     pub(super) max_r: f32,
-    pub(super) progress: Tween,
+    pub(super) progress: Spring,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -222,14 +211,6 @@ impl PressAnim {
             ripple: None,
         }
     }
-}
-
-/// An in-flight radial theme switch.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct Reveal {
-    pub(super) from: Theme,
-    pub(super) origin: Point<f64, Logical>,
-    pub(super) progress: Tween,
 }
 
 /// One cached chrome buffer (top bar, dock, ...).
@@ -251,7 +232,6 @@ pub(super) struct WallpaperEntry {
     pub(super) w: u32,
     pub(super) h: u32,
     pub(super) key: u64,
-    pub(super) surface: Surface,
     pub(super) buffer: MemoryRenderBuffer,
 }
 

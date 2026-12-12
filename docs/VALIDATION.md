@@ -1,5 +1,19 @@
 # Validation
 
+## Smart Dock navigation and settings, 2026-12-12
+
+The GTK client used the nested session's settings socket with an isolated
+copy of an earlier configuration. The client verified tile ordering, hiding,
+reset, system palette migration and search. The host constrained this window
+to 1908×1026. [Appearance](images/smart-dock-settings.png) and
+[quick settings tiles](images/smart-dock-tiles.png) show the resulting controls.
+These captures verify the pages and labels. Full HD visual acceptance is separate.
+
+The Wayland harness exercised two windows of one app across Home, restoring
+an individual window by menu, and a client closing between press and release.
+The three-finger swipe test injected gesture events into the input handler.
+Physical device behavior remains to be verified.
+
 ## Smart Dock session check, 2026-12-01
 
 The release binary ran under Hyprland with `--nested`. A native GTK 4 test client recorded its configured surface size after each resize and xdg-toplevel state change. The taskbar was 56 logical pixels high.
@@ -11,7 +25,7 @@ The release binary ran under Hyprland with `--nested`. A native GTK 4 test clien
 
 The same live client returned to 1920×1024 when the host returned to Full HD. Its 360×220 transient dialog remained floating. In the 1920×1080 home view, clicking (12,145) kept the calendar closed, and clicking (1250,145) opened it. The launcher, shade, Settings tile and Displays page were exercised with pointer input.
 
-Settings switched between the running DMS export's light and automatic dark modes. Sampling the lossless screenshots found the exported primary colors `#6750a4` and `#d0bcff`, as well as the corresponding surface and text roles. Direct KMS mode switching, hardware brightness and hardware device changes require a physical-seat run.
+Settings switched between the system palette export's light and automatic dark modes. Sampling the lossless screenshots found the exported primary colors `#6750a4` and `#d0bcff`, as well as the corresponding surface and text roles. Direct KMS mode switching, hardware brightness and hardware device changes require a physical-seat run.
 
 
 Current visual acceptance uses **1920×1080 only**, in light and dark themes.

@@ -2,14 +2,10 @@
 use super::{
     layers::Layers,
     scene::UiElement,
-    uploads::{buffer_element, masked_buffer_element, ShellElement},
+    uploads::{buffer_element, ShellElement},
     window_transform::transform,
 };
-use crate::{
-    desktop::State,
-    shell::{CircleMask, DecorParams},
-    theme::Theme,
-};
+use crate::{desktop::State, shell::DecorParams, theme::Theme};
 use smithay::backend::renderer::{
     element::{surface::WaylandSurfaceRenderElement, AsRenderElements},
     gles::GlesRenderer,
@@ -21,7 +17,6 @@ pub(super) fn paint(
     renderer: &mut GlesRenderer,
     scene: &mut Layers<UiElement>,
     theme: Theme,
-    second: Option<(Theme, Option<CircleMask>, f32)>,
 ) -> Vec<Vec<UiElement>> {
     let mut opening = Vec::new();
     state.shell.begin_frame();
@@ -57,9 +52,7 @@ pub(super) fn paint(
             .mode_window_pose(&window, frame)
             .or_else(|| state.split_pose(&window, frame))
             .unwrap_or_else(|| state.shell.window_presentation(&window, frame));
-        let group = window_group(
-            state, renderer, &window, geometry, pose.alpha, theme, second,
-        );
+        let group = window_group(state, renderer, &window, geometry, pose.alpha, theme);
         if group.is_empty() {
             continue;
         }
@@ -83,7 +76,10 @@ pub(super) fn paint(
                 }
             })
             .collect();
+        // Lift the opening window above a departing launcher. In Smart Dock
+        // mode the taskbar otherwise stays above the landing window.
         if state.shell.is_opening(&window)
+            && (!crate::shell::smart_dock() || state.shell.launcher_progress() > 0.001)
             && state.windows.focused.as_ref() == Some(&window)
             && !state.shell.quick_settings_open
         {
@@ -122,9 +118,7 @@ pub(super) fn paint(
         if !state.window_has_content(&window) {
             continue;
         }
-        let group = window_group(
-            state, renderer, &window, geometry, pose.alpha, theme, second,
-        );
+        let group = window_group(state, renderer, &window, geometry, pose.alpha, theme);
         state.shell.window_frame_built(&window);
         scene.group(
             group
@@ -145,7 +139,6 @@ pub(super) fn window_group(
     geometry: smithay::utils::Rectangle<i32, smithay::utils::Logical>,
     alpha: f32,
     theme: Theme,
-    second: Option<(Theme, Option<CircleMask>, f32)>,
 ) -> Vec<WindowElement> {
     let meta = state.window_meta(window);
     let loc = geometry.loc;
@@ -172,26 +165,9 @@ pub(super) fn window_group(
                 .render_decoration(&theme, &mut state.fonts, window, geometry, params, None);
         // A group's elements are front-to-back: the frame sits behind the
         // complete surface tree, preserving popup and subsurface ordering.
-        let mut decorations = Vec::new();
         if let Some(el) = buffer_element(renderer, &buffer, (loc.x, loc.y), Some(alpha)) {
-            decorations.push(WindowElement::Memory(el));
+            group.push(WindowElement::Memory(el));
         }
-        if let Some((target, mask, fade)) = second {
-            let (buffer, loc) = state.shell.render_decoration(
-                &target,
-                &mut state.fonts,
-                window,
-                geometry,
-                params,
-                None,
-            );
-            if let Some(el) =
-                masked_buffer_element(renderer, &buffer, (loc.x, loc.y), Some(alpha * fade), mask)
-            {
-                decorations.insert(0, WindowElement::Memory(el));
-            }
-        }
-        group.extend(decorations);
     }
     group
 }

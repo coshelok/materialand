@@ -24,11 +24,21 @@ impl Shell {
             taskbar_surface: Spring::effects(0.0),
             terminal,
             app_menu: None,
-            press_pin: false,
             consume_menu_release: false,
             launcher_open: false,
+            filtered: Default::default(),
+            search_windows: Vec::new(),
+            search_source: None,
+            launcher_selection: None,
+            dock_items: Default::default(),
             launcher_query: String::new(),
             brightness_open: false,
+            desktop_tiles: Default::default(),
+            status_revision: 0,
+            sound: Default::default(),
+            player: None,
+            player_layer: LayerCache::default(),
+            media_revision: 0,
             system_status: Default::default(),
             notifications: Default::default(),
             notifications_open: false,
@@ -55,7 +65,7 @@ impl Shell {
             calendar: calendar::Calendar::new(),
             calendar_layer: LayerCache::default(),
             spec,
-            wallpapers: Vec::new(),
+            wallpaper: None,
             topbar_cache: Vec::new(),
             dock_cache: Vec::new(),
             decor_cache: HashMap::new(),
@@ -96,14 +106,6 @@ impl Shell {
             },
             power: Spring::spatial(0.0),
             night_light: Spring::effects(0.0),
-            theme_mix: Tween::new(
-                1.0,
-                1.0,
-                crate::config::design().motion.theme_duration,
-                CubicBezier::emphasized_decelerate(),
-            ),
-            prev_theme: None,
-            reveal: None,
             // Light surfaces make the pastel containers the default appearance.
             switches: [
                 Spring::spatial(0.0),
@@ -136,28 +138,27 @@ impl Shell {
     }
 
     pub fn mark_dirty(&mut self) {
-        self.wallpapers.clear();
+        self.wallpaper = None;
     }
 
-    pub fn filtered_apps(&self) -> Vec<usize> {
-        let q = self.launcher_query.to_lowercase();
-        self.apps
-            .iter()
-            .enumerate()
-            .filter(|(_, a)| q.is_empty() || a.name.to_lowercase().contains(&q))
-            .map(|(i, _)| i)
-            .collect()
+    pub fn clear_launcher_query(&mut self) {
+        if !self.launcher_query.is_empty() {
+            self.launcher_query.clear();
+            self.filtered.take();
+        }
     }
 
     pub fn launcher_push(&mut self, c: char) {
         if !c.is_control() && self.launcher_query.chars().count() < 64 {
             self.launcher_query.push(c);
+            self.filtered.take();
             self.reset_launcher_scroll();
         }
     }
 
     pub fn launcher_backspace(&mut self) {
         self.launcher_query.pop();
+        self.filtered.take();
         self.reset_launcher_scroll();
     }
 }

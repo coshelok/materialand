@@ -1,14 +1,13 @@
 //! System service work is isolated from rendering and never reports optimistic state.
+pub mod audio;
 mod battery;
 mod bluetooth;
+mod bus;
 mod command;
+pub mod media;
 mod network;
-use std::{
-    path::Path,
-    sync::mpsc::{self, Receiver, SyncSender},
-    thread,
-    time::Duration,
-};
+mod worker;
+use std::sync::mpsc::{self, Receiver, Sender};
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Radio {
     pub available: bool,
@@ -50,60 +49,58 @@ pub enum Action {
     Bluetooth(bool),
     Connect(String),
     BluetoothDevice(String, bool),
-    Refresh,
+}
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum Details {
+    #[default]
+    Closed,
+    Wifi,
+    Bluetooth,
+}
+enum Event {
+    Action(u64, Action),
+    Details(Details),
+    Changed,
+    Disconnected,
+    Stop,
+}
+struct Requests(Sender<Event>);
+impl Drop for Requests {
+    fn drop(&mut self) {
+        let _ = self.0.send(Event::Stop);
+    }
 }
 #[derive(Default)]
 pub struct Services {
     pub status: Status,
-    tx: Option<SyncSender<(u64, Action)>>,
+    pub audio: audio::Audio,
+    pub media: media::Media,
+    tx: Option<Requests>,
+    details: Details,
     rx: Option<Receiver<(u64, Status)>>,
     sequence: u64,
     pending: Option<(u64, bool)>,
 }
 impl Services {
-    pub fn start() -> Self {
-        let (tx, requests) = mpsc::sync_channel(1);
-        let (updates, rx) = mpsc::sync_channel(1);
-        thread::spawn(move || {
-            let mut status = Status::default();
-            let mut completed = 0;
-            loop {
-                status.battery = battery::read(Path::new("/sys/class/power_supply"));
-                status.wifi = network::radio();
-                let (radio, devices) = bluetooth::status();
-                status.bluetooth = radio;
-                status.devices = devices;
-                status.networks = if status.wifi.available && status.wifi.enabled {
-                    network::networks()
-                } else {
-                    vec![]
-                };
-                if updates.send((completed, status.clone())).is_err() {
-                    return;
-                }
-                match requests.recv_timeout(Duration::from_secs(2)) {
-                    Ok((sequence, action)) => {
-                        let result = match action {
-                            Action::Wifi(on) => network::set(on),
-                            Action::Bluetooth(on) => bluetooth::set(on),
-                            Action::Connect(ssid) => network::connect(&ssid),
-                            Action::BluetoothDevice(path, on) => bluetooth::connect(&path, on),
-                            Action::Refresh => Ok(()),
-                        };
-                        status.error = result.err().map(|e| e.to_string());
-                        completed = sequence;
-                    }
-                    Err(mpsc::RecvTimeoutError::Timeout) => {}
-                    Err(mpsc::RecvTimeoutError::Disconnected) => return,
-                }
-            }
-        });
+    pub fn start(wake: crate::app::Wake) -> Self {
+        let (tx, requests) = mpsc::channel();
+        let (updates, rx) = mpsc::channel();
+        let signals = tx.clone();
+        let audio = audio::Audio::new(wake.clone());
+        std::thread::spawn(move || worker::run(signals, requests, updates, wake));
         Self {
-            status: Status::default(),
-            tx: Some(tx),
+            audio,
+            tx: Some(Requests(tx)),
             rx: Some(rx),
-            sequence: 0,
-            pending: None,
+            ..Default::default()
+        }
+    }
+    pub fn set_details(&mut self, details: Details) {
+        if self.details != details {
+            self.details = details;
+            if let Some(tx) = &self.tx {
+                let _ = tx.0.send(Event::Details(details));
+            }
         }
     }
     pub fn poll(&mut self) -> bool {
@@ -132,19 +129,16 @@ impl Services {
             return;
         }
         let sequence = self.sequence.wrapping_add(1);
+        let bluetooth = matches!(action, Action::Bluetooth(_) | Action::BluetoothDevice(_, _));
         if self
             .tx
             .as_ref()
-            .is_some_and(|tx| tx.try_send((sequence, action.clone())).is_ok())
+            .is_some_and(|tx| tx.0.send(Event::Action(sequence, action)).is_ok())
         {
             self.sequence = sequence;
-            if !matches!(action, Action::Refresh) {
-                let bluetooth =
-                    matches!(action, Action::Bluetooth(_) | Action::BluetoothDevice(_, _));
-                self.pending = Some((sequence, bluetooth));
-                self.status.wifi.busy = !bluetooth;
-                self.status.bluetooth.busy = bluetooth;
-            }
+            self.pending = Some((sequence, bluetooth));
+            self.status.wifi.busy = !bluetooth;
+            self.status.bluetooth.busy = bluetooth;
             self.status.error = None;
         }
     }
@@ -155,10 +149,10 @@ mod tests {
     use super::*;
     #[test]
     fn stale_poll_cannot_acknowledge_a_radio_request_and_failure_restores_actual_state() {
-        let (commands, requests) = mpsc::sync_channel(1);
+        let (commands, requests) = mpsc::channel();
         let (updates, results) = mpsc::sync_channel(1);
         let mut services = Services {
-            tx: Some(commands),
+            tx: Some(Requests(commands)),
             rx: Some(results),
             ..Default::default()
         };
@@ -169,7 +163,9 @@ mod tests {
             busy: false,
         };
         services.request(Action::Wifi(true));
-        let (sequence, _) = requests.try_recv().unwrap();
+        let Event::Action(sequence, _) = requests.try_recv().unwrap() else {
+            panic!("expected action")
+        };
         assert!(services.status.wifi.busy);
         assert!(!services.status.wifi.enabled);
         updates.send((0, Status::default())).unwrap();

@@ -1,5 +1,5 @@
 //! Quick-settings layer.
-use super::*;
+use super::{placement::CardPlacement, *};
 impl Shell {
     #[allow(clippy::too_many_arguments)]
     pub fn render_quick_settings(
@@ -28,36 +28,46 @@ impl Shell {
             .quick_settings_placement(win_w, win_h, progress)
             .buffer_transform(pad);
 
-        // The sheet only changes while a switch, tile or chip is in motion;
-        // such frames are rebuilt directly, settled ones reuse the cache.
-        let stable = self.switches.iter().all(|s| s.settled())
-            && !self
-                .press
-                .keys()
-                .any(|k| matches!(k, PressKey::Tile(_) | PressKey::Chip(_)));
+        let separate_tiles = smart_dock()
+            && mask.is_none()
+            && !self.notifications_open
+            && self.connection_page.is_none()
+            && !self.appearance_page
+            && self.system_status.error.is_none();
+        let stable = separate_tiles
+            || (self.switches.iter().all(|s| s.settled())
+                && !self
+                    .press
+                    .keys()
+                    .any(|k| matches!(k, PressKey::Tile(_) | PressKey::Chip(_))));
         let mut key = KeyHash::new()
             .u32(layer_w)
             .u32(layer_h)
             .u64(theme.cache_key())
-            .str(&self.clock)
-            .str(&self.calendar.now.date_text())
             .str(self.appearance_error.as_deref().unwrap_or(""))
-            .str(&format!("{:?}", self.system_status))
-            .u32(self.shade_scroll.to_bits())
-            .u64(self.notifications.revision)
-            .bool(self.notifications_open)
-            .bool(self.appearance_page)
-            .u32(
-                self.connection_page
-                    .map_or(0, |page| if page == QuickAction::Wifi { 1 } else { 2 }),
-            )
-            .str(variant.name())
-            .bool(self.brightness_available)
-            .bool(self.brightness_error)
-            .bool(self.night_light_available)
-            .f32(brightness.clamp(0.0, 1.0));
-        for s in &self.switches {
-            key = key.f32(s.value());
+            .bool(separate_tiles);
+        if !separate_tiles {
+            key = key
+                .str(&self.clock)
+                .str(&self.calendar.now.date_text())
+                .u64(self.status_revision)
+                .u64(self.media_revision)
+                .f32(self.shade_scroll)
+                .u64(self.notifications.revision)
+                .bool(self.notifications_open)
+                .bool(self.appearance_page)
+                .u32(
+                    self.connection_page
+                        .map_or(0, |p| quick_action_index(p) as u32 + 1),
+                )
+                .str(variant.name())
+                .bool(self.brightness_available)
+                .bool(self.brightness_error)
+                .bool(self.night_light_available)
+                .f32(brightness);
+            for s in &self.switches {
+                key = key.f32(s.value());
+            }
         }
         let key = key.finish();
 
@@ -74,6 +84,7 @@ impl Shell {
                 brightness,
                 variant,
                 shade_split(win_w),
+                separate_tiles,
             );
             let buffer = layer.to_memory_buffer();
             if mask.is_none() && stable {
@@ -120,6 +131,10 @@ impl Shell {
             ))),
             p,
         );
+        if separate_tiles {
+            let placement = self.quick_settings_placement(win_w, win_h, progress);
+            self.append_desktop_tiles(&mut frame, fonts, theme, placement, brightness, p);
+        }
         if tablet_mode() && config::design().shade.fullscreen {
             let key = theme.cache_key();
             if !self.shade_backdrop.select(key) {
@@ -166,6 +181,7 @@ impl Shell {
         brightness: f32,
         variant: ColorVariant,
         dual_column: bool,
+        separate_tiles: bool,
     ) {
         let design = crate::config::design();
         let pad = design.shadow.padding;
@@ -220,6 +236,8 @@ impl Shell {
                 "Wi-Fi"
             } else if self.connection_page == Some(QuickAction::Bluetooth) {
                 "Bluetooth"
+            } else if self.connection_page == Some(QuickAction::Sound) {
+                "Audio output"
             } else {
                 "Quick settings"
             },
@@ -242,6 +260,8 @@ impl Shell {
                 "Wallpaper & style"
             } else if self.notifications_open {
                 "App updates"
+            } else if self.connection_page == Some(QuickAction::Sound) {
+                "Choose the default playback device"
             } else if tablet_mode() && self.connection_page.is_none() {
                 &date
             } else {
@@ -286,7 +306,7 @@ impl Shell {
             fonts.draw_icon_centered(
                 layer,
                 pad + rect.w - 2.5 * design.shade.header_button_width,
-                pad + config::design().statusbar.height,
+                pad + 32.0,
                 "arrow_back",
                 config::design().statusbar.icon_size,
                 theme.on_surface,
@@ -309,7 +329,9 @@ impl Shell {
             theme.on_surface,
         );
 
-        let mut body = Surface::new(layer.pixmap.width(), layer.pixmap.height());
+        if separate_tiles {
+            return;
+        }
         if self.notifications_open {
             self.paint_notifications(layer, fonts, theme, rect, pad);
             return;
@@ -321,27 +343,29 @@ impl Shell {
         if tablet_mode() && !self.appearance_page {
             self.paint_shade_brightness(layer, fonts, theme, rect, pad, brightness);
         }
+        let mut body = Surface::new(layer.pixmap.width(), layer.pixmap.height());
         if !self.appearance_page {
-            let tiles = [
-                ("settings", "Settings", QuickAction::Settings),
-                ("nightlight", "Night light", QuickAction::NightLight),
-                if smart_dock() {
-                    ("volume_up", "Sound", QuickAction::Sound)
-                } else {
-                    ("animation", "Reduce motion", QuickAction::ReduceMotion)
-                },
-                ("brightness_6", "Brightness", QuickAction::Brightness),
-                ("wifi", "Wi-Fi", QuickAction::Wifi),
-                ("bluetooth", "Bluetooth", QuickAction::Bluetooth),
-            ];
-            for (i, (icon, label, action)) in tiles.iter().enumerate() {
-                if !quick_tile_visible(*action) {
+            if self.tile_inset() > 0. {
+                let r = self.player_rect(
+                    RectF {
+                        x: pad,
+                        y: pad,
+                        ..rect
+                    },
+                    quick_tiles_top(),
+                    self.shade_scroll,
+                );
+                self.paint_player(&mut body, fonts, theme, r);
+            }
+            let tiles = tiles();
+            for (icon, label, action) in &tiles {
+                let i = quick_action_index(*action);
+                let Some(tile) = quick_setting_tile(rect, *action) else {
                     continue;
-                }
-                let tile = quick_setting_tile(rect, i, 1.0);
+                };
                 // The painter and input share the final tile geometry.
                 let x = tile.x - rect.x + pad;
-                let y = tile.y - rect.y + pad - self.shade_scroll;
+                let y = tile.y - rect.y + pad - self.shade_scroll + self.tile_inset();
                 if tablet_mode() {
                     self.paint_android_tile(
                         &mut body,
@@ -361,135 +385,16 @@ impl Shell {
                     );
                     continue;
                 }
-                let key = PressKey::Tile(i);
-                let squeeze = self.press_scale(key);
-                let tw = tile.w * squeeze;
-                let th = tile.h * squeeze;
-                let tx = x + (tile.w - tw) / 2.0;
-                let ty = y + (tile.h - th) / 2.0;
-                let t = self.switch_spring(*action).clamp(0.0, 1.0);
-                let idle = Theme::mix(
-                    theme.surface_container,
-                    if i == 1 {
-                        theme.tertiary_container
-                    } else {
-                        theme.secondary_container
-                    },
-                    design.quick_settings.tile_tint,
-                );
-                let fill = Theme::mix(idle, theme.primary_container, t);
-                let on = Theme::mix(theme.on_surface, theme.on_primary_container, t);
-                // A pressed tile softens from a rounded rectangle into a pill.
-                let radius = design.quick_settings.tile_radius
-                    + design.quick_settings.tile_active_radius_growth * t
-                    + design.quick_settings.tile_press_radius_growth * (1.0 - squeeze);
-                body.fill_round_rect(tx, ty, tw, th, radius, fill);
-                body.circle(
-                    x + design.quick_settings.icon_x,
-                    y + design.quick_settings.icon_y,
-                    design.quick_settings.icon_radius,
-                    Theme::with_alpha(on, design.quick_settings.icon_alpha),
-                );
-                fonts.draw_icon_centered(
+                self.paint_desktop_tile(
                     &mut body,
-                    x + design.quick_settings.icon_x,
-                    y + design.quick_settings.icon_y,
-                    icon,
-                    design.quick_settings.icon_size * squeeze,
-                    on,
-                );
-                let label = fit_text(
                     fonts,
-                    TextStyle::label_large(),
-                    label,
-                    tile.w - 2.0 * design.quick_settings.label_x,
+                    theme,
+                    RectF { x, y, ..tile },
+                    i,
+                    (*icon, *label, *action),
+                    brightness,
+                    (0.0, 0.0),
                 );
-                fonts.draw_text_role(
-                    &mut body,
-                    x + design.quick_settings.label_x,
-                    y + design.quick_settings.label_y,
-                    TextStyle::label_large(),
-                    &label,
-                    on,
-                );
-                let radio = match action {
-                    QuickAction::Wifi => Some(&self.system_status.wifi),
-                    QuickAction::Bluetooth => Some(&self.system_status.bluetooth),
-                    _ => None,
-                };
-                let status: String = if *action == QuickAction::Settings {
-                    "Open settings".into()
-                } else if let Some(radio) = radio {
-                    if radio.busy {
-                        "Working…".into()
-                    } else if !radio.available {
-                        "Unavailable".into()
-                    } else {
-                        radio.label.clone()
-                    }
-                } else if (*action == QuickAction::Brightness && !self.brightness_available)
-                    || (*action == QuickAction::NightLight && !self.night_light_available)
-                {
-                    "Unavailable".into()
-                } else if *action == QuickAction::Sound {
-                    "Volume and output".into()
-                } else if *action == QuickAction::Brightness && self.brightness_error {
-                    "Couldn’t change".into()
-                } else if *action == QuickAction::Brightness {
-                    format!("{}%", (brightness.clamp(0.0, 1.0) * 100.0).round() as u32)
-                } else if t > 0.5 {
-                    "On".into()
-                } else {
-                    "Off".into()
-                };
-                let status = fit_text(
-                    fonts,
-                    TextStyle::label_medium(),
-                    &status,
-                    tile.w - 2.0 * design.quick_settings.label_x,
-                );
-                fonts.draw_text_role(
-                    &mut body,
-                    x + design.quick_settings.label_x,
-                    y + design.quick_settings.status_y,
-                    TextStyle::label_medium(),
-                    &status,
-                    on,
-                );
-                if !matches!(
-                    action,
-                    QuickAction::Brightness | QuickAction::Settings | QuickAction::Sound
-                ) {
-                    draw_m3_switch(
-                        &mut body,
-                        x + tile.w - design.switch.width - design.quick_settings.label_x,
-                        y + design.quick_settings.switch_y,
-                        self.switch_spring(*action),
-                        theme,
-                    );
-                }
-                if self.press_tile == Some(*action) {
-                    body.fill_round_rect(
-                        tx,
-                        ty,
-                        tw,
-                        th,
-                        radius,
-                        theme.state_layer(on, design.state.pressed),
-                    );
-                }
-                if matches!(action, QuickAction::Wifi | QuickAction::Bluetooth) {
-                    fonts.draw_icon_centered(
-                        &mut body,
-                        x + tile.w - 24.0,
-                        y + design.quick_settings.status_y + 8.0,
-                        "chevron_right",
-                        20.0,
-                        on,
-                    );
-                }
-                let clip = round_rect_path(tx, ty, tw, th, radius);
-                self.draw_ripple(&mut body, key, &clip, on);
             }
 
             if !smart_dock() {
@@ -700,6 +605,279 @@ impl Shell {
                 &text,
                 theme.error,
             );
+        }
+    }
+}
+
+pub(super) fn tiles() -> [(&'static str, &'static str, QuickAction); 6] {
+    [
+        ("settings", "Settings", QuickAction::Settings),
+        ("nightlight", "Night light", QuickAction::NightLight),
+        if smart_dock() {
+            ("volume_up", "Sound", QuickAction::Sound)
+        } else {
+            ("animation", "Reduce motion", QuickAction::ReduceMotion)
+        },
+        ("brightness_6", "Brightness", QuickAction::Brightness),
+        ("wifi", "Wi-Fi", QuickAction::Wifi),
+        ("bluetooth", "Bluetooth", QuickAction::Bluetooth),
+    ]
+}
+impl Shell {
+    #[allow(clippy::too_many_arguments)]
+    fn paint_desktop_tile(
+        &self,
+        body: &mut Surface,
+        fonts: &mut Fonts,
+        theme: &Theme,
+        tile: RectF,
+        i: usize,
+        (icon, label, action): (&str, &str, QuickAction),
+        brightness: f32,
+        offset: (f32, f32),
+    ) {
+        let design = config::design();
+        let (x, y) = (tile.x, tile.y);
+        let key = PressKey::Tile(i);
+        let squeeze = self.press_scale(key);
+        let tw = tile.w * squeeze;
+        let th = tile.h * squeeze;
+        let tx = x + (tile.w - tw) / 2.0;
+        let ty = y + (tile.h - th) / 2.0;
+        let t = self.switch_spring(action).clamp(0.0, 1.0);
+        let idle = Theme::mix(
+            theme.surface_container,
+            if i == 1 {
+                theme.tertiary_container
+            } else {
+                theme.secondary_container
+            },
+            design.quick_settings.tile_tint,
+        );
+        let fill = Theme::mix(idle, theme.primary_container, t);
+        let on = Theme::mix(theme.on_surface, theme.on_primary_container, t);
+        // A pressed tile softens from a rounded rectangle into a pill.
+        let radius = design.quick_settings.tile_radius
+            + design.quick_settings.tile_active_radius_growth * t
+            + design.quick_settings.tile_press_radius_growth * (1.0 - squeeze);
+        body.fill_round_rect(tx, ty, tw, th, radius, fill);
+        body.circle(
+            x + design.quick_settings.icon_x,
+            y + design.quick_settings.icon_y,
+            design.quick_settings.icon_radius,
+            Theme::with_alpha(on, design.quick_settings.icon_alpha),
+        );
+        fonts.draw_icon_centered(
+            body,
+            x + design.quick_settings.icon_x,
+            y + design.quick_settings.icon_y,
+            icon,
+            design.quick_settings.icon_size * squeeze,
+            on,
+        );
+        let label = fit_text(
+            fonts,
+            TextStyle::label_large(),
+            label,
+            tile.w - 2.0 * design.quick_settings.label_x,
+        );
+        fonts.draw_text_role(
+            body,
+            x + design.quick_settings.label_x,
+            y + design.quick_settings.label_y,
+            TextStyle::label_large(),
+            &label,
+            on,
+        );
+        let radio = match action {
+            QuickAction::Wifi => Some(&self.system_status.wifi),
+            QuickAction::Bluetooth => Some(&self.system_status.bluetooth),
+            _ => None,
+        };
+        let status: String = if action == QuickAction::Settings {
+            "Open settings".into()
+        } else if let Some(radio) = radio {
+            if radio.busy {
+                "Working…".into()
+            } else if !radio.available {
+                "Unavailable".into()
+            } else {
+                radio.label.clone()
+            }
+        } else if (action == QuickAction::Brightness && !self.brightness_available)
+            || (action == QuickAction::NightLight && !self.night_light_available)
+        {
+            "Unavailable".into()
+        } else if action == QuickAction::Sound {
+            "Audio output".into()
+        } else if action == QuickAction::Brightness && self.brightness_error {
+            "Couldn’t change".into()
+        } else if action == QuickAction::Brightness {
+            format!("{}%", (brightness.clamp(0.0, 1.0) * 100.0).round() as u32)
+        } else if t > 0.5 {
+            "On".into()
+        } else {
+            "Off".into()
+        };
+        let status = fit_text(
+            fonts,
+            TextStyle::label_medium(),
+            &status,
+            tile.w - 2.0 * design.quick_settings.label_x,
+        );
+        fonts.draw_text_role(
+            body,
+            x + design.quick_settings.label_x,
+            y + design.quick_settings.status_y,
+            TextStyle::label_medium(),
+            &status,
+            on,
+        );
+        if !matches!(
+            action,
+            QuickAction::Brightness | QuickAction::Settings | QuickAction::Sound
+        ) {
+            draw_m3_switch(
+                body,
+                x + tile.w - design.switch.width - design.quick_settings.label_x,
+                y + design.quick_settings.switch_y,
+                self.switch_spring(action),
+                theme,
+            );
+        }
+        if self.press_tile == Some(action) {
+            body.fill_round_rect(
+                tx,
+                ty,
+                tw,
+                th,
+                radius,
+                theme.state_layer(on, design.state.pressed),
+            );
+        }
+        if matches!(
+            action,
+            QuickAction::Wifi | QuickAction::Bluetooth | QuickAction::Sound
+        ) {
+            fonts.draw_icon_centered(
+                body,
+                x + tile.w - 24.0,
+                y + design.quick_settings.status_y + 8.0,
+                "chevron_right",
+                20.0,
+                on,
+            );
+        }
+        let clip = round_rect_path(tx, ty, tw, th, radius);
+        if let Some((cx, cy, r, alpha)) = self.ripple_draw(key).filter(|(_, _, r, _)| *r > 0.5) {
+            let mut path = PathBuilder::new();
+            path.push_circle(cx - offset.0, cy - offset.1, r);
+            if let Some(path) = path.finish() {
+                body.fill_path_clipped(&path, &clip, Theme::with_alpha(on, alpha));
+            }
+        }
+    }
+}
+impl Shell {
+    fn append_desktop_tiles(
+        &mut self,
+        frame: &mut OverlayFrame,
+        fonts: &mut Fonts,
+        theme: &Theme,
+        placement: CardPlacement,
+        brightness: f32,
+        alpha: f32,
+    ) {
+        let rect = placement.source;
+        let design = config::design();
+        let viewport = RectF {
+            y: rect.y + quick_tiles_top(),
+            h: (rect.h - quick_tiles_top()).max(0.0),
+            ..rect
+        };
+        let inset = self.tile_inset();
+        if inset > 0. {
+            let r = self.player_rect(rect, quick_tiles_top(), self.shade_scroll);
+            let buffer = self.player_buffer(fonts, theme, r);
+            if let Some(layer) = LayerFrame::clipped(buffer, r, viewport, placement) {
+                frame.pieces.push((layer, alpha));
+            }
+        }
+        for spec @ (_, _, action) in tiles() {
+            let i = quick_action_index(action);
+            let Some(mut tile) = quick_setting_tile(rect, action) else {
+                continue;
+            };
+            tile.y += inset - self.shade_scroll;
+            if tile.bottom() <= viewport.y || tile.y >= viewport.bottom() {
+                continue;
+            }
+            let press = PressKey::Tile(i);
+            let mut key = KeyHash::new()
+                .u64(theme.cache_key())
+                .f32(tile.w)
+                .f32(tile.h)
+                .f32(self.press_scale(press))
+                .f32(self.switch_spring(action))
+                .bool(self.press_tile == Some(action));
+            let offset = (
+                tile.x - rect.x + design.shadow.padding,
+                tile.y - rect.y + design.shadow.padding,
+            );
+            if let Some((cx, cy, r, a)) = self.ripple_draw(press) {
+                key = key.f32(cx - offset.0).f32(cy - offset.1).f32(r).f32(a);
+            }
+            key = match action {
+                QuickAction::Wifi | QuickAction::Bluetooth => {
+                    let radio = if action == QuickAction::Wifi {
+                        &self.system_status.wifi
+                    } else {
+                        &self.system_status.bluetooth
+                    };
+                    key.str(&radio.label).bool(radio.busy).bool(radio.available)
+                }
+                QuickAction::Brightness => key
+                    .f32(brightness)
+                    .bool(self.brightness_available)
+                    .bool(self.brightness_error),
+                QuickAction::NightLight => key.bool(self.night_light_available),
+                _ => key,
+            };
+            let key = key.finish();
+            if self.desktop_tiles[i]
+                .as_ref()
+                .is_none_or(|(old, _)| *old != key)
+            {
+                let mut raster = Surface::new(tile.w.ceil() as u32, tile.h.ceil() as u32);
+                self.paint_desktop_tile(
+                    &mut raster,
+                    fonts,
+                    theme,
+                    RectF {
+                        x: 0.0,
+                        y: 0.0,
+                        ..tile
+                    },
+                    i,
+                    spec,
+                    brightness,
+                    offset,
+                );
+                self.desktop_tiles[i] = Some((key, raster.to_memory_buffer()));
+            }
+            let buffer = self.desktop_tiles[i].as_ref().unwrap().1.clone();
+            if let Some(mut layer) = LayerFrame::clipped(buffer, tile, viewport, placement) {
+                let radius = design.shape.extra_large;
+                if tile.bottom() > rect.bottom() - radius
+                    && (tile.x < rect.x + radius || tile.right() > rect.right() - radius)
+                {
+                    layer.rounded = Some(RoundedClip {
+                        rect: placement.target,
+                        radius: radius * placement.target.w / rect.w,
+                    });
+                }
+                frame.pieces.push((layer, alpha));
+            }
         }
     }
 }

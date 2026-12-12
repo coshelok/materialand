@@ -1,6 +1,13 @@
 //! Stable creation order, with running pinned applications occupying their pin slot.
 use super::*;
-pub fn dock_items(state: &State) -> Vec<DockItem> {
+pub fn dock_items(state: &State) -> std::rc::Rc<[DockItem]> {
+    state
+        .shell
+        .dock_items
+        .get_or_init(|| build_items(state).into())
+        .clone()
+}
+fn build_items(state: &State) -> Vec<DockItem> {
     let running: Vec<_> = state
         .windows
         .order
@@ -26,17 +33,18 @@ pub fn dock_items(state: &State) -> Vec<DockItem> {
     let mut items = vec![DockItem::Launcher];
     let mut used = std::collections::HashSet::new();
     for app in &state.shell.pinned {
-        if let Some((i, (window, key, _))) =
-            running
-                .iter()
-                .enumerate()
-                .rev()
-                .find(|(i, (_, _, candidate))| {
-                    !used.contains(i)
-                        && candidate
-                            .as_ref()
-                            .is_some_and(|a| a.identity() == app.identity())
-                })
+        if let Some((i, (window, key, _))) = running
+            .iter()
+            .enumerate()
+            .filter(|(i, (_, _, candidate))| {
+                !used.contains(i)
+                    && candidate
+                        .as_ref()
+                        .is_some_and(|a| a.identity() == app.identity())
+            })
+            .max_by_key(|(_, (window, _, _))| {
+                state.windows.recent.iter().rposition(|w| w == window)
+            })
         {
             used.insert(i);
             items.push(DockItem::Focus {

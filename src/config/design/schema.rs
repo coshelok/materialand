@@ -10,7 +10,8 @@ pub struct Design {
     pub shape: Shape,
     pub state: State,
     pub motion: Motion,
-    pub easing: Easing,
+    /// Accepted when reading configurations saved before spring-only motion.
+    pub easing: Option<Easing>,
     pub window: Window,
     pub topbar: Topbar,
     pub dock: Dock,
@@ -65,7 +66,7 @@ pub struct Touchpad {
 #[serde(deny_unknown_fields)]
 pub struct Appearance {
     pub palette_source: String,
-    pub dms_mode: String,
+    pub color_mode: String,
     pub theme: String,
     pub variant: String,
     pub seed: String,
@@ -101,8 +102,8 @@ pub struct Motion {
     pub window_stiffness: f32,
     pub window_damping: f32,
     pub ripple_duration: f32,
-    pub reveal_duration: f32,
-    pub theme_duration: f32,
+    pub reveal_duration: Option<f32>,
+    pub theme_duration: Option<f32>,
     pub overshoot_limit: f32,
     pub panel_initial_scale: f32,
     pub settings_initial_scale: f32,
@@ -118,8 +119,8 @@ pub struct Motion {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Easing {
-    pub standard_decelerate: [f32; 4],
-    pub emphasized_decelerate: [f32; 4],
+    pub standard_decelerate: Option<[f32; 4]>,
+    pub emphasized_decelerate: Option<[f32; 4]>,
 }
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -488,7 +489,22 @@ pub struct SmartDock {
     pub icon_size: f32,
     pub gap: f32,
     pub tray: Vec<String>,
+    pub tiles: Vec<QuickAction>,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuickAction {
+    Sound,
+    Settings,
+    NightLight,
+    #[serde(skip)] // Tablet and classic mode only.
+    ReduceMotion,
+    Brightness,
+    Wifi,
+    Bluetooth,
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Navigation {

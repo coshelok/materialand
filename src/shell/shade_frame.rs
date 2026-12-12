@@ -1,6 +1,20 @@
 //! Fixed header and a GPU-cropped body share one cached shade texture.
 use super::*;
 
+/// Keep only a viewport plus one scroll page in the raster cache. A long
+/// history can otherwise exceed both GPU texture limits and system memory.
+fn notification_page(height: f32, max: f32, scroll: f32) -> (f32, f32, f32) {
+    let extra = height.clamp(1., 1024.).ceil().min(max);
+    let scroll = scroll.clamp(0., max);
+    let base = if max > extra {
+        (scroll / extra).floor() * extra
+    } else {
+        0.
+    };
+    let base = base.min(max - extra);
+    (base, extra, scroll - base)
+}
+
 impl Shell {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn render_tablet_shade(
@@ -20,7 +34,12 @@ impl Shell {
             self.notifications_open = false;
         }
         let pad = config::design().shadow.padding;
-        let max = self.shade_scroll_limit(w, h);
+        let limit = self.shade_scroll_limit(w, h);
+        let (base, max, local_scroll) = if self.notifications_open {
+            notification_page(rect.h, limit, self.shade_scroll)
+        } else {
+            (0., limit, self.shade_scroll.clamp(0., limit))
+        };
         let full = RectF {
             h: rect.h + max,
             ..rect
@@ -37,8 +56,18 @@ impl Shell {
             .str(&self.clock)
             .str(&self.calendar.now.date_text())
             .str(self.appearance_error.as_deref().unwrap_or(""))
-            .str(&format!("{:?}", self.system_status))
-            .u64(self.notifications.revision)
+            .u64(self.status_revision)
+            .u64(if self.notifications_open {
+                self.media_revision
+            } else {
+                0
+            })
+            .u64(if self.notifications_open {
+                self.notifications.revision
+            } else {
+                0
+            })
+            .f32(base)
             .bool(self.notifications_open)
             .bool(self.appearance_page)
             .str(&format!("{:?}", self.connection_page))
@@ -57,8 +86,17 @@ impl Shell {
                 (full.h + 2.0 * pad).ceil() as u32,
             );
             let scroll = self.shade_scroll;
-            self.shade_scroll = 0.0;
-            self.paint_quick_settings(&mut surface, fonts, theme, full, brightness, variant, split);
+            self.shade_scroll = base;
+            self.paint_quick_settings(
+                &mut surface,
+                fonts,
+                theme,
+                full,
+                brightness,
+                variant,
+                split,
+                false,
+            );
             self.shade_scroll = scroll;
             let buffer = surface.to_memory_buffer();
             self.qs_layer.store(CachedLayer {
@@ -90,21 +128,22 @@ impl Shell {
             Some((w.ceil() as i32, h.ceil() as i32).into()),
             crate::motion::smooth_opacity(progress * 3.0),
         );
-        // Notifications keep their Clear all row fixed too.
+        // Keep notification actions in a fixed footer on single-column layouts too.
+        let footer = if self.notifications_open {
+            super::notifications::notification_footer_height()
+        } else {
+            0.
+        };
         let header = (if self.connection_page.is_some() {
             connection_content_top() + 48.0
         } else {
             quick_tiles_top()
-                + if self.notifications_open {
-                    config::design().power.row_height
-                } else {
-                    0.0
-                }
         })
         .min(rect.h);
         for (y, height, scroll) in [
             (0.0, header, 0.0),
-            (header, rect.h - header, self.shade_scroll.clamp(0.0, max)),
+            (header, rect.h - header - footer, local_scroll),
+            (rect.h - footer, footer, max),
         ] {
             if height < 1.0 {
                 continue;
@@ -153,7 +192,11 @@ impl Shell {
         progress: f32,
     ) -> OverlayFrame {
         let rect = notification_panel(w, h);
-        let max = self.notification_scroll_max(w, h);
+        let (base, max, local_scroll) = notification_page(
+            rect.h,
+            self.notification_scroll_max(w, h),
+            self.notice_scroll.value(),
+        );
         let full = RectF {
             h: rect.h + max,
             ..rect
@@ -164,13 +207,15 @@ impl Shell {
         let key = KeyHash::new()
             .u64(theme.cache_key())
             .u64(self.notifications.revision)
+            .f32(base)
+            .u64(self.media_revision)
             .bool(self.notifications.available)
             .f32(full.w)
             .f32(full.h)
             .finish();
         if !self.notice_layer.select(key) {
             let mut surface = Surface::new(full.w.ceil() as u32, full.h.ceil() as u32);
-            self.paint_notification_content(&mut surface, fonts, theme, full, 0.0, top, 0.0);
+            self.paint_notification_content(&mut surface, fonts, theme, full, 0.0, top, base);
             let buffer = surface.to_memory_buffer();
             self.notice_layer.store(CachedLayer {
                 key,
@@ -186,7 +231,7 @@ impl Shell {
             (
                 header,
                 (rect.h - header - footer).max(0.0),
-                header + self.notice_scroll.value().clamp(0.0, max),
+                header + local_scroll,
             ),
             (rect.h - footer, footer, full.h - footer),
         ] {

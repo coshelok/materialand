@@ -16,9 +16,9 @@ pub(super) fn validate(d: &Design, doc: &DocumentMut) -> io::Result<()> {
         "unsupported design schema_version",
     )?;
     require(
-        matches!(d.appearance.palette_source.as_str(), "dms" | "local")
-            && matches!(d.appearance.dms_mode.as_str(), "auto" | "light" | "dark"),
-        "invalid palette source or DMS mode",
+        matches!(d.appearance.palette_source.as_str(), "system" | "local")
+            && matches!(d.appearance.color_mode.as_str(), "auto" | "light" | "dark"),
+        "invalid palette source or color mode",
     )?;
     require(
         (1..=500).contains(&d.notifications.history_limit)
@@ -42,6 +42,11 @@ pub(super) fn validate(d: &Design, doc: &DocumentMut) -> io::Result<()> {
         "shortcuts require distinct lowercase letters, Tab or Return",
     )?;
     let dock = &d.smart_dock;
+    let mut tiles = std::collections::HashSet::new();
+    require(
+        !dock.tiles.is_empty() && dock.tiles.iter().all(|tile| tiles.insert(tile)),
+        "smart_dock.tiles needs at least one tile and no duplicates",
+    )?;
     let mut items = std::collections::HashSet::new();
     require(
         (32.0..=128.0).contains(&dock.height)
@@ -316,7 +321,7 @@ fn numbers(item: &Item, path: &str) -> io::Result<()> {
             return Err(invalid(format!("{path} must be at least 1")));
         }
     } else if let Some(array) = item.as_array() {
-        if path.ends_with("_icons") || path == ".smart_dock.tray" {
+        if path.ends_with("_icons") || matches!(path, ".smart_dock.tray" | ".smart_dock.tiles") {
             return Ok(());
         }
         for value in array {

@@ -207,12 +207,17 @@ pub fn on_pointer_button<B: InputBackend, E: PointerButtonEvent<B>>(state: &mut 
         }
         return;
     }
+    const BTN_SIDE: u32 = 0x113;
+    const BTN_BACK: u32 = 0x116;
+    if matches!(button, BTN_SIDE | BTN_BACK) && super::navigation::back(state) {
+        state.swallowed_buttons.insert(button);
+        refresh_focus(state, time);
+        return;
+    }
     if let Some(menu) = &state.shell.app_menu {
-        let rect = shell::app_menu_rect(
-            state.display.size.w as f32,
-            state.display.size.h as f32,
-            menu.point,
-        );
+        let rect = menu
+            .layout(state.display.size.w as f32, state.display.size.h as f32)
+            .rect;
         if !rect.contains(state.cursor) {
             state.shell.close_app_menu();
             state.shell.consume_menu_release = button == BTN_LEFT;

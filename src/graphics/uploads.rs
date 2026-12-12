@@ -23,17 +23,7 @@ pub(super) fn push_buffer(
     loc: (f64, f64),
     alpha: Option<f32>,
 ) {
-    push_masked_buffer(elements, renderer, buffer, loc, alpha, None);
-}
-pub(super) fn push_masked_buffer(
-    elements: &mut Vec<UiElement>,
-    renderer: &mut GlesRenderer,
-    buffer: &MemoryRenderBuffer,
-    loc: (f64, f64),
-    alpha: Option<f32>,
-    mask: Option<shell::CircleMask>,
-) {
-    if let Some(el) = masked_buffer_element(renderer, buffer, loc, alpha, mask) {
+    if let Some(el) = buffer_element(renderer, buffer, loc, alpha) {
         elements.push(UiElement::Memory(el));
     }
 }
@@ -42,15 +32,6 @@ pub(super) fn buffer_element(
     buffer: &MemoryRenderBuffer,
     loc: (f64, f64),
     alpha: Option<f32>,
-) -> Option<ShellElement> {
-    masked_buffer_element(renderer, buffer, loc, alpha, None)
-}
-pub(super) fn masked_buffer_element(
-    renderer: &mut GlesRenderer,
-    buffer: &MemoryRenderBuffer,
-    loc: (f64, f64),
-    alpha: Option<f32>,
-    mask: Option<shell::CircleMask>,
 ) -> Option<ShellElement> {
     let element = MemoryRenderBufferRenderElement::from_buffer(
         renderer,
@@ -62,7 +43,7 @@ pub(super) fn masked_buffer_element(
         Kind::Unspecified,
     )
     .ok()?;
-    Some(apply_mask(renderer, element, mask, None))
+    Some(ShellElement::Memory(element))
 }
 fn apply_mask(
     renderer: &mut GlesRenderer,
@@ -142,16 +123,7 @@ pub(super) fn push_overlay(
     frame: &shell::OverlayFrame,
     fade: f32,
 ) {
-    push_masked_overlay(elements, renderer, frame, fade, None);
-}
-pub(super) fn push_masked_overlay(
-    elements: &mut Vec<UiElement>,
-    renderer: &mut GlesRenderer,
-    frame: &shell::OverlayFrame,
-    fade: f32,
-    mask: Option<shell::CircleMask>,
-) {
     for (layer, alpha) in &frame.pieces {
-        push_layer(elements, renderer, layer, Some(alpha * fade), mask);
+        push_layer(elements, renderer, layer, Some(alpha * fade), None);
     }
 }

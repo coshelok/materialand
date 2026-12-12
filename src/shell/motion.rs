@@ -22,12 +22,6 @@ impl Shell {
             self.quick_settings.set_velocity(velocity);
         }
     }
-    pub fn theme_fade(&self) -> Option<(Theme, f32)> {
-        match &self.prev_theme {
-            Some(prev) if !self.theme_mix.is_done() => Some((*prev, self.theme_mix.value())),
-            _ => None,
-        }
-    }
 
     pub fn launcher_progress(&self) -> f32 {
         self.launcher.value()
@@ -38,6 +32,12 @@ impl Shell {
     }
 
     pub fn set_launcher_open(&mut self, open: bool) {
+        if !open {
+            self.launcher_selection = None;
+            self.search_source = None;
+            self.search_windows.clear();
+            self.filtered.take();
+        }
         retarget_panel(&mut self.launcher, open);
         if self.reduce_motion {
             self.launcher.snap(if open { 1.0 } else { 0.0 });
@@ -124,7 +124,6 @@ impl Shell {
             self.shade_scroll_motion.snap(self.shade_scroll_target);
             self.shade_scroll = self.shade_scroll_target;
             self.notice_scroll.snap(self.notice_scroll_target);
-            switch.snap(1.0);
             self.launcher
                 .snap(if self.launcher_open { 1.0 } else { 0.0 });
             self.brightness
@@ -134,24 +133,19 @@ impl Shell {
             self.power.snap(if self.power_open { 1.0 } else { 0.0 });
             self.night_light
                 .snap(if self.night_light_on { 1.0 } else { 0.0 });
-            self.theme_mix.snap(1.0);
-            self.prev_theme = None;
-            self.reveal = None;
-            self.slider.snap(self.slider.value());
+            self.slider.finish();
             for s in self.switches.iter_mut() {
-                s.snap(s.value());
+                s.finish();
             }
             self.window_in.clear();
             self.window_out.clear();
             self.launch_origins = Default::default();
-            self.press.clear();
+            self.press.retain(|_, press| {
+                press.scale.finish();
+                press.ripple = None;
+                press.pressed
+            });
         }
-    }
-
-    pub fn reveal_frame(&self) -> Option<(Theme, Point<f64, Logical>, f32)> {
-        self.reveal
-            .as_ref()
-            .map(|r| (r.from, r.origin, r.progress.value()))
     }
 
     pub fn tick(&mut self, dt: f32) -> bool {
@@ -189,29 +183,15 @@ impl Shell {
         for p in self.press.values_mut() {
             active |= p.scale.step(dt);
             if let Some(r) = &mut p.ripple {
-                active |= r.progress.step(dt);
+                if r.progress.step(dt) {
+                    active = true;
+                } else {
+                    p.ripple = None;
+                }
             }
         }
-        self.press.retain(|_, p| {
-            let ripple = p.ripple.as_ref().is_some_and(|r| !r.progress.is_done());
-            p.pressed || ripple || !p.scale.settled()
-        });
-        if !self.theme_mix.is_done() {
-            active |= self.theme_mix.step(dt);
-            if self.theme_mix.is_done() {
-                self.prev_theme = None;
-            }
-        }
-        let mut reveal_done = false;
-        if let Some(r) = &mut self.reveal {
-            if !r.progress.is_done() {
-                active |= r.progress.step(dt);
-                reveal_done = r.progress.is_done();
-            }
-        }
-        if reveal_done {
-            self.reveal = None;
-        }
+        self.press
+            .retain(|_, p| p.pressed || p.ripple.is_some() || !p.scale.settled());
         active
     }
 }

@@ -11,6 +11,7 @@ fn app(name: &str) -> AppEntry {
         exec: "/bin/true".into(),
         icon: String::new(),
         terminal: false,
+        actions: Default::default(),
         desktop_file: None,
     }
 }
@@ -105,11 +106,11 @@ fn quick_settings_tiles_have_actionable_hit_regions() {
         QuickAction::Wifi,
         QuickAction::Bluetooth,
     ] {
-        let r = quick_setting_tile_rect(w, h, quick_action_index(action));
+        let r = quick_setting_tile_rect(w, h, action).unwrap();
         let center = pt((r.x + r.w / 2.0) as f64, (r.y + r.h / 2.0) as f64);
-        assert_eq!(quick_settings_hit(w, h, center, 1.0), Some(action));
+        assert_eq!(quick_settings_hit(w, h, center), Some(action));
     }
-    let motion = quick_setting_tile_rect(w, h, quick_action_index(QuickAction::ReduceMotion));
+    let motion = quick_setting_tile_rect(w, h, QuickAction::ReduceMotion).unwrap();
     let style = shade_style_button(quick_settings_rect(w, h));
     assert!(motion.right() < style.x);
     assert_eq!(motion.y, style.y);
@@ -119,8 +120,7 @@ fn quick_settings_tiles_have_actionable_hit_regions() {
         pt(
             (style.x + style.w / 2.0) as f64,
             (style.y + style.h / 2.0) as f64
-        ),
-        1.0
+        )
     )
     .is_none());
 }
@@ -263,6 +263,30 @@ fn press_visuals_animate_and_settle() {
     }
     assert_eq!(shell.press_scale(key), 1.0);
     assert!(shell.ripple_draw(key).is_none());
+}
+
+#[test]
+fn reduced_motion_finishes_in_flight_controls_and_subsequent_presses_stay_still() {
+    let mut shell = Shell::new(vec![], ThemeSpec::default());
+    let key = PressKey::Top(TopAction::Brightness);
+    shell.toggle_night_light();
+    shell.set_slider_active(true);
+    shell.press_begin(key, (10.0, 10.0), 12.0, 0.9);
+    shell.tick(0.02);
+    shell.set_reduce_motion(true);
+    assert_eq!(shell.switch_spring(QuickAction::NightLight), 1.0);
+    assert_eq!(shell.slider.value(), 1.0);
+    assert_eq!(shell.press_scale(key), 0.9);
+    assert!(shell.ripple_draw(key).is_none());
+    shell.press_end(key);
+    shell.press_begin(key, (10.0, 10.0), 12.0, 0.9);
+    assert_eq!(shell.press_scale(key), 0.9);
+    assert!(shell.ripple_draw(key).is_none());
+    assert!(!shell.tick(0.02));
+    shell.press_end(key);
+    assert_eq!(shell.press_scale(key), 1.0);
+    assert!(!shell.tick(0.02));
+    assert!(shell.press.is_empty());
 }
 
 #[test]
@@ -468,7 +492,7 @@ fn shade_scroll_moves_only_the_body_and_keeps_its_raster_cache() {
         .pixmap
         .data()
         .as_ptr();
-    shell.scroll_shade(64.0, shade_scroll_max(640.0, 480.0));
+    shell.scroll_shade(64.0, shade_scroll_max(640.0, 480.0, 0.));
     let second = shell.render_quick_settings(
         &theme,
         &mut fonts,
@@ -511,6 +535,7 @@ fn clearing_notifications_clamps_displayed_and_pending_scroll() {
             app: "Mail".into(),
             summary: "Message".into(),
             body: String::new(),
+            ..Default::default()
         })
         .collect();
     shell.set_reduce_motion(true);
@@ -643,6 +668,7 @@ fn dock_grows_shrinks_and_retargets_without_jumping() {
             exec: name.into(),
             icon: name.into(),
             terminal: false,
+            actions: Default::default(),
             desktop_file: Some(format!("/applications/{name}.desktop").into()),
         })
     };
@@ -833,6 +859,7 @@ fn tablet_notifications_scroll_independently_and_keep_header_and_tiles_cached() 
             app: "Mail".into(),
             summary: "Message".into(),
             body: String::new(),
+            ..Default::default()
         })
         .collect();
     let mut fonts = Fonts::load().unwrap();
@@ -916,4 +943,101 @@ fn tablet_notifications_scroll_independently_and_keep_header_and_tiles_cached() 
     shell.notifications.revision += 1;
     shell.clamp_shade_scroll(1280.0, 800.0);
     assert_eq!(shell.notice_scroll.value(), 0.0);
+}
+
+#[test]
+fn launcher_filter_reuses_results_until_query_changes() {
+    let mut shell = Shell::new(vec![], ThemeSpec::default());
+    let all = shell.search_results();
+    assert!(std::rc::Rc::ptr_eq(&all, &shell.search_results()));
+    shell.launcher_push('A');
+    let filtered = shell.search_results();
+    assert!(!std::rc::Rc::ptr_eq(&all, &filtered));
+    assert!(std::rc::Rc::ptr_eq(&filtered, &shell.search_results()));
+    shell.clear_launcher_query();
+    assert!(!std::rc::Rc::ptr_eq(&filtered, &shell.search_results()));
+}
+
+#[test]
+fn launcher_search_ranks_apps_and_settings_and_resets_keyboard_selection() {
+    let mut shell = Shell::new(
+        vec![app("Sound recorder"), app("Music")],
+        ThemeSpec::default(),
+    );
+    let query = |shell: &mut Shell, q: &str| {
+        shell.clear_launcher_query();
+        for c in q.chars() {
+            shell.launcher_push(c);
+        }
+        shell.search_results()
+    };
+    assert_eq!(shell.search_results().len(), 2);
+    let sound = crate::app::settings::TARGETS
+        .iter()
+        .position(|t| t.0 == "sound")
+        .unwrap();
+    let results = query(&mut shell, "SoUnd");
+    assert_eq!(results[0], SearchItem::Setting(sound));
+    assert_eq!(results[1], SearchItem::App(0));
+    assert!(shell.result_app(0).is_none());
+    shell.select_result(1366., 768., 1);
+    assert_eq!(shell.launcher_selection, Some(1));
+    assert_eq!(query(&mut shell, "ЗВУК")[0], SearchItem::Setting(sound));
+    assert_eq!(shell.launcher_selection, None);
+    assert!(query(&mut shell, "zzz123").is_empty());
+    shell.select_result(1366., 768., 1);
+    assert!(shell.launcher_selection.is_none());
+}
+
+#[test]
+fn long_histories_use_bounded_textures_and_reach_the_oldest_actions() {
+    let mut shell = Shell::new(vec![], ThemeSpec::default());
+    shell.set_reduce_motion(true);
+    shell.notifications.items = (1..=500)
+        .map(|id| crate::notifications::Notice {
+            id,
+            generation: id.into(),
+            app: "Mail".into(),
+            actions: vec![("done".into(), "Done".into())],
+            ..Default::default()
+        })
+        .collect();
+    let mut fonts = Fonts::load().unwrap();
+    let theme = ThemeSpec::default().light();
+    for (w, h) in [(1280., 800.), (640., 700.)] {
+        let rect = notification_panel(w, h);
+        let max = shell.notification_scroll_max(w, h);
+        shell.notifications_open = true;
+        if shade_split(w) {
+            shell.scroll_notifications(max, w, h);
+        } else {
+            shell.scroll_shade(max, max);
+        }
+        shell.render_quick_settings(
+            &theme,
+            &mut fonts,
+            w,
+            h,
+            1.,
+            0.5,
+            ColorVariant::Neutral,
+            None,
+        );
+        let layer = if shade_split(w) {
+            &shell.notice_layer
+        } else {
+            &shell.qs_layer
+        };
+        let pixels = layer.as_ref().unwrap().surface.pixmap.height();
+        assert!(pixels as f32 <= 2. * rect.h + 2. * config::design().shadow.padding + 2.);
+        let y = rect.bottom()
+            - super::notifications::notification_footer_height()
+            - material::CARD_GAP
+            - 36.;
+        let pos = (f64::from(rect.x + rect.w / 2.), f64::from(y)).into();
+        assert_eq!(
+            shell.notification_hit(w, h, pos),
+            Some(NotificationHit::Invoke(1, 1, Some(0)))
+        );
+    }
 }

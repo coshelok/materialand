@@ -24,6 +24,7 @@ impl XdgShellHandler for State {
             .meta
             .insert(window.clone(), default_meta(&window));
         self.windows.order.push(window.clone());
+        self.shell.dock_items.take();
         self.windows.props.insert(window, WindowProps::default());
     }
 
@@ -229,10 +230,12 @@ impl XdgShellHandler for State {
 
     fn title_changed(&mut self, surface: ToplevelSurface) {
         self.refresh_meta(&surface);
+        self.shell.dock_items.take();
     }
 
     fn app_id_changed(&mut self, surface: ToplevelSurface) {
         self.refresh_meta(&surface);
+        self.shell.dock_items.take();
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
@@ -257,6 +260,7 @@ impl XdgShellHandler for State {
             self.windows.meta.remove(w);
             self.windows.props.remove(w);
             self.windows.order.retain(|item| item != w);
+            self.shell.dock_items.take();
             self.windows.recent.retain(|item| item != w);
             self.end_split_if_contains(w);
             self.windows.pending_resize.remove(w);

@@ -8,18 +8,32 @@ Install Rust, `pkg-config` and development libraries for DRM, EGL, GBM, GLES, li
 
 ```sh
 cargo build --release --locked
-./target/release/materialand --nested  # Run inside your current desktop
+./target/release/materialand --check-config
 ```
 
 Settings runs from the installed binary and needs Python 3.11 or newer, PyGObject and GTK 4 at runtime. Libadwaita provides optional layout support. The device pages use the tools installed on the PC, including `pactl`, `wpctl`, `nmcli`, `bluetoothctl` and `powerprofilesctl`. Optional editors are `pavucontrol`, `nm-connection-editor` and `blueman-manager`.
 
-To start a desktop session, run as your normal user from an active local TTY with logind or seatd:
+## First session from a TTY
+
+A desktop environment, display manager and running display server are optional.
+Use a normal user account on an active local TTY with logind or seatd. The
+machine needs a DRM/KMS driver, EGL/GLES support and access to the seat's input
+devices. Install a native Wayland terminal such as `foot` so `Super+Enter` works
+on the first login. Install `dbus-daemon` for the private session bus and
+notifications.
 
 ```sh
+./target/release/materialand --check
 ./target/release/materialand
 ```
 
-Use `./target/release/materialand --check` to inspect DRM connectors before launching.
+The first command probes the seat and DRM connectors without setting a mode.
+Look for a connected display with a usable mode. The second command starts
+the compositor directly. Press `Super+Enter` to open a terminal, then use
+`Super+S` → power menu → **Log out** to return to the TTY.
+
+Inside an existing graphical session, run `./target/release/materialand --nested`
+to try the desktop in a window.
 
 ## SDDM installation
 

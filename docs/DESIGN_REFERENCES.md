@@ -2,13 +2,12 @@
 
 ## Smart Dock desktop — 2026-12-01
 
-Bliss OS documents Smart Dock as a selectable default for desktop builds. The project uses that launcher as the reference for desktop navigation. The application menu opens above the left end of the taskbar, the calendar and quick settings above the system tray. Pixel-style clock geometry remains a desktop widget. The palette comes from the user's DMS export. [Bliss OS launcher options](https://docs.blissos.org/configuration/configuration-through-command-line-parameters/) · [Smart Dock screenshot](https://github.com/axel358/smartdock/blob/main/fastlane/metadata/android/en-US/images/phoneScreenshots/1.png)
+Bliss OS documents Smart Dock as a selectable default for desktop builds. The project uses that launcher as the reference for desktop navigation. The application menu opens above the left end of the taskbar, the calendar and quick settings above the system tray. Pixel-style clock geometry remains a desktop widget. The palette comes from the user's system palette export. [Bliss OS launcher options](https://docs.blissos.org/configuration/configuration-through-command-line-parameters/) · [Smart Dock screenshot](https://github.com/axel358/smartdock/blob/main/fastlane/metadata/android/en-US/images/phoneScreenshots/1.png)
 
 ## Earlier research — 2026-11-11
 
-The user replaced the previous exact-reconstruction goal with: reproduce Dank
-Material Shell, or research PixelOS online. This checkpoint covers the research
-alternative. It does not claim a completed DMS port or verified Pixel likeness.
+This checkpoint records the PixelOS research. Visual parity still needs a
+comparison against version-matched screenshots.
 Existing implementation and Full HD previews remain available.
 
 ## Distinguish the references
@@ -40,10 +39,10 @@ Implications for MateriaLand, not claims of implementation:
 - Compare interrupted gestures as well as settled screenshots. A spring constant
   or synthetic movie cannot demonstrate matching real-device motion.
 
-## DMS source reference
+## Material theme source reference
 
 The [original repository](https://github.com/AvengeMedia/DankMaterialShell) now
-redirects to Dux Shell. Keep the inspected DMS **v1.6.2** source separate from
+redirects to Dux Shell. Keep the inspected **v1.6.2** source separate from
 current Dux screenshots when making comparisons.
 
 [Theme.qml at v1.6.2](https://raw.githubusercontent.com/AvengeMedia/DankMaterialShell/v1.6.2/quickshell/Common/Theme.qml)
@@ -60,9 +59,9 @@ provides these logical-unit defaults/fallbacks; settings can override them:
 | State opacity, hover/focus/press/drag | 0.08 / 0.12 / 0.12 / 0.16 |
 
 These are not measured Full HD pixels or a universal animation prescription.
-Do not copy the values into the tablet layout wholesale: DMS has its own desktop
-composition and configurable appearance. A faithful DMS implementation requires
-the corresponding component sources and version-matched screenshots too.
+The reference shell has its own desktop composition and configurable appearance.
+Compare the corresponding component sources and version-matched screenshots
+before applying any of the values to the tablet layout.
 
 ## Verification boundary
 

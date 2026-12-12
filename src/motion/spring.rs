@@ -1,8 +1,10 @@
+/// Analytic solution of x″ + 2ζω x′ + ω²(x − target) = 0 for unit mass.
+/// Keep subpixel displacements between frames, even at desktop coordinates.
 #[derive(Clone, Copy, Debug)]
 pub struct Spring {
-    value: f32,
+    value: f64,
     target: f32,
-    velocity: f32,
+    velocity: f64,
     stiffness: f32,
     damping: f32,
 }
@@ -11,7 +13,7 @@ impl Spring {
     /// A spring that has settled at `value`.
     pub fn at(value: f32, stiffness: f32, damping_ratio: f32) -> Self {
         Self {
-            value,
+            value: f64::from(value),
             target: value,
             velocity: 0.0,
             stiffness,
@@ -50,18 +52,25 @@ impl Spring {
         )
     }
 
+    pub fn ripple() -> Self {
+        // At critical damping the remaining distance is (1 + ωt) exp(−ωt).
+        // ωt ≈ 6.638 gives 99% expansion at the configured response time.
+        let omega = 6.638 / crate::config::design().motion.ripple_duration;
+        Self::at(0.0, omega * omega, 1.0)
+    }
+
     #[cfg(test)]
     pub(crate) fn velocity(&self) -> f32 {
-        self.velocity
+        self.velocity as f32
     }
 
     pub fn value(&self) -> f32 {
-        self.value
+        self.value as f32
     }
 
     /// True once the spring has effectively reached its target.
     pub fn settled(&self) -> bool {
-        (self.value - self.target).abs() < 1e-3 && self.velocity.abs() < 1e-3
+        (self.value - f64::from(self.target)).abs() < 1e-3 && self.velocity.abs() < 1e-3
     }
 
     pub fn set_target(&mut self, target: f32) {
@@ -94,13 +103,17 @@ impl Spring {
 
     /// Carry measured drag velocity into the released spring (units per second).
     pub fn set_velocity(&mut self, velocity: f32) {
-        self.velocity = if velocity.is_finite() { velocity } else { 0.0 };
+        self.velocity = if velocity.is_finite() {
+            f64::from(velocity)
+        } else {
+            0.0
+        };
     }
 
     /// Set a stable value without simulating intermediate frames. Used when
     /// the user enables Material 3's reduced-motion accessibility preference.
     pub fn snap(&mut self, value: f32) {
-        self.value = value;
+        self.value = f64::from(value);
         self.target = value;
         self.velocity = 0.0;
     }
@@ -113,6 +126,9 @@ impl Spring {
     /// Analytic damped motion: equal elapsed time produces the same pose at
     /// every refresh rate, including irregular frame intervals.
     pub fn step(&mut self, dt: f32) -> bool {
+        if self.value == f64::from(self.target) && self.velocity == 0.0 {
+            return false;
+        }
         if !dt.is_finite() || dt <= 0.0 {
             return !self.settled();
         }
@@ -120,8 +136,8 @@ impl Spring {
         // stability clamp. Dropping elapsed time would slow the animation down
         // exactly when the compositor is already missing frames.
         let t = f64::from(dt);
-        let x = f64::from(self.value - self.target);
-        let v = f64::from(self.velocity);
+        let x = self.value - f64::from(self.target);
+        let v = self.velocity;
         let a = f64::from(self.damping) / 2.0;
         let k = f64::from(self.stiffness);
         let discriminant = a * a - k;
@@ -148,10 +164,10 @@ impl Spring {
             let e2 = (r2 * t).exp();
             (c1 * e1 + c2 * e2, r1 * c1 * e1 + r2 * c2 * e2)
         };
-        self.value = self.target + x as f32;
-        self.velocity = v as f32;
+        self.value = f64::from(self.target) + x;
+        self.velocity = v;
         if self.settled() {
-            self.value = self.target;
+            self.value = f64::from(self.target);
             self.velocity = 0.0;
             return false;
         }

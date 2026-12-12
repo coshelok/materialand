@@ -334,11 +334,7 @@ fn scrolled_shade_hits_exactly_one_offset_and_keeps_header_out_of_tiles() {
     state.shell.set_reduce_motion(true);
     state.shell.set_quick_settings_open(true);
     state.shell.shade_scroll = 84.0;
-    let r = shell::quick_setting_tile_rect(
-        1920.0,
-        1080.0,
-        shell::quick_action_index(QuickAction::ReduceMotion),
-    );
+    let r = shell::quick_setting_tile_rect(1920.0, 1080.0, QuickAction::ReduceMotion).unwrap();
     let point = (
         f64::from(r.x + r.w / 2.0),
         f64::from(r.y + r.h / 2.0 - state.shell.shade_scroll),
@@ -418,6 +414,7 @@ fn shortcut_drag_moves_icon_without_launching_on_release() {
         exec: "/does/not/exist".into(),
         icon: "apps".into(),
         terminal: false,
+        actions: Default::default(),
         desktop_file: None,
     };
     state.shell.toggle_home_app(app.clone()).unwrap();
@@ -525,11 +522,7 @@ fn tablet_shade_routes_both_columns_without_dismissing_or_switching_pages() {
     state.shell.notifications_open = true;
     state.shell.set_quick_settings_open(true);
     let (w, h) = (1920.0, 1080.0);
-    let tile = shell::quick_setting_tile_rect(
-        w,
-        h,
-        shell::quick_action_index(shell::QuickAction::Settings),
-    );
+    let tile = shell::quick_setting_tile_rect(w, h, shell::QuickAction::Settings).unwrap();
     let pos = (
         f64::from(tile.x + tile.w / 2.0),
         f64::from(tile.y + tile.h / 2.0),
@@ -804,15 +797,20 @@ fn taskbar_works_in_recents_and_pin_menu_has_two_distinct_actions() {
     let app = state.shell.terminal_app.clone();
     let pinned = state.shell.is_pinned(&app);
     state.open_overview();
-    state.shell.open_app_menu(app.clone(), point);
-    let menu = shell::app_menu_rect(1920.0, 1080.0, point);
-    let pin = shell::app_menu_button(menu);
-    let home = shell::app_menu_home_button(menu);
+    state.show_app_menu(app.clone(), point);
+    let menu = state
+        .shell
+        .app_menu
+        .as_ref()
+        .unwrap()
+        .layout(1920.0, 1080.0);
+    let pin = menu.button(0);
+    let home = menu.button(1);
     assert!(pin.bottom() <= home.y);
     let point = (f64::from(pin.x + 8.0), f64::from(pin.y + 8.0)).into();
     assert!(matches!(
         target::target(&state, point),
-        target::Target::Shell(target::Control::PinMenu)
+        target::Target::Shell(target::Control::AppMenu(0))
     ));
     test_key(&mut state, 116, true); // Down
     test_key(&mut state, 116, false);
@@ -820,7 +818,7 @@ fn taskbar_works_in_recents_and_pin_menu_has_two_distinct_actions() {
     test_key(&mut state, 111, true); // Up
     test_key(&mut state, 111, false);
     assert_eq!(state.shell.app_menu.as_ref().unwrap().selected, 0);
-    state.shell.press_pin = true;
+    state.shell.app_menu.as_mut().unwrap().pressed = Some(0);
     finish_compositor_press(&mut state, point);
     assert_eq!(state.shell.is_pinned(&app), !pinned);
 }
@@ -905,4 +903,174 @@ fn tablet_home_indicator_returns_from_overlays_only_on_matching_release() {
     target::press(&mut state, target::Control::Top(TopAction::Home), point);
     finish_compositor_press(&mut state, point);
     assert!(!state.overview.open);
+}
+
+#[test]
+fn sound_tile_opens_outputs_and_back_unwinds_one_layer_at_a_time() {
+    // The global layout is shared with tablet tests. Isolate Smart Dock.
+    const FIXTURE: &str = "MATERIALAND_SOUND_TILE_TEST";
+    if std::env::var_os(FIXTURE).is_none() {
+        let result = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("--exact")
+            .arg(std::thread::current().name().unwrap())
+            .env(FIXTURE, "1")
+            .status()
+            .unwrap();
+        assert!(result.success());
+        return;
+    }
+    let (_display, mut state) = tablet_state();
+    config::install_design(config::Design::default());
+    state.shell.set_reduce_motion(true);
+    for (w, h) in [(1920.0, 1080.0), (1366.0, 768.0)] {
+        state.display.size = (w as i32, h as i32).into();
+        let custom = w == 1366.0;
+        if custom {
+            let mut design = config::Design::default();
+            design.smart_dock.tiles = vec![QuickAction::Sound, QuickAction::Bluetooth];
+            config::install_design(design);
+        }
+        navigation::open_shade(&mut state, true);
+        let center =
+            |r: shell::RectF| Point::from((f64::from(r.x + r.w / 2.), f64::from(r.y + r.h / 2.)));
+        let sound = shell::quick_setting_tile_rect(w, h, QuickAction::Sound).unwrap();
+        if custom {
+            assert!(shell::quick_setting_tile_rect(w, h, QuickAction::Wifi).is_none());
+            let panel = shell::quick_settings_rect(w, h);
+            assert_eq!(sound.y, panel.y + shell::quick_tiles_top());
+            assert_eq!(sound.x, panel.x + config::design().quick_settings.padding);
+            let arrow = (
+                f64::from(sound.right() - 12.),
+                f64::from(sound.bottom() - 16.),
+            )
+                .into();
+            assert!(matches!(
+                target::target(&state, arrow),
+                target::Target::Shell(target::Control::Quick(QuickAction::Sound))
+            ));
+            let bt = shell::quick_setting_tile_rect(w, h, QuickAction::Bluetooth).unwrap();
+            let arrow = (f64::from(bt.right() - 12.), f64::from(bt.bottom() - 16.)).into();
+            assert!(matches!(
+                target::target(&state, arrow),
+                target::Target::Shell(target::Control::ConnectionPage(QuickAction::Bluetooth))
+            ));
+        }
+        let position = center(sound);
+        assert!(matches!(
+            target::target(&state, position),
+            target::Target::Shell(target::Control::Quick(QuickAction::Sound))
+        ));
+        target::press(
+            &mut state,
+            target::Control::Quick(QuickAction::Sound),
+            position,
+        );
+        actions::finish_compositor_press(&mut state, position);
+        assert_eq!(state.shell.connection_page, Some(QuickAction::Sound));
+        state.shell.sound.outputs = vec![crate::system::audio::Output {
+            name: "usb".into(),
+            description: "Headphones".into(),
+        }];
+        let rect = shell::quick_settings_rect(w, h);
+        let row = |offset: f32| {
+            Point::from((
+                f64::from(rect.x + 98.),
+                f64::from(rect.y + shell::connection_content_top() + offset),
+            ))
+        };
+        assert!(matches!(
+            target::target(&state, row(16.)),
+            target::Target::Shell(target::Control::ConnectionSettings)
+        ));
+        assert!(matches!(
+            target::target(&state, row(76.)),
+            target::Target::Shell(target::Control::Connection(0))
+        ));
+        assert!(matches!(
+            target::target(&state, center(shell::shade_page_button(w, h))),
+            target::Target::Shell(target::Control::ShadePage)
+        ));
+        state.shell.set_power_open(true);
+        assert!(navigation::back(&mut state));
+        assert_eq!(state.shell.connection_page, Some(QuickAction::Sound));
+        assert!(!state.shell.power_open);
+        state.shell.shade_scroll = 15.;
+        assert!(navigation::back(&mut state));
+        assert!(state.shell.connection_page.is_none());
+        assert_eq!(state.shell.shade_scroll, 0.);
+        assert!(state.shell.quick_settings_open);
+        use crate::system::media::{Command, Player};
+        state.shell.player = Some(Player {
+            enabled: [true; 3],
+            ..Default::default()
+        });
+        let panel = shell::quick_settings_rect(w, h);
+        let play = (
+            f64::from(panel.right() - config::design().quick_settings.padding - 8. - 1.5 * 48.),
+            f64::from(panel.y + shell::quick_tiles_top() + 48.),
+        )
+            .into();
+        assert!(matches!(
+            target::target(&state, play),
+            target::Target::Shell(target::Control::Media(Command::PlayPause))
+        ));
+        state.shell.player.as_mut().unwrap().enabled[1] = false;
+        assert!(!matches!(
+            target::target(&state, play),
+            target::Target::Shell(target::Control::Media(_) | target::Control::Quick(_))
+        ));
+        let shifted = shell::RectF {
+            y: sound.y + state.shell.tile_inset(),
+            ..sound
+        };
+        assert!(matches!(
+            target::target(&state, center(shifted)),
+            target::Target::Shell(target::Control::Quick(QuickAction::Sound))
+        ));
+        state.shell.player = None;
+        assert!(navigation::back(&mut state));
+        assert!(!state.shell.quick_settings_open);
+        assert!(!navigation::back(&mut state));
+    }
+}
+
+#[test]
+fn app_menu_scroll_and_keyboard_share_bounded_rows_with_pointer_hits() {
+    let (_display, mut state) = tablet_state();
+    let mut app = state.shell.terminal_app.clone();
+    app.actions = (0..20)
+        .map(|i| config::DesktopAction {
+            name: format!("Open another very long named document {i}"),
+            args: vec!["unused".into()],
+        })
+        .collect();
+    state.display.size = (480, 360).into();
+    state.show_app_menu(app, (476., 351.).into());
+    let layout = state.shell.app_menu.as_ref().unwrap().layout(480., 360.);
+    assert!(layout.rect.right() <= 480. && layout.rect.bottom() <= 360.);
+    assert!(layout.rows.len() < 22 && layout.rows.start == 0);
+    for row in layout.rows.clone() {
+        let r = layout.button(row);
+        assert!(r.bottom() <= layout.rect.bottom());
+        let pt = (f64::from(r.x + 18.), f64::from(r.y + 18.)).into();
+        assert!(
+            matches!(target::target(&state,pt),target::Target::Shell(target::Control::AppMenu(i)) if i==row)
+        );
+    }
+    let menu = state.shell.app_menu.as_mut().unwrap();
+    menu.scroll(84., 480., 360.);
+    assert_eq!(menu.layout(480., 360.).rows.start, 1);
+    test_key(&mut state, 115, true); // End
+    test_key(&mut state, 115, false);
+    let menu = state.shell.app_menu.as_ref().unwrap();
+    assert_eq!(menu.selected, 21);
+    assert_eq!(menu.layout(480., 360.).rows.end, 22);
+    assert!(menu.layout(480., 200.).rows.contains(&menu.selected));
+    assert!(state
+        .shell
+        .render_app_menu(&state.theme, &mut state.fonts, 480., 360., None)
+        .is_some());
+    test_key(&mut state, 9, true); // Escape
+    test_key(&mut state, 9, false);
+    assert!(state.shell.app_menu.is_none());
 }

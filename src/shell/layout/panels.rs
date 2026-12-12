@@ -125,7 +125,15 @@ pub fn quick_settings_rect(win_w: f32, win_h: f32) -> RectF {
         let width = (win_w - 2.0 * gap).clamp(1.0, 540.0);
         let bottom = (win_h - bottom_inset() - gap).max(1.0);
         let qs = &design.quick_settings;
-        let content = quick_tiles_top() + 3.0 * qs.tile_height + 2.0 * qs.tile_gap + qs.padding;
+        // The same card must also fit a notification and its fixed footer.
+        let rows = design
+            .smart_dock
+            .tiles
+            .len()
+            .div_ceil(quick_columns(width))
+            .max(2) as f32;
+        let content =
+            quick_tiles_top() + rows * qs.tile_height + (rows - 1.) * qs.tile_gap + qs.padding;
         let height = (bottom - gap).clamp(1.0, content.max(1.0));
         return RectF {
             x: win_w - gap - width,
@@ -187,27 +195,33 @@ pub fn shade_contains(w: f32, h: f32, pos: Point<f64, Logical>) -> bool {
         || (shade_split(w) && notification_panel(w, h).contains_rounded(pos, shade_radius()))
 }
 
-pub fn quick_setting_tile(rect: RectF, index: usize, progress: f32) -> RectF {
-    let design = crate::config::design();
-    let _ = progress;
+/// Drawing and hit testing use the same slot. A hidden tile has no target.
+pub fn quick_setting_tile(rect: RectF, action: QuickAction) -> Option<RectF> {
+    let design = config::design();
+    let slot = match design.navigation.mode.as_str() {
+        "smart_dock" => design.smart_dock.tiles.iter().position(|&a| a == action)?,
+        "tablet" => match action {
+            QuickAction::Wifi => 0,
+            QuickAction::Bluetooth => 1,
+            QuickAction::Settings => 2,
+            QuickAction::NightLight => 3,
+            QuickAction::ReduceMotion => 4,
+            QuickAction::Brightness | QuickAction::Sound => return None,
+        },
+        _ if action == QuickAction::Sound => return None,
+        _ => quick_action_index(action),
+    };
+    Some(tile_slot(rect, slot))
+}
+
+fn tile_slot(rect: RectF, index: usize) -> RectF {
+    let design = config::design();
     let columns = quick_columns(rect.w);
     let tile_w = ((rect.w
         - 2.0 * design.quick_settings.padding
         - (columns - 1) as f32 * design.quick_settings.tile_gap)
         / columns as f32)
         .max(1.0);
-    let index = if tablet_mode() {
-        match index {
-            4 => 0,
-            5 => 1,
-            0 => 2,
-            1 => 3,
-            2 => 4,
-            _ => 5,
-        }
-    } else {
-        index
-    };
     let tile_h = design.quick_settings.tile_height;
     let x = rect.x
         + design.quick_settings.padding
@@ -224,41 +238,18 @@ pub fn quick_setting_tile(rect: RectF, index: usize, progress: f32) -> RectF {
 }
 
 /// Screen rectangle of one quick-settings tile at rest.
-pub fn quick_setting_tile_rect(win_w: f32, win_h: f32, index: usize) -> RectF {
-    quick_setting_tile(quick_settings_rect(win_w, win_h), index, 1.0)
+pub fn quick_setting_tile_rect(win_w: f32, win_h: f32, action: QuickAction) -> Option<RectF> {
+    quick_setting_tile(quick_settings_rect(win_w, win_h), action)
 }
 
-pub fn quick_tile_visible(action: QuickAction) -> bool {
-    action != QuickAction::Brightness || !tablet_mode()
-}
-
-pub fn quick_settings_hit(
-    win_w: f32,
-    win_h: f32,
-    pos: Point<f64, Logical>,
-    progress: f32,
-) -> Option<QuickAction> {
+pub fn quick_settings_hit(win_w: f32, win_h: f32, pos: Point<f64, Logical>) -> Option<QuickAction> {
     let rect = quick_settings_rect(win_w, win_h);
-    let actions = [
-        QuickAction::Settings,
-        QuickAction::NightLight,
-        if smart_dock() {
-            QuickAction::Sound
-        } else {
-            QuickAction::ReduceMotion
-        },
-        QuickAction::Brightness,
-        QuickAction::Wifi,
-        QuickAction::Bluetooth,
-    ];
-    actions
-        .iter()
-        .enumerate()
-        .filter(|(_, action)| quick_tile_visible(**action))
-        .find_map(|(i, action)| {
-            quick_setting_tile(rect, i, progress)
+    crate::shell::quick_settings::tiles()
+        .into_iter()
+        .find_map(|(_, _, action)| {
+            quick_setting_tile(rect, action)?
                 .contains(pos)
-                .then_some(*action)
+                .then_some(action)
         })
 }
 
@@ -364,7 +355,7 @@ pub fn palette_top(_width: f32) -> f32 {
 pub fn shade_style_button(rect: RectF) -> RectF {
     let d = &config::design().quick_settings;
     if tablet_mode() {
-        return quick_setting_tile(rect, quick_action_index(QuickAction::Brightness), 1.0);
+        return tile_slot(rect, 5);
     }
     RectF {
         x: rect.x + d.padding,
@@ -375,14 +366,14 @@ pub fn shade_style_button(rect: RectF) -> RectF {
         h: 56.0,
     }
 }
-pub fn shade_scroll_max(w: f32, h: f32) -> f32 {
+pub fn shade_scroll_max(w: f32, h: f32, inset: f32) -> f32 {
     let card = quick_settings_rect(w, h);
     let end = if smart_dock() {
-        quick_setting_tile(card, 5, 1.0).bottom()
+        tile_slot(card, config::design().smart_dock.tiles.len() - 1).bottom()
     } else {
         shade_style_button(card).bottom()
     };
-    (end + config::design().quick_settings.padding - card.bottom()).max(0.0)
+    (end + inset + config::design().quick_settings.padding - card.bottom()).max(0.0)
 }
 pub fn shade_header_hit(w: f32, h: f32, pos: Point<f64, Logical>) -> Option<TopAction> {
     let r = quick_settings_rect(w, h);

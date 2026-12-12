@@ -1,19 +1,19 @@
 # MateriaLand
 
 An Android-inspired Wayland desktop for Linux, built with Rust and Smithay.
-Its default desktop follows Bliss OS Smart Dock, with Material colors from [Dank Material Shell](https://github.com/Ali-SZ/DankMaterialShell).
+Its default desktop follows Bliss OS Smart Dock, with Material colors from the system palette.
 
 [What's new in 0.7.0](docs/RELEASE_NOTES.md) · [Install](docs/INSTALLATION.md) · [Controls](docs/USAGE.md) · [Configure](docs/CONFIGURATION.md)
 
 | Smart Dock desktop | Settings |
 | --- | --- |
-| ![Smart Dock with the clock, desktop shortcuts and bottom taskbar](docs/images/smart-dock-home.png) | ![Settings opened from the system tray](docs/images/smart-dock-settings.png) |
+| ![Smart Dock with the clock, desktop shortcuts and bottom taskbar](docs/images/smart-dock-home.png) | ![Appearance settings with system and local palettes](docs/images/smart-dock-settings.png) |
 
-Full HD captures of the release binary running in a nested Wayland session.
+Captured in nested Wayland sessions. [Customize Quick Settings tiles](docs/images/smart-dock-tiles.png).
 
 - Launch and pin apps on the left of the taskbar. Open notifications, radios and the calendar on the right.
 - Resizable apps open maximized above the taskbar. Fullscreen clients use the entire output.
-- Open **Settings** in the shade or app menu to configure the shell and PC devices. DMS supplies light and dark colors through its local export.
+- Open **Settings** in the shade or app menu to configure the shell and PC devices. The system palette supplies light and dark colors through its local export.
 
 <details>
 <summary><strong>See tablet-mode spring motion</strong> — open, rebound, and reverse</summary>
@@ -32,10 +32,10 @@ Install Rust and the [native build dependencies](docs/INSTALLATION.md#build-and-
 
 ```sh
 cargo build --release --locked
-./target/release/materialand --nested
+./target/release/materialand --check-config
 ```
 
-For a standalone desktop session, follow the [SDDM or TTY setup](docs/INSTALLATION.md).
+Start `./target/release/materialand` from an [active local TTY](docs/INSTALLATION.md#first-session-from-a-tty) or use `./target/release/materialand --nested` inside a running desktop. [SDDM installation](docs/INSTALLATION.md#sddm-installation) is optional.
 
 | Start here | Shortcut |
 | --- | --- |

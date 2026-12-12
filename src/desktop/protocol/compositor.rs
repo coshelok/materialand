@@ -45,6 +45,7 @@ impl CompositorHandler for State {
                 if !self.window_props(&window).minimized {
                     if self.windows.space.element_location(&window).is_none() {
                         self.overview.close(self.shell.reduce_motion);
+                        self.shell.dock_items.take();
                         let location = self
                             .initial_tablet_location(&window)
                             .unwrap_or_else(|| self.next_location());
@@ -60,6 +61,9 @@ impl CompositorHandler for State {
                     self.reconcile_window_placement(&window);
                 }
             } else {
+                if self.windows.space.element_location(&window).is_some() {
+                    self.shell.dock_items.take();
+                }
                 self.windows.space.unmap_elem(&window);
                 self.shell.on_window_destroyed(&window);
                 self.windows.pending_mode.remove(&window);

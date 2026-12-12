@@ -40,6 +40,7 @@ mod tests {
             exec: name.into(),
             icon: String::new(),
             terminal: false,
+            actions: Default::default(),
             desktop_file: Some(format!("/apps/{name}.desktop").into()),
         }
     }

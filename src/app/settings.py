@@ -13,6 +13,7 @@ import tomllib
 import gi
 
 gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, Gio, GLib, Gtk
 
 try:
@@ -28,19 +29,52 @@ PAGES = {
     "Desktop & apps": ("home", "launcher", "apps", "app_menu"),
     "Windows": ("window", "overview", "split"),
     "Keyboard & pointer": ("shortcuts", "input", "cursor", "drag"),
-    "Motion": ("motion", "easing"),
+    "Motion": ("motion",),
     "Notifications & controls": ("notifications", "shade", "quick_settings", "calendar", "power", "brightness"),
     "Advanced": ("shape", "state", "shadow", "floating_dock", "switch", "topbar", "panels"),
 }
 SYSTEM = ("Displays", "Sound", "Network", "Bluetooth", "Power")
 CHOICES = {
-    "appearance.palette_source": ["dms", "local"],
-    "appearance.dms_mode": ["auto", "light", "dark"],
+    "appearance.palette_source": ["system", "local"],
+    "appearance.color_mode": ["auto", "light", "dark"],
     "appearance.theme": ["dark", "light"],
     "appearance.variant": ["Tonal spot", "Vibrant", "Expressive", "Content", "Fidelity", "Rainbow", "Fruit salad", "Neutral", "Monochrome"],
     "navigation.mode": ["smart_dock", "tablet", "desktop"],
     "navigation.visual_profile": ["custom", "pixel_tablet_2025"],
 }
+SETTING_NAMES = {
+    "navigation.mode": "Desktop layout", "appearance.color_mode": "Color mode", "appearance.palette_source": "Color source",
+    "smart_dock.tiles": "Quick settings tiles",
+    "appearance.theme": "Local color mode", "appearance.seed": "Local seed color",
+    "appearance.variant": "Local palette variant", "smart_dock.tray": "System tray order",
+}
+SETTING_HINTS = {
+    "appearance.palette_source": "Use the system palette or generate colors from a local seed.",
+    "appearance.color_mode": "Follow the system or choose a light or dark palette.",
+    "appearance.theme": "Used for local colors or when the system palette is unavailable.",
+    "appearance.variant": "Choose how the seed color shapes the local palette.",
+    "appearance.seed": "Enter a hex color such as #6750A4 or leave empty to sample the wallpaper.",
+    "appearance.reduce_motion": "Skip transitions and spring effects.",
+}
+ORDERED_CONTROLS = {
+    "smart_dock.tiles": {
+        "settings": "Settings", "night_light": "Night light", "sound": "Sound",
+        "brightness": "Brightness", "wifi": "Wi-Fi", "bluetooth": "Bluetooth",
+    },
+    "smart_dock.tray": {
+        "notifications": "Notifications", "wifi": "Wi-Fi", "bluetooth": "Bluetooth",
+        "battery": "Battery", "clock": "Clock",
+    },
+}
+CHOICE_NAMES = {"smart_dock": "Smart Dock", "tablet": "Tablet", "desktop": "Classic desktop", "system": "System palette", "local": "Local palette"}
+
+
+def setting_name(key):
+    return SETTING_NAMES.get(key, key.split(".")[-1].replace("_", " ").capitalize())
+
+
+def choice_name(choice):
+    return CHOICE_NAMES.get(choice, choice.capitalize())
 
 
 def rpc(op, **args):
@@ -93,9 +127,16 @@ class Settings(Gtk.Application):
 
     def do_command_line(self, invocation):
         args = invocation.get_arguments()
-        self.page = args[1] if len(args)>1 and args[1] in (*PAGES,*SYSTEM) else "Appearance"
+        # Presenting the first window can select the first sidebar row.
+        # Keep the requested page independent of those selection callbacks.
+        destination = args[1] if len(args) > 1 else "Appearance"
         self.activate()
-        self.open_page(self.page)
+        if destination in (*PAGES, *SYSTEM):
+            self.open_page(destination)
+        else:
+            self.open_page("Appearance")
+            self.search.set_text(destination)
+            self.render()
         return 0
 
     def do_activate(self):
@@ -169,7 +210,12 @@ class Settings(Gtk.Application):
         if self.palette == colors:
             return
         self.palette = colors
-        Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", colors["dark"])
+        settings = Gtk.Settings.get_default()
+        if settings.find_property("gtk-interface-color-scheme"):
+            scheme = Gtk.InterfaceColorScheme.DARK if colors["dark"] else Gtk.InterfaceColorScheme.LIGHT
+            settings.set_property("gtk-interface-color-scheme", scheme)
+        else:
+            settings.set_property("gtk-application-prefer-dark-theme", colors["dark"])
         css = """window, headerbar { background: %(background)s; color: %(on_surface)s; }
         .navigation-sidebar { background: %(sidebar)s; padding: 8px; }
         .navigation-sidebar row:selected, switch:checked { background: %(accent)s; color: %(on_accent)s; }
@@ -225,17 +271,46 @@ class Settings(Gtk.Application):
             self.refresh()
         self.background(update, saved, lambda: self.window.set_sensitive(True))
 
+    def ordered_controls(self, key, visible):
+        labels = ORDERED_CONTROLS[key]
+        hint = "Smart Dock · Use the arrows to reorder visible items. New items appear last."
+        self.row(setting_name(key), button("Reset", lambda: self.save(key)), hint)
+
+        def move(index, step):
+            updated = visible.copy()
+            other = index + step
+            updated[index], updated[other] = updated[other], updated[index]
+            self.save(key, json.dumps(updated))
+
+        def toggle(_control, enabled, item):
+            updated = visible + [item] if enabled else [v for v in visible if v != item]
+            self.save(key, json.dumps(updated))
+            return True
+
+        for i, item in enumerate(visible + [v for v in labels if v not in visible]):
+            active = i < len(visible)
+            row = self.row(labels[item])
+            if active:
+                for step, arrow, direction in [(-1, "↑", "up"), (1, "↓", "down")]:
+                    control = button(arrow, partial(move, i, step))
+                    control.set_tooltip_text(f"Move {labels[item]} {direction}")
+                    control.set_sensitive(0 <= i + step < len(visible))
+                    row.append(control)
+            switch = Gtk.Switch(active=active, valign=Gtk.Align.CENTER)
+            if active and key == "smart_dock.tiles" and len(visible) == 1:
+                switch.set_sensitive(False)
+                switch.set_tooltip_text("Keep at least one tile visible")
+            switch.connect("state-set", toggle, item)
+            row.append(switch)
+
     def editor(self, key, value):
-        names = {
-            "navigation.mode": "Desktop layout", "appearance.dms_mode": "DMS color mode",
-            "appearance.theme": "Local color mode", "appearance.seed": "Local seed color",
-            "appearance.variant": "Local palette variant", "smart_dock.tray": "System tray order",
-        }
-        name = names.get(key, key.split(".")[-1].replace("_", " ").capitalize())
+        if key in ORDERED_CONTROLS:
+            self.ordered_controls(key, value)
+            return
+        name = setting_name(key)
         if key in CHOICES:
             choices = CHOICES[key]
-            labels = {"smart_dock": "Smart Dock", "tablet": "Tablet", "desktop": "Classic desktop", "dms": "DMS"}
-            control = Gtk.DropDown.new_from_strings([labels.get(choice, choice.capitalize()) for choice in choices])
+            control = Gtk.DropDown.new_from_strings([choice_name(choice) for choice in choices])
             control.set_selected(next((i for i,s in enumerate(choices) if s.lower()==str(value).lower()), 0))
             control.connect("notify::selected", lambda w,*_: self.save(key,json.dumps(choices[w.get_selected()])))
         elif isinstance(value, bool):
@@ -246,7 +321,7 @@ class Settings(Gtk.Application):
             control.set_text(value if isinstance(value,str) else json.dumps(value))
             control.connect("activate",lambda w: self.save(key,json.dumps(w.get_text()) if isinstance(value,str) else w.get_text()))
             control.set_tooltip_text("Press Enter to apply")
-        box = self.row(name, control, self.hints.get(key, key))
+        box = self.row(name, control, SETTING_HINTS.get(key, self.hints.get(key)))
         box.set_tooltip_text(key)
         reset = button("↶", lambda: self.save(key))
         reset.set_tooltip_text("Restore default")
@@ -264,13 +339,15 @@ class Settings(Gtk.Application):
             self.system(self.page)
             return
         if not query and self.page == "Appearance":
-            self.row("Material colors", subtitle="DMS follows the desktop export. Local uses the palette seed and variant.")
+            self.row("Material colors", subtitle="Changes apply immediately to the desktop and Settings.")
         if not query and self.page == "Keyboard & pointer":
             self.row("Hardware input", subtitle="Device options apply on reconnect in a direct session.")
         if not query and self.page=="Taskbar":
             self.row("Pinned applications", button("Manage", self.manage_pins))
             if "navigation.mode" in self.values:
                 self.editor("navigation.mode", self.values["navigation.mode"])
+        if not query and self.page == "Notifications & controls" and "smart_dock.tiles" in self.values:
+            self.editor("smart_dock.tiles", self.values["smart_dock.tiles"])
         groups = PAGES.get(self.page, ())
         last_section = None
         def section_order(item):
@@ -278,6 +355,8 @@ class Settings(Gtk.Application):
             return groups.index(root) if root in groups else len(groups)
 
         for key, value in sorted(self.values.items(), key=section_order):
+            if not query and key == "smart_dock.tiles":
+                continue
             if not query and self.page == "Taskbar" and key == "navigation.mode":
                 continue
             if not query and self.values.get("navigation.mode") == "smart_dock" and key in {
@@ -290,7 +369,10 @@ class Settings(Gtk.Application):
             if "legacy" in hint.lower() and "unused" in hint.lower():
                 continue
             if query:
-                if query not in (key.replace("_", " ") + " " + hint).lower():
+                terms = [key.replace("_", " "), setting_name(key), SETTING_HINTS.get(key, hint)]
+                terms.extend(ORDERED_CONTROLS.get(key, {}).values())
+                terms.extend(choice_name(choice) for choice in CHOICES.get(key, ()))
+                if query not in " ".join(terms).lower():
                     continue
             elif section.split(".")[0] not in groups:
                 continue
@@ -366,21 +448,23 @@ class Settings(Gtk.Application):
             load(lambda:rpc("display"),show)
         elif page=="Sound":
             self.row("Audio devices",subtitle="Changes affect the host audio session.")
-            def audio():
-                devices=json.loads(command("pactl","-f","json","list","sinks"))
-                return devices,command("pactl","get-default-sink"),command("wpctl","get-volume","@DEFAULT_AUDIO_SINK@")
-            def show_audio(data):
-                devices,default,volume=data
-                choose("Output",[(d["description"],d["name"]) for d in devices],default,lambda v:command("pactl","set-default-sink",v))
+            def devices(kind, default):
+                entries = json.loads(command("pactl", "-f", "json", "list", kind))
+                names = [(d.get("description") or d["name"], d["name"]) for d in entries]
+                return names, command("pactl", default) if names else ""
+
+            def volume_control(volume):
                 scale=Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL,0,100,1)
                 scale.set_size_request(150,-1)
                 scale.set_value(min(100,round(float(volume.split()[1])*100)))
                 self.row("Volume",scale).append(button("Apply",lambda:act(partial(command,"wpctl","set-volume","@DEFAULT_AUDIO_SINK@",f"{int(scale.get_value())}%"))))
-            load(audio,show_audio)
-            def inputs():
-                devices = json.loads(command("pactl", "-f", "json", "list", "sources"))
-                return [(d["description"], d["name"]) for d in devices], command("pactl", "get-default-source")
-            load(inputs, lambda result: choose("Input", *result, lambda name: command("pactl", "set-default-source", name)))
+
+            load(lambda: devices("sinks", "get-default-sink"),
+                 lambda result: choose("Output", *result, lambda name: command("pactl", "set-default-sink", name)))
+            if shutil.which("wpctl"):
+                load(lambda: command("wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"), volume_control)
+            load(lambda: devices("sources", "get-default-source"),
+                 lambda result: choose("Input", *result, lambda name: command("pactl", "set-default-source", name)))
             external("Profiles and per-app volume", "pavucontrol")
         elif page=="Network":
             self.row("NetworkManager",subtitle="Changes affect the host network.")

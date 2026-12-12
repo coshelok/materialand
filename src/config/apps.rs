@@ -1,5 +1,11 @@
 //! Application discovery and desktop-entry parsing.
 use super::*;
+#[derive(Clone, Debug)]
+pub struct DesktopAction {
+    pub name: String,
+    pub(crate) args: Vec<String>,
+}
+
 /// A launchable application parsed from a `.desktop` file.
 #[derive(Clone, Debug)]
 pub struct AppEntry {
@@ -7,6 +13,7 @@ pub struct AppEntry {
     pub exec: String,
     pub icon: String,
     pub terminal: bool,
+    pub actions: std::sync::Arc<[DesktopAction]>,
     /// Originating desktop-entry file, used by the `%k` Exec field code.
     pub desktop_file: Option<PathBuf>,
 }
@@ -23,7 +30,12 @@ impl AppEntry {
         )
     }
     pub fn command_in_terminal(&self, terminal: &[String]) -> Vec<String> {
-        let args = self.command();
+        self.wrap_command(self.command(), terminal)
+    }
+    pub fn action_command(&self, index: usize, terminal: &[String]) -> Option<Vec<String>> {
+        Some(self.wrap_command(self.actions.get(index)?.args.clone(), terminal))
+    }
+    fn wrap_command(&self, args: Vec<String>, terminal: &[String]) -> Vec<String> {
         if self.terminal {
             super::terminal::wrap(terminal, args)
         } else {
@@ -106,6 +118,14 @@ pub fn scan_apps() -> Vec<AppEntry> {
             exec: format!("\"{escaped}\" --settings"),
             icon: "preferences-system".into(),
             terminal: false,
+            actions: [DesktopAction {
+                name: "Sound".into(),
+                args: vec![
+                    exe.to_string_lossy().into_owned(),
+                    "--sound-settings".into(),
+                ],
+            }]
+            .into(),
             desktop_file: Some("org.materialand.Settings.desktop".into()),
         });
     }
@@ -116,6 +136,7 @@ pub fn scan_apps() -> Vec<AppEntry> {
 pub(super) fn parse_desktop(path: &Path) -> Option<AppEntry> {
     let text = std::fs::read_to_string(path).ok()?;
     let mut in_entry = false;
+    let mut action_ids = "";
     let mut name = None;
     let mut exec = None;
     let mut icon = String::new();
@@ -139,6 +160,7 @@ pub(super) fn parse_desktop(path: &Path) -> Option<AppEntry> {
         match key {
             "Name" if name.is_none() => name = Some(value.to_string()),
             "Exec" => exec = Some(value.to_string()),
+            "Actions" => action_ids = value,
             "Icon" => icon = value.to_string(),
             "Terminal" => terminal = value.eq_ignore_ascii_case("true"),
             "TryExec" => try_exec = Some(value.to_string()),
@@ -163,13 +185,69 @@ pub(super) fn parse_desktop(path: &Path) -> Option<AppEntry> {
     if split_exec(&exec, &name, &icon, Some(path)).is_empty() {
         return None;
     }
+    let actions = parse_actions(&text, action_ids, &name, &icon, path);
     Some(AppEntry {
         name,
         exec,
         icon,
         terminal,
+        actions,
         desktop_file: Some(path.to_path_buf()),
     })
+}
+
+/// Only groups named by the main entry can become actions. Resolve Exec at
+/// catalog load so opening a context menu never reads files on the input path.
+fn parse_actions(
+    text: &str,
+    ids: &str,
+    app: &str,
+    icon: &str,
+    path: &Path,
+) -> std::sync::Arc<[DesktopAction]> {
+    if ids.is_empty() {
+        return Default::default();
+    }
+    #[derive(Default)]
+    struct Group<'a> {
+        name: &'a str,
+        exec: &'a str,
+        icon: Option<&'a str>,
+    }
+    let mut groups = std::collections::HashMap::<&str, Group>::new();
+    let mut group = None;
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            group = line
+                .strip_prefix("[Desktop Action ")
+                .and_then(|id| id.strip_suffix(']'))
+                .map(|id| groups.entry(id).or_default());
+        } else if let (Some(action), Some((key, value))) =
+            (group.as_deref_mut(), line.split_once('='))
+        {
+            match key.trim() {
+                "Name" => action.name = value.trim(),
+                "Exec" => action.exec = value.trim(),
+                "Icon" => action.icon = Some(value.trim()),
+                _ => {}
+            }
+        }
+    }
+    ids.split(';')
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .filter_map(|id| {
+            let group = groups.remove(id)?;
+            if group.name.is_empty() || group.exec.is_empty() {
+                return None;
+            }
+            let args = split_exec(group.exec, app, group.icon.unwrap_or(icon), Some(path));
+            (!args.is_empty()).then(|| DesktopAction {
+                name: group.name.to_owned(),
+                args,
+            })
+        })
+        .collect()
 }
 
 /// Map an application id / title / icon name to a Material Symbols icon name.

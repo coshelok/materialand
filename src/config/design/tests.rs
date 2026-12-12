@@ -420,3 +420,61 @@ fn migration_keeps_an_exact_backup_and_runs_only_once() {
     assert_eq!(fs::read_to_string(backup).unwrap(), old);
     assert_eq!(fs::read_to_string(fixture.path()).unwrap(), next);
 }
+
+#[test]
+fn legacy_palette_settings_survive_load_and_save_with_new_names() {
+    let fixture = Fixture::new();
+    fixture.write(
+        r#"schema_version = 2
+[appearance]
+palette_source = "dms"  # dms or local
+dms_mode = "dark" # prefer dark
+[home]
+show_date = false # keep this
+"#,
+    );
+    let design = fixture.read();
+    assert_eq!(design.appearance.palette_source, "system");
+    assert_eq!(design.appearance.color_mode, "dark");
+    write_preferences(
+        &fixture.path(),
+        Appearance {
+            dark: false,
+            variant: ColorVariant::TonalSpot,
+            reduce_motion: false,
+        },
+    )
+    .unwrap();
+    let saved = fs::read_to_string(fixture.path()).unwrap();
+    assert!(!saved.contains("dms"));
+    assert!(saved.contains("# system or local"));
+    assert!(saved.contains("color_mode") && saved.contains("# prefer dark"));
+    assert!(saved.contains("show_date = false # keep this"));
+    assert_eq!(fixture.read().appearance.color_mode, "dark");
+    fixture.write(
+        r#"[appearance]
+color_mode = "light"
+dms_mode = "dark"
+"#,
+    );
+    assert_eq!(fixture.read().appearance.color_mode, "light");
+}
+
+#[test]
+fn smart_dock_tiles_are_an_ordered_nonempty_subset() {
+    let mut doc = defaults();
+    for invalid in [
+        r#"[]"#,
+        r#"["wifi", "wifi"]"#,
+        r#"["other"]"#,
+        r#"["reduce_motion"]"#,
+    ] {
+        doc["smart_dock"]["tiles"] = toml_edit::Item::Value(invalid.parse().unwrap());
+        assert!(parse_document(&doc).is_err(), "{invalid}");
+    }
+    doc["smart_dock"]["tiles"] = toml_edit::Item::Value(r#"["wifi", "sound"]"#.parse().unwrap());
+    assert_eq!(
+        parse_document(&doc).unwrap().smart_dock.tiles,
+        [QuickAction::Wifi, QuickAction::Sound]
+    );
+}

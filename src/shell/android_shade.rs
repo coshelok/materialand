@@ -240,7 +240,7 @@ impl Shell {
 
 pub fn shade_page_button(w: f32, h: f32) -> RectF {
     let rect = quick_settings_rect(w, h);
-    let size = 2.0 * config::design().statusbar.height;
+    let size = (2.0 * config::design().statusbar.height).min(quick_tiles_top());
     RectF {
         x: rect.right() - 3.0 * config::design().shade.header_button_width,
         y: rect.y,
@@ -263,11 +263,7 @@ impl Shell {
                 - rect.h)
                 .max(0.0)
         } else if let Some(page) = self.connection_page {
-            let count = if page == QuickAction::Wifi {
-                self.system_status.networks.len()
-            } else {
-                self.system_status.devices.len()
-            };
+            let count = self.connection_count(page);
             (connection_content_top()
                 + 48.0
                 + count as f32 * config::design().power.row_height
@@ -275,11 +271,17 @@ impl Shell {
                 - quick_settings_rect(w, h).h)
                 .max(0.0)
         } else {
-            shade_scroll_max(w, h)
+            shade_scroll_max(w, h, self.tile_inset())
         }
     }
     pub fn clamp_shade_scroll(&mut self, w: f32, h: f32) -> bool {
-        let notice_max = self.notification_scroll_max(w, h);
+        let notice_max = if shade_split(w)
+            && (self.notice_scroll_target > 0. || self.notice_scroll.value() != 0.)
+        {
+            self.notification_scroll_max(w, h)
+        } else {
+            0.
+        };
         self.notice_scroll_target = self.notice_scroll_target.clamp(0.0, notice_max);
         let notice_clamped = self.notice_scroll.value().clamp(0.0, notice_max);
         let notice_changed = notice_clamped != self.notice_scroll.value();

@@ -6,9 +6,18 @@ Open the shade with three fingers down, `Super+S`, or the top status strip. Swip
 
 Charge and charging status are read from `/sys/class/power_supply`. Systems without a readable battery show **Battery unavailable**. Multiple readable batteries use their average percentage. Monitoring runs on a worker thread and refreshes periodically.
 
+## Sound
+
+The Smart Dock **Sound** tile lists playback devices and marks the default.
+**Open sound settings** also offers input selection and volume controls.
+The list uses `pactl` with PulseAudio or the PipeWire PulseAudio service.
+An open list refreshes every four seconds and after a selection. The check
+mark follows the server's reported default. An application pinned to a specific
+device can keep playing there. Volume control uses `wpctl` when available.
+
 ## Wi-Fi
 
-Materialand uses NetworkManager through `nmcli`. NetworkManager must manage a Wi-Fi interface and permit the current user to control it. The tile shows the actual radio and connection state; clicking its main area toggles Wi-Fi. Its chevron opens the access-point list and selecting an entry requests a connection. Previously saved connections and open networks can connect directly.
+The shade reads NetworkManager and changes the radio state over the system bus. Joining an access point uses `nmcli`. NetworkManager must manage a Wi-Fi interface and permit the current user to control it. The tile shows the actual radio and connection state; clicking its main area toggles Wi-Fi. Its chevron opens the access-point list and selecting an entry requests a connection. Previously saved connections and open networks can connect directly.
 
 For new secured networks, open connection settings from the list heading. Install `nm-connection-editor`, or use the `nmtui` fallback in the configured terminal. Materialand does not store Wi-Fi passwords. Connection errors remain visible; rejected commands do not leave a falsely enabled switch.
 
@@ -16,7 +25,7 @@ Network lists reuse NetworkManager's scan results without forcing a new scan eve
 
 ## Bluetooth
 
-Materialand queries BlueZ over the system bus through `busctl`. It discovers adapter paths dynamically and reads their actual Powered state. The tile toggles adapter power; the chevron lists paired devices, which can be connected or disconnected by clicking them.
+Materialand queries BlueZ over the system bus directly. It discovers adapter paths dynamically and reads their actual Powered state. The tile toggles adapter power; the chevron lists paired devices, which can be connected or disconnected by clicking them.
 
 To discover and pair new devices, install `blueman-manager` and open pairing settings from the list heading. Materialand currently delegates new pairing to that application. The integration uses BlueZ's [Adapter API](https://github.com/bluez/bluez/blob/master/doc/org.bluez.Adapter.rst) and Device API.
 
@@ -24,7 +33,7 @@ To discover and pair new devices, install `blueman-manager` and open pairing set
 
 All service queries and commands run outside the compositor thread, with timeouts. Controls show **Working…** during an outstanding action and then reflect a new service reading. Missing services/hardware show **Unavailable**. Service permissions and hardware switches remain authoritative; Materialand does not invoke sudo or modify service policies.
 
-Wi-Fi/Bluetooth controls affect the user's actual machine, including when Materialand runs nested. Hardware brightness and Night light retain their direct-session-only behavior.
+Audio, Wi-Fi and Bluetooth controls affect the user's actual machine, including when Materialand runs nested. Hardware brightness and Night light retain their direct-session-only behavior.
 
 ## Status strip and notifications
 

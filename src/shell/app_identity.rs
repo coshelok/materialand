@@ -73,6 +73,7 @@ mod tests {
             exec: command.into(),
             icon: icon.into(),
             terminal: false,
+            actions: Default::default(),
             desktop_file: Some(format!("/applications/{id}.desktop").into()),
         }
     }

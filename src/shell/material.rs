@@ -1,6 +1,6 @@
 //! Shared Material hierarchy for the Android-layout desktop shell.
 //!
-//! DMS v1.6.2 supplies the 12/16/20 type and 12/24 spacing families.
+//! Material components use the 12/16/20 type and 12/24 spacing families.
 //! Large touch targets remain independent of text density at Full HD.
 use super::TextStyle;
 

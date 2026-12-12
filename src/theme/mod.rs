@@ -5,9 +5,9 @@ mod cache_key;
 pub use cache_key::KeyHash;
 mod seed;
 pub use seed::*;
-pub mod dms;
 mod overrides;
 mod roles;
+pub mod system_palette;
 pub use overrides::{parse_role_color, valid_role};
 /// The nine Material You colour variants exposed by the palette picker.
 ///

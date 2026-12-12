@@ -19,6 +19,7 @@ impl Shell {
             .filter_map(|id| choices.iter().find(|a| &a.identity() == id).cloned())
             .collect();
         self.pins = pins;
+        self.dock_items.take();
         Ok(())
     }
     pub fn is_pinned(&self, app: &AppEntry) -> bool {
@@ -33,6 +34,7 @@ impl Shell {
             self.pinned.retain(|a| a.identity() != id);
         }
         self.dock_cache.clear();
+        self.dock_items.take();
         Ok(())
     }
 }
@@ -56,6 +58,7 @@ mod tests {
             exec: "/bin/true".into(),
             icon: "apps".into(),
             terminal: false,
+            actions: Default::default(),
             desktop_file: Some(format!("/applications/{name}.desktop").into()),
         };
         let (a, b, missing) = (entry("a"), entry("b"), entry("missing"));

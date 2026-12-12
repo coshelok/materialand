@@ -36,6 +36,7 @@ calloop = { version = "0.14", features = ["signals"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 winit = "0.30"
+tokio = { version = "1", features = ["rt", "time", "sync"] }
 zbus = { version = "5.5.0", default-features = false, features = ["tokio", "blocking-api"] }
 
 [profile.release]

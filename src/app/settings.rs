@@ -10,6 +10,78 @@ use std::{
     time::Duration,
 };
 
+/// Only these built-in settings destinations can be requested by launcher results.
+pub const TARGETS: &[(&str, &str, &str)] = &[
+    (
+        "appearance",
+        "Appearance",
+        "theme palette wallpaper colors тема обои цвета",
+    ),
+    ("taskbar", "Taskbar", "dock tray pins док панель задач"),
+    (
+        "desktop",
+        "Desktop & apps",
+        "launcher icons shortcuts рабочий стол приложения",
+    ),
+    ("windows", "Windows", "split overview recent windows окна"),
+    (
+        "input",
+        "Keyboard & pointer",
+        "mouse touchpad keyboard keys shortcuts клавиатура мышь тачпад",
+    ),
+    ("motion", "Motion", "animation spring анимации"),
+    (
+        "notifications",
+        "Notifications & controls",
+        "shade tiles alerts quick settings шторка уведомления плитки",
+    ),
+    (
+        "displays",
+        "Displays",
+        "screen monitor resolution refresh brightness экран яркость монитор",
+    ),
+    (
+        "sound",
+        "Sound",
+        "audio output volume microphone speakers звук громкость аудио",
+    ),
+    ("network", "Network", "wifi wi-fi internet сеть интернет"),
+    ("bluetooth", "Bluetooth", "paired devices блютуз"),
+    ("power", "Power", "energy battery profiles питание батарея"),
+    ("advanced", "Advanced", "shape shadow radius"),
+    (
+        "reduce-motion",
+        "Reduce motion",
+        "reduced motion убрать анимации",
+    ),
+    ("clock", "Show clock", "clock часы"),
+    ("date", "Show date", "дата"),
+    ("layout", "Desktop layout", "tablet режим планшет"),
+    (
+        "tiles",
+        "Quick settings tiles",
+        "tiles order порядок плиток",
+    ),
+    ("tray", "System tray order", "tray icons трей"),
+    ("palette", "Color source", "system palette палитра"),
+    (
+        "color-mode",
+        "Color mode",
+        "light dark theme светлая темная тёмная тема",
+    ),
+    ("seed", "Local seed color", "цвет акцент"),
+    ("variant", "Local palette variant", "вариант палитры"),
+    ("history", "History limit", "история уведомлений"),
+];
+
+pub fn open_target(id: &str) {
+    if let Ok(exe) = std::env::current_exe() {
+        crate::input::spawn_program(&[
+            exe.to_string_lossy().into_owned(),
+            format!("--settings={id}"),
+        ]);
+    }
+}
 pub fn open(sound: bool) {
     if let Ok(exe) = std::env::current_exe() {
         crate::input::spawn_program(&[
@@ -46,7 +118,7 @@ impl Drop for Server {
     }
 }
 impl Server {
-    pub fn start() -> Result<Self> {
+    pub fn start(wake: super::Wake) -> Result<Self> {
         let path =
             PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").ok_or("no runtime directory")?)
                 .join(format!("{}.settings", std::env::var("WAYLAND_DISPLAY")?));
@@ -84,6 +156,7 @@ impl Server {
                         reply,
                     })
                     .map_err(|_| "session ended")?;
+                    wake.notify();
                     Ok(rx.recv_timeout(Duration::from_secs(4))??)
                 })();
                 let response = match result {

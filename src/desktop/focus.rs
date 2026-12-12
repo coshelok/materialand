@@ -22,6 +22,7 @@ impl State {
             if let Some(window) = &window {
                 self.windows.recent.retain(|item| item != window);
                 self.windows.recent.push(window.clone());
+                self.shell.dock_items.take();
             }
             self.windows.focused = window.clone();
         }

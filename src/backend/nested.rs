@@ -1,6 +1,6 @@
 //! Winit owns only the host window/EGL framebuffer. Client coordinates stay logical.
 use crate::{app, graphics::scene, input, Result};
-use ::winit::platform::pump_events::PumpStatus;
+use calloop::{generic::Generic, EventLoop, Interest, Mode as PollMode, PostAction};
 use smithay::{
     backend::{
         input::{AbsolutePositionEvent, Event, InputEvent},
@@ -10,9 +10,12 @@ use smithay::{
     output::Mode,
     utils::{Physical, Size, Transform},
 };
-use std::time::Instant;
+use std::{
+    os::fd::AsFd,
+    time::{Duration, Instant},
+};
 pub fn run() -> Result<()> {
-    let (mut backend, mut events) = winit::init_from_attributes::<GlesRenderer>(
+    let (mut backend, events) = winit::init_from_attributes::<GlesRenderer>(
         ::winit::window::Window::default_attributes()
             .with_inner_size(::winit::dpi::PhysicalSize::new(1920, 1080))
             .with_title("MateriaLand")
@@ -25,45 +28,64 @@ pub fn run() -> Result<()> {
         .iter()
         .copied()
         .collect();
-    let (mut display, mut state) = app::create(formats)?;
+    let mut event_loop = EventLoop::<Vec<WinitEvent>>::try_new()?;
+    let wake = app::Wake(Some(event_loop.get_signal()));
+    let (mut display, mut state) = app::create(formats, wake.clone())?;
     // Connect to the host before publishing our own socket to children.
     let listener = app::runtime::socket()?;
     let _bus = app::session_bus::SessionBus::start();
-    state.notifications = crate::notifications::Notifications::start();
+    state.notifications = crate::notifications::Notifications::start(wake.clone());
     let mut size = backend.window_size();
     let mut refresh = host_refresh(backend.window());
     resize(&mut state, size, refresh);
     let mut tracker = OutputDamageTracker::new(size, 1.0, Transform::Flipped180);
-    let mut ticker = app::Ticker::new(&mut state);
+    let mut ticker = app::Ticker::new(&mut state, wake);
     let mut animating = false;
     let mut dirty = true;
+    let handle = event_loop.handle();
+    handle.insert_source(events, |event, _, pending| pending.push(event))?;
+    for fd in [listener.as_fd(), display.as_fd()] {
+        handle.insert_source(
+            Generic::new(fd.try_clone_to_owned()?, Interest::READ, PollMode::Level),
+            |_, _, _| Ok(PostAction::Continue),
+        )?;
+    }
+    let mut pending = Vec::new();
+    let mut next_frame = Instant::now();
     while state.running {
-        let started = Instant::now();
+        let timeout = if dirty || animating {
+            next_frame.saturating_duration_since(Instant::now())
+        } else {
+            Duration::from_secs(1)
+        };
+        event_loop.dispatch(timeout, &mut pending)?;
         let mut resize_to = None;
-        let status = events.dispatch_new_events(|event| match event {
-            WinitEvent::Resized { size, .. } => resize_to = Some(size),
-            WinitEvent::Redraw => dirty = true,
-            WinitEvent::CloseRequested => state.running = false,
-            WinitEvent::Input(event) => {
-                dirty = true;
-                match event {
-                    InputEvent::Keyboard { event } => input::on_keyboard(&mut state, &event),
-                    InputEvent::PointerMotionAbsolute { event } => {
-                        let location = event.position_transformed(state.display.size);
-                        input::on_pointer_motion(&mut state, location, event.time_msec());
+        for event in pending.drain(..) {
+            match event {
+                WinitEvent::Resized { size, .. } => resize_to = Some(size),
+                WinitEvent::Redraw => dirty = true,
+                WinitEvent::CloseRequested => state.running = false,
+                WinitEvent::Input(event) => {
+                    dirty = true;
+                    match event {
+                        InputEvent::Keyboard { event } => input::on_keyboard(&mut state, &event),
+                        InputEvent::PointerMotionAbsolute { event } => {
+                            let location = event.position_transformed(state.display.size);
+                            input::on_pointer_motion(&mut state, location, event.time_msec());
+                        }
+                        InputEvent::PointerButton { event } => {
+                            input::on_pointer_button(&mut state, &event)
+                        }
+                        InputEvent::PointerAxis { event } => {
+                            input::on_pointer_axis::<winit::WinitInput>(&mut state, event)
+                        }
+                        _ => {}
                     }
-                    InputEvent::PointerButton { event } => {
-                        input::on_pointer_button(&mut state, &event)
-                    }
-                    InputEvent::PointerAxis { event } => {
-                        input::on_pointer_axis::<winit::WinitInput>(&mut state, event)
-                    }
-                    _ => {}
                 }
+                _ => {}
             }
-            _ => {}
-        });
-        if !state.running || matches!(status, PumpStatus::Exit(_)) {
+        }
+        if !state.running {
             break;
         }
         let next_refresh = host_refresh(backend.window());
@@ -87,18 +109,27 @@ pub fn run() -> Result<()> {
                 else{Err("The host controls this output".into())}
             });
         }
+        if Instant::now() < next_frame {
+            // A worker or client may have woken us before the next presentation slot.
+            dirty = true;
+            continue;
+        }
+        let frame_start = Instant::now();
         let was_animating = animating;
         animating = ticker.tick(&mut state, budget);
         dirty |= was_animating || animating;
         if dirty && size.w > 0 && size.h > 0 {
+            // Smithay keeps the EGL window bound between swaps. On the first frame
+            // or after a resize the fresh tracker requests the entire output.
             // Bind errors leave the scene dirty; a later event/tick can retry safely.
+            let age = backend.buffer_age().unwrap_or(0);
             let rendered = match backend.bind() {
                 Ok((renderer, mut framebuffer)) => {
                     state.validate_imports(renderer);
                     let elements = scene::build_ui(&mut state, renderer, size);
                     tracker
-                        .render_output(renderer, &mut framebuffer, 0, &elements, Color32F::BLACK)
-                        .map(|_| ())
+                        .render_output(renderer, &mut framebuffer, age, &elements, Color32F::BLACK)
+                        .map(|result| result.damage.cloned())
                         .map_err(|error| tracing::warn!(?error, "nested frame failed"))
                 }
                 Err(error) => {
@@ -106,16 +137,17 @@ pub fn run() -> Result<()> {
                     Err(())
                 }
             };
-            if rendered.is_ok() {
-                display.flush_clients()?;
-                backend.submit(None)?;
+            if let Ok(damage) = rendered {
+                if let Some(rects) = damage {
+                    backend.submit(Some(&rects))?;
+                }
                 state.shell.window_frame_presented();
                 scene::send_frames_all(&state);
                 display.flush_clients()?;
                 dirty = false;
             }
         }
-        std::thread::sleep(budget.saturating_sub(started.elapsed()));
+        next_frame = frame_start + budget;
     }
     Ok(())
 }

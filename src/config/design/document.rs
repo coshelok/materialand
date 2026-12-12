@@ -12,6 +12,31 @@ fn replace_value(target: &mut Item, mut replacement: Item) {
     *target = replacement;
 }
 
+pub(super) fn migrate_palette(doc: &mut DocumentMut) {
+    let Some(table) = doc.get_mut("appearance").and_then(Item::as_table_like_mut) else {
+        return;
+    };
+    if let Some(old) = table.remove("dms_mode") {
+        if !table.contains_key("color_mode") {
+            table.insert("color_mode", old);
+        }
+    }
+    if let Some(source) = table.get_mut("palette_source") {
+        if source.as_str() == Some("dms") {
+            replace_value(source, value("system"));
+        }
+        // Replace the hint from the old template, keeping custom comments.
+        if let Some(value) = source.as_value_mut() {
+            if let Some(suffix) = value.decor().suffix().and_then(|s| s.as_str()) {
+                if suffix.trim() == "# dms or local" {
+                    let updated = suffix.replace("dms", "system");
+                    value.decor_mut().set_suffix(updated);
+                }
+            }
+        }
+    }
+}
+
 pub(super) fn startup_defaults() -> DocumentMut {
     let mut doc = DEFAULT_CONFIG
         .parse::<DocumentMut>()
@@ -49,7 +74,8 @@ pub(in crate::config) fn load_document(
     match fs::read_to_string(path) {
         Ok(text) => {
             // Validate before merging, so errors identify the user's own input.
-            let doc = text.parse::<DocumentMut>().map_err(invalid)?;
+            let mut doc = text.parse::<DocumentMut>().map_err(invalid)?;
+            migrate_palette(&mut doc);
             merge(defaults.as_table_mut(), doc.as_table());
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -115,6 +141,7 @@ pub(in crate::config) fn write_preferences(path: &Path, appearance: Appearance) 
         }
         Err(error) => return Err(error),
     };
+    migrate_palette(&mut doc);
     // Validate a merged copy, retaining all unrelated comments and partial tables.
     let mut merged = DEFAULT_CONFIG
         .parse::<DocumentMut>()

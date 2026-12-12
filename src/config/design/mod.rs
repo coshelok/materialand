@@ -8,7 +8,7 @@ mod validation;
 use super::{appearance_path, storage::atomic_write};
 pub use compact::compact_file;
 pub(super) use document::{load_document, parse_document, write_preferences};
-pub use schema::Design;
+pub use schema::{Design, QuickAction};
 use std::{fs, io, path::Path, sync::OnceLock};
 
 pub const DEFAULT_CONFIG: &str = include_str!("../../../config/default.toml");
@@ -138,6 +138,7 @@ fn load_or_create(path: &Path) -> io::Result<Design> {
             if !backup.exists() {
                 super::storage::atomic_write(&backup, &original)?;
             }
+            document::migrate_palette(&mut user);
             user["schema_version"] = toml_edit::value(2);
             if design.navigation.mode == "tablet" {
                 user["navigation"]["mode"] = toml_edit::value("smart_dock");

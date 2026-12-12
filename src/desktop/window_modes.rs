@@ -163,6 +163,7 @@ impl State {
     }
 
     pub(super) fn set_minimized(&mut self, window: &Window, minimized: bool) {
+        self.shell.dock_items.take();
         use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State as XdgState;
 
         self.end_split_if_contains(window);

@@ -3,7 +3,6 @@ use super::{scene::UiElement, uploads::*};
 use crate::{
     desktop::{Interaction, State},
     input,
-    shell::CircleMask,
     theme::Theme,
 };
 use smithay::{
@@ -15,7 +14,6 @@ pub(super) fn paint(
     renderer: &mut GlesRenderer,
     size: Size<i32, Physical>,
     theme: Theme,
-    second: Option<(Theme, Option<CircleMask>, f32)>,
     opening_windows: Vec<Vec<UiElement>>,
 ) -> Vec<UiElement> {
     let mut elements = Vec::new();
@@ -41,25 +39,6 @@ pub(super) fn paint(
             (dock_loc.x, dock_loc.y),
             None,
         );
-        if let Some((target, mask, alpha)) = second {
-            let (dock, dock_loc) = state.shell.render_dock(
-                &target,
-                &mut state.fonts,
-                win_w,
-                win_h,
-                &items,
-                focused.as_ref(),
-                None,
-            );
-            push_masked_buffer(
-                &mut elements,
-                renderer,
-                &dock,
-                (dock_loc.x, dock_loc.y),
-                Some(alpha),
-                mask,
-            );
-        }
     }
     if !fullscreen && !crate::shell::tablet_mode() && !crate::shell::smart_dock() {
         let focused = state.windows.focused.clone();
@@ -79,20 +58,6 @@ pub(super) fn paint(
             (topbar_loc.x, topbar_loc.y),
             None,
         );
-        if let Some((target, mask, alpha)) = second {
-            let (topbar, topbar_loc) =
-                state
-                    .shell
-                    .render_topbar(&target, &mut state.fonts, win_w, &title, None);
-            push_masked_buffer(
-                &mut elements,
-                renderer,
-                &topbar,
-                (topbar_loc.x, topbar_loc.y),
-                Some(alpha),
-                mask,
-            );
-        }
     }
 
     let width = crate::shell::tray_width(win_w);
@@ -139,19 +104,6 @@ pub(super) fn paint(
             None,
         );
         push_overlay(&mut elements, renderer, &frame, 1.0);
-        if let Some((target, mask, alpha)) = second {
-            let frame = state.shell.render_quick_settings(
-                &target,
-                &mut state.fonts,
-                win_w,
-                win_h,
-                quick_settings_p,
-                state.brightness,
-                variant,
-                None,
-            );
-            push_masked_overlay(&mut elements, renderer, &frame, alpha, mask);
-        }
     }
 
     // Launcher overlay. Grows out of the control that opened it; skipped once
@@ -163,17 +115,6 @@ pub(super) fn paint(
                 .shell
                 .render_launcher(&theme, &mut state.fonts, win_w, win_h, launcher_p, None);
         push_overlay(&mut elements, renderer, &frame, 1.0);
-        if let Some((target, mask, alpha)) = second {
-            let frame = state.shell.render_launcher(
-                &target,
-                &mut state.fonts,
-                win_w,
-                win_h,
-                launcher_p,
-                None,
-            );
-            push_masked_overlay(&mut elements, renderer, &frame, alpha, mask);
-        }
     }
 
     if state
@@ -192,28 +133,6 @@ pub(super) fn paint(
             (handle_loc.x, handle_loc.y),
             None,
         );
-        if let Some((target, mask, alpha)) = second {
-            let (buffer, loc) = state
-                .shell
-                .render_statusbar(&target, &mut state.fonts, win_w);
-            push_masked_buffer(
-                &mut elements,
-                renderer,
-                &buffer,
-                (loc.x, loc.y),
-                Some(alpha),
-                mask,
-            );
-            let (handle, loc) = state.shell.render_navigation_handle(&target, win_w, win_h);
-            push_masked_buffer(
-                &mut elements,
-                renderer,
-                &handle,
-                (loc.x, loc.y),
-                Some(alpha),
-                mask,
-            );
-        }
     }
 
     // A launching app grows above the outgoing launcher, which otherwise
@@ -238,17 +157,6 @@ pub(super) fn paint(
             None,
         );
         push_overlay(&mut elements, renderer, &frame, 1.0);
-        if let Some((target, mask, alpha)) = second {
-            let frame = state.shell.render_brightness(
-                &target,
-                &mut state.fonts,
-                win_w,
-                state.brightness,
-                brightness_p,
-                None,
-            );
-            push_masked_overlay(&mut elements, renderer, &frame, alpha, mask);
-        }
     }
 
     // Session menu, drawn above every other surface.
@@ -259,17 +167,6 @@ pub(super) fn paint(
                 .shell
                 .render_power_menu(&theme, &mut state.fonts, win_w, win_h, power_p, None);
         push_overlay(&mut elements, renderer, &frame, 1.0);
-        if let Some((target, mask, alpha)) = second {
-            let frame = state.shell.render_power_menu(
-                &target,
-                &mut state.fonts,
-                win_w,
-                win_h,
-                power_p,
-                None,
-            );
-            push_masked_overlay(&mut elements, renderer, &frame, alpha, mask);
-        }
     }
 
     if state.shell.calendar.open || state.shell.calendar_progress() > 0.001 {
@@ -277,12 +174,6 @@ pub(super) fn paint(
             .shell
             .render_calendar(&theme, &mut state.fonts, win_w, win_h, None);
         push_overlay(&mut elements, renderer, &frame, 1.0);
-        if let Some((target, mask, alpha)) = second {
-            let frame = state
-                .shell
-                .render_calendar(&target, &mut state.fonts, win_w, win_h, None);
-            push_masked_overlay(&mut elements, renderer, &frame, alpha, mask);
-        }
     }
 
     if let Some((buffer, loc)) =
@@ -291,22 +182,6 @@ pub(super) fn paint(
             .render_app_menu(&theme, &mut state.fonts, win_w, win_h, None)
     {
         push_buffer(&mut elements, renderer, &buffer, (loc.x, loc.y), None);
-        if let Some((target, mask, alpha)) = second {
-            if let Some((buffer, loc)) =
-                state
-                    .shell
-                    .render_app_menu(&target, &mut state.fonts, win_w, win_h, None)
-            {
-                push_masked_buffer(
-                    &mut elements,
-                    renderer,
-                    &buffer,
-                    (loc.x, loc.y),
-                    Some(alpha),
-                    mask,
-                );
-            }
-        }
     }
     elements
 }

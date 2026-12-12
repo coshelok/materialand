@@ -9,7 +9,16 @@ mod tick;
 use crate::{backend, config, desktop::State, graphics::text::Fonts, theme::ThemeSpec, Result};
 use smithay::{backend::allocator::Format, reexports::wayland_server::Display};
 pub use tick::{frame_interval, Ticker};
-pub fn create(formats: Vec<Format>) -> Result<(Display<State>, State)> {
+#[derive(Clone, Default)]
+pub struct Wake(pub Option<calloop::LoopSignal>);
+impl Wake {
+    pub fn notify(&self) {
+        if let Some(signal) = &self.0 {
+            signal.wakeup();
+        }
+    }
+}
+pub fn create(formats: Vec<Format>, wake: Wake) -> Result<(Display<State>, State)> {
     let mut display = Display::new()?;
     let (spec, source) = ThemeSpec::from_config();
     tracing::info!(source=%source.describe(),"material palette");
@@ -20,7 +29,7 @@ pub fn create(formats: Vec<Format>) -> Result<(Display<State>, State)> {
         formats,
         spec,
     );
-    state.services = crate::system::Services::start();
+    state.services = crate::system::Services::start(wake);
     state.load_appearance();
     state.shell.load_pins();
     state.shell.load_home();
@@ -34,12 +43,8 @@ pub fn run() -> Result<()> {
         std::env::args().skip(1),
         std::env::var("MATERIALAND_NESTED").is_ok_and(|v| v == "1"),
     )?;
-    if matches!(mode, cli::Mode::Settings | cli::Mode::Sound) {
-        return settings::launch(if mode == cli::Mode::Sound {
-            "Sound"
-        } else {
-            "Appearance"
-        });
+    if let cli::Mode::Settings(page) = mode {
+        return settings::launch(page);
     }
     if mode == cli::Mode::Help {
         cli::help();
@@ -72,16 +77,15 @@ pub fn run() -> Result<()> {
             let event_loop =
                 smithay::reexports::calloop::EventLoop::<backend::drm::App>::try_new()?;
             let backend = backend::drm::Backend::new(event_loop.handle())?;
-            let (display, mut state) = create(backend.dmabuf_formats())?;
+            let (display, mut state) = create(backend.dmabuf_formats(), Wake::default())?;
             state.session_mode = true;
             let listener = runtime::socket()?;
             let _bus = session_bus::SessionBus::start();
-            state.notifications = crate::notifications::Notifications::start();
-            let ticker = Ticker::new(&mut state);
+            state.notifications = crate::notifications::Notifications::start(Wake::default());
+            let ticker = Ticker::new(&mut state, Wake::default());
             backend::drm::run(event_loop, display, state, listener, ticker, backend)
         }
-        cli::Mode::Sound
-        | cli::Mode::Settings
+        cli::Mode::Settings(_)
         | cli::Mode::Help
         | cli::Mode::PrintConfig
         | cli::Mode::CheckConfig

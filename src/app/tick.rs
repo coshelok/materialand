@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 /// clock and the animation springs. Shared by the nested and the KMS loops.
 pub struct Ticker {
     pub(crate) settings: Option<super::settings::Server>,
-    palette: crate::theme::dms::Palette,
+    palette: crate::theme::system_palette::Palette,
     generation: u64,
     last_clock: Instant,
     last_frame: Instant,
@@ -15,20 +15,21 @@ pub struct Ticker {
 }
 
 impl Ticker {
-    pub fn new(state: &mut State) -> Self {
+    pub fn new(state: &mut State, wake: super::Wake) -> Self {
         sync_home_context(state);
         state.shell.sync_dock(
             state.display.size.w as f32,
             &crate::input::dock_items(state),
         );
         state.shell.update_time(LocalTime::now());
-        let mut palette = crate::theme::dms::Palette::default();
+        let mut palette = crate::theme::system_palette::Palette::default();
         if let Some(theme) = palette.refresh(state.theme_spec) {
             state.theme = theme;
-            state.using_dms_palette = true;
+            state.using_system_palette = true;
         }
+        state.services.media = crate::system::media::Media::new(wake.clone());
         Self {
-            settings: super::settings::Server::start()
+            settings: super::settings::Server::start(wake)
                 .map_err(|e| tracing::warn!(%e,"settings service unavailable"))
                 .ok(),
             palette,
@@ -49,14 +50,48 @@ impl Ticker {
             .clamp_home_page(state.display.size.w as f32, state.display.size.h as f32);
         let items = crate::input::dock_items(state);
         state.sync_overview();
+        let search_changed = state.sync_search_windows(&items);
+        use crate::{shell::QuickAction, system::Details};
+        state.services.set_details(
+            match (state.shell.quick_settings_open, state.shell.connection_page) {
+                (true, Some(QuickAction::Wifi)) => Details::Wifi,
+                (true, Some(QuickAction::Bluetooth)) => Details::Bluetooth,
+                _ => Details::Closed,
+            },
+        );
         let mut dirty = state.services.poll();
+        if dirty {
+            state.shell.set_system_status(state.services.status.clone());
+        }
+        let sound_open = state.shell.quick_settings_open
+            && state.shell.connection_page == Some(QuickAction::Sound);
+        if state
+            .services
+            .audio
+            .poll(sound_open, &mut state.shell.sound)
+        {
+            state.shell.invalidate_sound_page();
+            dirty = true;
+        }
+        let media_visible = state.shell.quick_settings_open
+            && (crate::shell::shade_split(state.display.size.w as f32)
+                || state.shell.notifications_open
+                || (crate::shell::smart_dock()
+                    && state.shell.connection_page.is_none()
+                    && !state.shell.appearance_page));
+        if state
+            .services
+            .media
+            .poll(media_visible, &mut state.shell.player)
+        {
+            state.shell.invalidate_media();
+            dirty = true;
+        }
         if let Some(snapshot) = state.notifications.poll() {
             state.shell.notifications = snapshot;
             dirty = true;
         }
-        if dirty {
-            state.shell.set_system_status(state.services.status.clone());
-        }
+        dirty |= search_changed;
         dirty |= crate::input::update_decoration_hover(state);
         dirty |= state.poll_appearance();
         dirty |= sync_home_context(state);
@@ -76,7 +111,7 @@ impl Ticker {
         if self.last_clock.elapsed().as_secs() >= 1 || generation != self.generation {
             self.generation = generation;
             let imported = self.palette.refresh(state.theme_spec);
-            state.using_dms_palette = imported.is_some();
+            state.using_system_palette = imported.is_some();
             if let Some(theme) = imported {
                 if theme != state.theme {
                     state.theme = theme;

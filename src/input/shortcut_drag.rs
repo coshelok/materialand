@@ -9,12 +9,7 @@ pub struct ShortcutDrag {
 pub(super) fn candidate(state: &mut State, control: Control, pos: Point<f64, Logical>) {
     let app = match control {
         Control::Home(shell::HomeHit::App(i)) => state.shell.home.apps.get(i).cloned(),
-        Control::Launcher(LauncherHit::Tile(slot)) => state
-            .shell
-            .filtered_apps()
-            .get(slot)
-            .and_then(|&i| state.shell.apps.get(i))
-            .cloned(),
+        Control::Launcher(LauncherHit::Tile(slot)) => state.shell.result_app(slot).cloned(),
         _ => None,
     };
     state.shortcut_drag = app.map(|app| ShortcutDrag {

@@ -1,150 +1,143 @@
-//! BlueZ ObjectManager supplies dynamic adapter paths and paired devices.
-use super::{command::run, BluetoothDevice, Radio};
-use std::{io, time::Duration};
-fn managed() -> io::Result<serde_json::Value> {
-    let text = run(
-        "busctl",
-        &[
-            "--system",
-            "--json=short",
-            "--timeout=2",
-            "call",
-            "org.bluez",
-            "/",
-            "org.freedesktop.DBus.ObjectManager",
-            "GetManagedObjects",
-        ],
-        Duration::from_secs(3),
-    )?;
-    serde_json::from_str(&text).map_err(io::Error::other)
+//! BlueZ owns adapter power, pairing, connection state and device names.
+use super::{bus, BluetoothDevice, Radio};
+use zbus::{blocking::Connection, fdo::ManagedObjects};
+pub(super) const SERVICE: &str = "org.bluez";
+const ADAPTER: &str = "org.bluez.Adapter1";
+const DEVICE: &str = "org.bluez.Device1";
+fn managed(conn: &Connection) -> zbus::Result<ManagedObjects> {
+    conn.call_method(
+        Some(SERVICE),
+        "/",
+        Some("org.freedesktop.DBus.ObjectManager"),
+        "GetManagedObjects",
+        &(),
+    )?
+    .body()
+    .deserialize()
 }
-fn decode(value: &serde_json::Value) -> (Vec<(String, bool)>, Vec<BluetoothDevice>) {
-    let mut adapters = Vec::new();
+fn decode(objects: ManagedObjects, details: bool) -> (Radio, Vec<BluetoothDevice>) {
+    let mut radio = Radio::default();
     let mut devices = Vec::new();
-    if let Some(objects) = value
-        .get("data")
-        .and_then(|v| v.get(0))
-        .and_then(|v| v.as_object())
-    {
-        for (path, interfaces) in objects {
-            if let Some(props) = interfaces.get("org.bluez.Adapter1") {
-                if let Some(powered) = props
-                    .get("Powered")
-                    .and_then(|v| v.get("data"))
-                    .and_then(|v| v.as_bool())
-                {
-                    adapters.push((path.clone(), powered));
-                }
+    let mut count = 0;
+    for (path, interfaces) in objects {
+        if let Some(props) = interfaces.get(ADAPTER) {
+            radio.available = true;
+            radio.enabled |= props
+                .get("Powered")
+                .and_then(|v| bool::try_from(v).ok())
+                .unwrap_or(false);
+        }
+        if let Some(props) = interfaces.get(DEVICE) {
+            let flag = |name| {
+                props
+                    .get(name)
+                    .and_then(|v| bool::try_from(v).ok())
+                    .unwrap_or(false)
+            };
+            if !flag("Paired") {
+                continue;
             }
-            if let Some(props) = interfaces.get("org.bluez.Device1") {
-                let paired = props
-                    .get("Paired")
-                    .and_then(|v| v.get("data"))
-                    .and_then(|v| v.as_bool())
-                    .unwrap_or(false);
-                if paired {
-                    let name = props
-                        .get("Alias")
-                        .or_else(|| props.get("Name"))
-                        .and_then(|v| v.get("data"))
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("Bluetooth device")
-                        .to_owned();
-                    let connected = props
-                        .get("Connected")
-                        .and_then(|v| v.get("data"))
-                        .and_then(|v| v.as_bool())
-                        .unwrap_or(false);
-                    devices.push(BluetoothDevice {
-                        path: path.clone(),
-                        name,
-                        connected,
-                    });
-                }
+            let connected = flag("Connected");
+            count += usize::from(connected);
+            if details {
+                let name = props
+                    .get("Alias")
+                    .or_else(|| props.get("Name"))
+                    .and_then(|v| <&str>::try_from(v).ok())
+                    .unwrap_or("Bluetooth device");
+                devices.push(BluetoothDevice {
+                    path: path.to_string(),
+                    name: name.into(),
+                    connected,
+                });
             }
         }
     }
-    devices.sort_by_key(|d| (!d.connected, d.name.clone()));
-    (adapters, devices)
-}
-pub(super) fn status() -> (Radio, Vec<BluetoothDevice>) {
-    let Ok(value) = managed() else {
-        return (Radio::default(), vec![]);
-    };
-    let (adapters, devices) = decode(&value);
-    if adapters.is_empty() {
-        return (Radio::default(), devices);
+    if radio.available {
+        radio.label = if !radio.enabled {
+            "Off".into()
+        } else if count > 0 {
+            format!("{count} connected")
+        } else {
+            "On".into()
+        };
     }
-    let enabled = adapters.iter().any(|(_, on)| *on);
-    let connected = devices.iter().filter(|d| d.connected).count();
-    let label = if !enabled {
-        "Off".into()
-    } else if connected > 0 {
-        format!("{connected} connected")
+    devices.sort_by(|a, b| {
+        b.connected
+            .cmp(&a.connected)
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    (radio, devices)
+}
+pub(super) fn status(
+    conn: &Connection,
+    details: bool,
+) -> zbus::Result<(Radio, Vec<BluetoothDevice>)> {
+    Ok(decode(managed(conn)?, details))
+}
+pub(super) fn set(conn: &Connection, enabled: bool) -> zbus::Result<()> {
+    let mut found = false;
+    for (path, interfaces) in managed(conn)? {
+        if interfaces.contains_key(ADAPTER) {
+            bus::set_bool(conn, SERVICE, &path, ADAPTER, "Powered", enabled)?;
+            found = true;
+        }
+    }
+    if found {
+        Ok(())
     } else {
-        "On".into()
-    };
-    (
-        Radio {
-            available: true,
-            enabled,
-            label,
-            ..Default::default()
-        },
-        devices,
-    )
+        Err(zbus::Error::Failure("No Bluetooth adapter".into()))
+    }
 }
-pub(super) fn set(enabled: bool) -> io::Result<()> {
-    let value = managed()?;
-    let (adapters, _) = decode(&value);
-    if adapters.is_empty() {
-        return Err(io::Error::other("No Bluetooth adapter"));
-    }
-    for (path, _) in adapters {
-        run(
-            "busctl",
-            &[
-                "--system",
-                "--timeout=2",
-                "set-property",
-                "org.bluez",
-                &path,
-                "org.bluez.Adapter1",
-                "Powered",
-                "b",
-                if enabled { "true" } else { "false" },
-            ],
-            Duration::from_secs(3),
-        )?;
-    }
+pub(super) fn connect(conn: &Connection, path: &str, on: bool) -> zbus::Result<()> {
+    conn.call_method(
+        Some(SERVICE),
+        path,
+        Some(DEVICE),
+        if on { "Connect" } else { "Disconnect" },
+        &(),
+    )?;
     Ok(())
 }
-pub(super) fn connect(path: &str, on: bool) -> io::Result<()> {
-    run(
-        "busctl",
-        &[
-            "--system",
-            "--timeout=8",
-            "call",
-            "org.bluez",
-            path,
-            "org.bluez.Device1",
-            if on { "Connect" } else { "Disconnect" },
-        ],
-        Duration::from_secs(9),
-    )
-    .map(|_| ())
-}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
     #[test]
-    fn adapters_and_paired_devices_are_decoded_without_assuming_hci0() {
-        let value = serde_json::json!({"data":[{"/org/bluez/hci3":{"org.bluez.Adapter1":{"Powered":{"data":true}}},"/org/bluez/hci3/dev_AA":{"org.bluez.Device1":{"Alias":{"data":"Headphones"},"Paired":{"data":true},"Connected":{"data":true}}},"/org/bluez/hci3/dev_BB":{"org.bluez.Device1":{"Alias":{"data":"Unpaired"},"Paired":{"data":false}}}}]});
-        let (a, d) = decode(&value);
-        assert_eq!(a, [("/org/bluez/hci3".to_owned(), true)]);
-        assert_eq!(d.len(), 1);
-        assert_eq!(d[0].name, "Headphones");
-        assert!(d[0].connected);
+    fn paired_devices_are_only_listed_in_the_panel_and_arbitrary_adapters_work() {
+        let mut objects = ManagedObjects::new();
+        objects.insert(
+            "/org/bluez/hci3".try_into().unwrap(),
+            HashMap::from([(
+                ADAPTER.try_into().unwrap(),
+                HashMap::from([("Powered".into(), true.into())]),
+            )]),
+        );
+        for (path, paired) in [
+            ("/org/bluez/hci3/dev_AA", true),
+            ("/org/bluez/hci3/dev_BB", false),
+        ] {
+            let props = HashMap::from([
+                ("Connected".into(), true.into()),
+                ("Paired".into(), paired.into()),
+                (
+                    "Alias".into(),
+                    zbus::zvariant::Str::from("Headphones").into(),
+                ),
+            ]);
+            objects.insert(
+                path.try_into().unwrap(),
+                HashMap::from([(DEVICE.try_into().unwrap(), props)]),
+            );
+        }
+        let (radio, hidden) = decode(objects.clone(), false);
+        assert_eq!(radio.label, "1 connected");
+        assert!(hidden.is_empty());
+        let (detail, devices) = decode(objects, true);
+        assert_eq!(radio, detail);
+        assert_eq!(devices.len(), 1);
+        assert_eq!(devices[0].name, "Headphones");
+        assert_eq!(devices[0].path, "/org/bluez/hci3/dev_AA");
     }
 }

@@ -65,7 +65,7 @@ impl State {
     }
 
     pub fn toggle_theme(&mut self, _origin: Point<f64, Logical>) {
-        if self.using_dms_palette {
+        if self.using_system_palette {
             crate::app::settings::open(false);
             return;
         }

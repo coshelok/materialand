@@ -6,6 +6,7 @@ fn app(exec: &str, terminal: bool) -> AppEntry {
         exec: exec.into(),
         icon: "sample-icon".into(),
         terminal,
+        actions: Default::default(),
         desktop_file: None,
     }
 }
@@ -141,4 +142,60 @@ fn group_switch_left_alone_for_a_single_layout() {
         group_switch("us", "terminate:ctrl_alt_bksp"),
         "terminate:ctrl_alt_bksp"
     );
+}
+
+#[test]
+fn desktop_actions_use_declared_order_and_ignore_invalid_or_unlisted_groups() {
+    let path =
+        std::env::temp_dir().join(format!("materialand-action-{}.desktop", std::process::id()));
+    std::fs::write(
+        &path,
+        r#"[Desktop Entry]
+Name=Sample
+Actions=second;bad;first;second;absent;
+Terminal=true
+Exec=sample
+[Desktop Action first]
+Name=Open
+Exec=sample --open %U
+[Desktop Action hidden]
+Name=Hidden
+Exec=other
+[Desktop Action bad]
+Name=No command
+[Desktop Action second]
+Name=New window
+Icon=new
+Exec=sample "two words" %c %i %k
+"#,
+    )
+    .unwrap();
+    let app = parse_desktop(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(
+        app.actions
+            .iter()
+            .map(|a| a.name.as_str())
+            .collect::<Vec<_>>(),
+        ["New window", "Open"]
+    );
+    let term = ["foot".into()];
+    assert_eq!(
+        app.action_command(0, &term).unwrap(),
+        [
+            "foot",
+            "--",
+            "sample",
+            "two words",
+            "Sample",
+            "--icon",
+            "new",
+            path.to_str().unwrap()
+        ]
+    );
+    assert_eq!(
+        app.action_command(1, &term).unwrap(),
+        ["foot", "--", "sample", "--open"]
+    );
+    assert!(app.action_command(2, &term).is_none());
 }

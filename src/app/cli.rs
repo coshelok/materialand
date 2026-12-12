@@ -6,8 +6,7 @@ pub enum Mode {
     Nested,
     Probe,
     Help,
-    Settings,
-    Sound,
+    Settings(&'static str),
     PrintConfig,
     CheckConfig,
     InitConfig,
@@ -18,8 +17,16 @@ pub fn parse(args: impl IntoIterator<Item = String>, nested_env: bool) -> Result
     for arg in args {
         let next = match arg.as_str() {
             "--nested" => Mode::Nested,
-            "--sound-settings" => Mode::Sound,
-            "--settings" => Mode::Settings,
+            "--sound-settings" => Mode::Settings("Sound"),
+            "--settings" => Mode::Settings("Appearance"),
+            arg if arg.starts_with("--settings=") => {
+                let id = arg.strip_prefix("--settings=").unwrap();
+                let (_, target, _) = super::settings::TARGETS
+                    .iter()
+                    .find(|(key, _, _)| *key == id)
+                    .ok_or("unknown settings destination")?;
+                Mode::Settings(target)
+            }
             "--check" => Mode::Probe,
             "--help" | "-h" => Mode::Help,
             "--print-default-config" => Mode::PrintConfig,
@@ -49,7 +56,8 @@ pub fn help() {
 Usage: materialand [MODE]
 
   --nested                run in a window on the current desktop
-  --settings              open Materialand Settings in this session
+  --settings[=PAGE]       open Settings, optionally at a page such as displays
+  --sound-settings        open the Sound page in this session
   --check                 inspect DRM connectors without modesetting
   --init-config           create config.toml if missing, migrating saved appearance
   --compact-config        remove redundant defaults, keeping a backup
@@ -59,7 +67,7 @@ Usage: materialand [MODE]
 
 Without options: DRM/KMS session for SDDM or a local TTY.
 Design: $XDG_CONFIG_HOME/materialand/config.toml, otherwise ~/.config/materialand/config.toml.
-Layout, typography and motion changes apply on the next session start.
+Changes saved from Settings apply live. Restart after manual edits.
 MATERIALAND_THEME, MATERIALAND_SEED, MATERIALAND_WALLPAPER, MATERIALAND_VARIANT and
 MATERIALAND_FONT_DIR supply defaults for settings omitted from the file.
 Session options: MATERIALAND_DRM_DEVICE, MATERIALAND_XKB_LAYOUT, MATERIALAND_XKB_OPTIONS."#,
@@ -69,6 +77,26 @@ Session options: MATERIALAND_DRM_DEVICE, MATERIALAND_XKB_LAYOUT, MATERIALAND_XKB
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn settings_links_only_resolve_known_destinations() {
+        for (page, label) in [
+            ("sound", "Sound"),
+            ("tiles", "Quick settings tiles"),
+            ("input", "Keyboard & pointer"),
+        ] {
+            assert_eq!(
+                parse([format!("--settings={page}")], true).unwrap(),
+                Mode::Settings(label)
+            );
+        }
+        for arg in [
+            "--settings=",
+            "--settings=--settings=sound",
+            "--settings=arbitrary",
+        ] {
+            assert!(parse([arg.into()], false).is_err());
+        }
+    }
     #[test]
     fn rejects_unknown_and_conflicting_modes() {
         assert!(parse(["--typo".into()], false).is_err());

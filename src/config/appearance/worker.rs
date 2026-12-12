@@ -205,7 +205,17 @@ mod tests {
         );
         release.send(()).unwrap();
         writer.flush();
-        assert!(writer.poll().unwrap().is_ok());
+        // Completion does not guarantee a free mutex. The worker can briefly
+        // reacquire it while parking, and the frame loop retries on the next tick.
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let result = loop {
+            if let Some(result) = writer.poll() {
+                break result;
+            }
+            assert!(std::time::Instant::now() < deadline, "missing write result");
+            thread::yield_now();
+        };
+        result.unwrap();
         assert!(writer.poll().is_none());
     }
 }

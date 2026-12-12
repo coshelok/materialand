@@ -1,6 +1,6 @@
 # Pixel Tablet 2025 — Full HD reconstruction
 
-> Historical implementation brief. The active goal now combines DMS Material
+> Historical implementation brief. The active goal now combines Material
 > styling with PixelOS/Android layout; see `HYBRID_REDESIGN.md`. Preserve this
 > checklist as evidence of existing work, not as the current acceptance target.
 

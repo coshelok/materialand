@@ -154,6 +154,7 @@ impl Shell {
             .bool(status.bluetooth.enabled)
             .str(&format!("{:?}", status.battery))
             .bool(self.notifications.available)
+            .bool(self.notifications.quiet)
             .bool(!self.notifications.items.is_empty())
             .finish();
         if self.statusbar_cache.select(key) {
@@ -189,7 +190,9 @@ impl Shell {
         for (action, glyph, active) in [
             (
                 StatusAction::Notifications,
-                if self.notifications.available {
+                if self.notifications.quiet {
+                    "notifications_paused"
+                } else if self.notifications.available {
                     "notifications_none"
                 } else {
                     "notifications_off"
@@ -228,7 +231,10 @@ impl Shell {
                     theme.on_surface_variant
                 },
             );
-            if action == StatusAction::Notifications && !self.notifications.items.is_empty() {
+            if action == StatusAction::Notifications
+                && !self.notifications.quiet
+                && !self.notifications.items.is_empty()
+            {
                 s.circle(
                     r.x + r.w / 2.0 + d.icon_size / 3.0,
                     r.h / 3.0,

@@ -1,4 +1,4 @@
-//! Observe the DMS export by file identity, including atomic replacements.
+//! Observe the system palette export by file identity, including atomic replacements.
 use super::*;
 use std::{collections::BTreeMap, fs, os::unix::fs::MetadataExt};
 #[derive(serde::Deserialize)]
@@ -16,14 +16,14 @@ impl Palette {
     pub fn refresh(&mut self, spec: ThemeSpec) -> Option<Theme> {
         let design = crate::config::design();
         let prefs = &design.appearance;
-        if prefs.palette_source != "dms" {
+        if prefs.palette_source != "system" {
             return None;
         }
         let cache = std::env::var_os("XDG_CACHE_HOME")
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
             .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".cache")))?;
-        self.refresh_file(spec, &prefs.dms_mode, &cache.join("dms/dms-colors.json"))
+        self.refresh_file(spec, &prefs.color_mode, &cache.join("dms/dms-colors.json"))
     }
 
     fn refresh_file(
@@ -85,7 +85,7 @@ mod tests {
     #[test]
     fn replacement_mode_override_and_incomplete_exports_preserve_material_roles() {
         let path =
-            std::env::temp_dir().join(format!("materialand-dms-palette-{}", std::process::id()));
+            std::env::temp_dir().join(format!("materialand-system-palette-{}", std::process::id()));
         let scheme = |color| serde_json::json!({"primary":color,"on_primary":"#111111","surface":"#333333","on_surface":"#ffffff"});
         let export = serde_json::json!({"mode":"dark","colors":{"dark":scheme("#abcdef"),"light":scheme("#123456")}});
         let mut palette = Palette::default();

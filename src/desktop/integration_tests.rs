@@ -883,3 +883,185 @@ fn split_with_delayed_buffers_preserves_aspect_and_consumes_transformed_hits() {
     assert!(!h.state.windows.pending_mode.contains_key(&left));
     assert!(!h.state.windows.pending_mode.contains_key(&right));
 }
+
+#[test]
+#[ignore = "requires Wayland socket sendmsg permitted by the execution environment"]
+fn pinned_app_restores_last_used_window_after_home() {
+    let mut h = Harness::new();
+    let app = crate::config::AppEntry {
+        name: "Editor".into(),
+        exec: "editor".into(),
+        icon: "editor".into(),
+        actions: Default::default(),
+        desktop_file: Some("/applications/editor.desktop".into()),
+        terminal: false,
+    };
+    h.state.shell.pinned = vec![app];
+    let first = h.window("First", 160);
+    let second = h.window("Second", 180);
+    for window in &h.client.windows {
+        window.top.set_app_id("editor".into());
+        window.surface.commit();
+    }
+    h.pump();
+    for (selected, other) in [(&first, &second), (&second, &first)] {
+        let serial = h.state.next_serial();
+        h.state.focus_window(Some(selected.clone()), serial);
+        let before = h.state.windows.recent.clone();
+        crate::input::show_home(&mut h.state);
+        assert_eq!(h.state.windows.recent, before);
+        let items = crate::input::dock_items(&h.state);
+        assert!(
+            matches!(&items[1],crate::shell::DockItem::Focus {window,pinned:true,..} if window == selected)
+        );
+        assert!(
+            matches!(&items[2],crate::shell::DockItem::Focus {window,pinned:false,..} if window == other)
+        );
+        let size = h.state.display.size;
+        h.state.shell.sync_dock(size.w as f32, &items);
+        let r = h
+            .state
+            .shell
+            .dock_item_rect(size.w as f32, size.h as f32, items.len(), 1);
+        h.state.shell.press_dock = Some(1);
+        crate::input::finish_compositor_press(
+            &mut h.state,
+            ((r.x + r.w / 2.) as f64, (r.y + r.h / 2.) as f64).into(),
+        );
+        assert_eq!(h.state.windows.focused.as_ref(), Some(selected));
+        assert!(!h.state.window_props(selected).minimized);
+        assert!(h.state.window_props(other).minimized);
+        let serial = h.state.next_serial();
+        h.state.restore_window(other, serial);
+        h.pump();
+    }
+}
+
+#[test]
+#[ignore = "requires Wayland socket sendmsg permitted by the execution environment"]
+fn horizontal_swipe_switches_the_last_two_tasks_and_respects_overlays() {
+    let mut h = Harness::new();
+    let _older = h.window("Older", 100);
+    let first = h.window("First", 160);
+    let second = h.window("Second", 180);
+    let swipe = |state: &mut State, dx, cancelled| {
+        crate::input::swipe_begin(state, "pad".into(), 3);
+        crate::input::swipe_update(state, "pad", dx, 1.0, 20);
+        crate::input::swipe_end(state, "pad", cancelled, 30);
+    };
+    h.state.minimize_window(&first);
+    for reduced in [true, false] {
+        h.state.shell.set_reduce_motion(reduced);
+        assert_eq!(h.state.windows.focused.as_ref(), Some(&second));
+        swipe(&mut h.state, 110., true);
+        assert_eq!(h.state.windows.focused.as_ref(), Some(&second));
+        swipe(&mut h.state, -110., false);
+        assert_eq!(h.state.windows.focused.as_ref(), Some(&first));
+        assert!(!h.state.window_props(&first).minimized);
+        swipe(&mut h.state, 110., false);
+        assert_eq!(h.state.windows.focused.as_ref(), Some(&second));
+        h.state.open_overview();
+        swipe(&mut h.state, 110., false);
+        assert!(h.state.overview.open);
+        assert_eq!(h.state.windows.focused.as_ref(), Some(&second));
+        h.state.overview.close(true);
+        h.pump();
+    }
+}
+
+#[test]
+#[ignore = "requires Wayland socket sendmsg permitted by the execution environment"]
+fn app_menu_restores_the_selected_window_and_never_redirects_a_stale_row() {
+    let mut h = Harness::new();
+    let app = crate::config::AppEntry {
+        name: "Editor".into(),
+        exec: "editor".into(),
+        icon: "editor".into(),
+        desktop_file: Some("/applications/editor.desktop".into()),
+        terminal: false,
+        actions: Default::default(),
+    };
+    h.state.shell.pinned = vec![app.clone()];
+    let first = h.window("First", 160);
+    let second = h.window("Second", 180);
+    for window in &h.client.windows {
+        window.top.set_app_id("editor".into());
+        window.surface.commit();
+    }
+    h.pump();
+    h.state.minimize_window(&first);
+    let anchor = (300., 480.).into();
+    let pick = |state: &mut State, index: usize| {
+        let menu = state.shell.app_menu.as_mut().unwrap();
+        let size = state.display.size;
+        let button = menu.layout(size.w as f32, size.h as f32).button(index);
+        menu.pressed = Some(index);
+        (f64::from(button.x + 12.), f64::from(button.y + 12.)).into()
+    };
+    h.state.show_app_menu(app.clone(), anchor);
+    let menu = h.state.shell.app_menu.as_ref().unwrap();
+    assert_eq!(
+        menu.windows,
+        [
+            (second.clone(), "Second".into()),
+            (first.clone(), "First".into())
+        ]
+    );
+    let pos = pick(&mut h.state, 3);
+    crate::input::finish_compositor_press(&mut h.state, pos);
+    assert_eq!(h.state.windows.focused.as_ref(), Some(&first));
+    assert!(!h.state.window_props(&first).minimized);
+    h.state.show_app_menu(app, anchor);
+    let pos = pick(&mut h.state, 3);
+    h.state.request_close_window(&second);
+    h.pump();
+    assert!(!h.state.windows.order.contains(&second));
+    crate::input::finish_compositor_press(&mut h.state, pos);
+    assert_eq!(h.state.windows.focused.as_ref(), Some(&first));
+    assert!(h.state.shell.app_menu.is_none());
+}
+
+#[test]
+#[ignore = "requires Wayland socket sendmsg permitted by the execution environment"]
+fn launcher_search_restores_a_minimized_window_by_title() {
+    use crate::{input, shell};
+    let mut h = Harness::new();
+    h.state.shell.set_reduce_motion(true);
+    let draft = h.window("Draft Report", 160);
+    let current = h.window("Other", 180);
+    h.state.minimize_window(&draft);
+    input::open_launcher(
+        &mut h.state,
+        shell::RectF {
+            x: 0.,
+            y: 0.,
+            w: 40.,
+            h: 40.,
+        },
+    );
+    for c in "draft".chars() {
+        h.state.shell.launcher_push(c);
+    }
+    assert!(matches!(
+        h.state.shell.search_results().first(),
+        Some(shell::SearchItem::Window(_))
+    ));
+    assert!(h.state.shell.result_app(0).is_none());
+    let size = h.state.display.size;
+    let (w, height) = (size.w as f32, size.h as f32);
+    let (x, y) = shell::launcher_tile_pos(
+        shell::launcher_grid_origin(w, height),
+        0,
+        shell::launcher_columns(shell::launcher_card(w, height).w),
+    );
+    let offset = crate::config::design().launcher.tile_size / 2.;
+    h.state.shell.press_launch = Some(0);
+    input::finish_compositor_press(
+        &mut h.state,
+        ((x + offset) as f64, (y + offset) as f64).into(),
+    );
+    assert!(!h.state.shell.launcher_open);
+    assert_eq!(h.state.windows.focused.as_ref(), Some(&draft));
+    assert!(!h.state.window_props(&draft).minimized);
+    assert!(!h.state.window_props(&current).minimized);
+}

@@ -1,5 +1,4 @@
 //! Expansion-driven content phases: reversible while dragging, with no timers.
-use super::notifications::notification_stride;
 use super::*;
 
 #[derive(Clone, Copy)]
@@ -37,11 +36,6 @@ impl Shell {
             palette_top(rect.w)
         } else {
             quick_tiles_top()
-                + if notifications {
-                    d.power.row_height
-                } else {
-                    0.0
-                }
         }
         .min(rect.h);
         let mut bands = Vec::new();
@@ -64,9 +58,52 @@ impl Shell {
                 delay: if column { 0.12 } else { 0.0 },
             });
         }
-        let stride = if notifications {
-            notification_stride()
-        } else if self.connection_page.is_some() {
+        if notifications {
+            let scroll = if column {
+                self.notice_scroll.value()
+            } else {
+                self.shade_scroll
+            };
+            let footer = (rect.h - super::notifications::notification_footer_height()).max(header);
+            let delay = if column { 0.26 } else { 0.16 };
+            let mut y = header - scroll;
+            let heights = std::iter::once(self.media_height()).chain(
+                self.notifications
+                    .items
+                    .iter()
+                    .rev()
+                    .map(|n| super::notifications::stride(n.actions.len())),
+            );
+            for height in heights {
+                if y >= footer {
+                    break;
+                }
+                let start = y.max(header);
+                y += height;
+                let end = y.min(footer);
+                if end > start {
+                    bands.push(Band {
+                        y: start,
+                        end,
+                        delay: (delay + (bands.len() - 1) as f32 * 0.07).min(0.55),
+                    });
+                }
+            }
+            if y < footer {
+                bands.push(Band {
+                    y: y.max(header),
+                    end: footer,
+                    delay,
+                });
+            }
+            bands.push(Band {
+                y: footer,
+                end: rect.h,
+                delay: 0.4,
+            });
+            return bands;
+        }
+        let stride = if self.connection_page.is_some() {
             d.power.row_height
         } else if self.appearance_page {
             d.quick_settings.chip_height + d.quick_settings.chip_gap
@@ -288,7 +325,7 @@ mod tests {
                 cached = Some(texture);
                 let rect = quick_settings_rect(w, h);
                 if p >= 0.55 {
-                    let tile = quick_setting_tile_rect(w, h, quick_action_index(QuickAction::Wifi));
+                    let tile = quick_setting_tile_rect(w, h, QuickAction::Wifi).unwrap();
                     let native = (tile.x + tile.w / 2.0, tile.y + tile.h / 2.0);
                     let pad = config::design().shadow.padding;
                     let texture_point = (native.0 - rect.x + pad, native.1 - rect.y + pad);
@@ -316,7 +353,7 @@ mod tests {
                         .expect("painted control must accept input");
                     assert!((unprojected.y - f64::from(native.1)).abs() < 0.01);
                     assert_eq!(
-                        quick_settings_hit(w, h, unprojected, 1.0),
+                        quick_settings_hit(w, h, unprojected),
                         Some(QuickAction::Wifi)
                     );
                 }

@@ -5,6 +5,7 @@ fn app(index: usize) -> AppEntry {
         exec: "/bin/true".into(),
         icon: "apps".into(),
         terminal: false,
+        actions: Default::default(),
         desktop_file: Some(format!("/applications/app-{index}.desktop").into()),
     }
 }

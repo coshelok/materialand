@@ -285,6 +285,11 @@ impl Overview {
         }
     }
     pub fn tick(&mut self, dt: f32) -> bool {
+        if self.reduced {
+            self.progress.finish();
+            self.position.finish();
+            self.grid_page.finish();
+        }
         let mut active =
             self.progress.step_panel(dt) | self.position.step(dt) | self.grid_page.step(dt);
         for item in &mut self.items {
@@ -623,6 +628,17 @@ mod tests {
             assert!(neighbor.y > center.y);
         }
     }
+    #[test]
+    fn enabling_reduced_motion_finishes_an_interrupted_overview_entrance() {
+        let mut overview = Overview::default();
+        overview.retarget_progress(true);
+        overview.tick(0.03);
+        assert!(overview.progress() > 0.0 && overview.progress() < 1.0);
+        overview.reduced = true;
+        assert!(!overview.tick(0.01));
+        assert_eq!(overview.progress(), 1.0);
+    }
+
     #[test]
     fn overview_rebounds_on_entry_and_exits_without_bounce_at_every_refresh_rate() {
         for hz in [60, 90, 120, 144, 240] {

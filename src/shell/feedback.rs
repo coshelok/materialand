@@ -27,17 +27,16 @@ impl Shell {
         entry.scale.set_target(pressed_scale);
         if self.reduce_motion {
             entry.scale.snap(pressed_scale);
+            entry.ripple = None;
+            return;
         }
+        let mut progress = Spring::ripple();
+        progress.set_target(1.0);
         entry.ripple = Some(Ripple {
             cx: center.0,
             cy: center.1,
             max_r: max_r.max(2.0),
-            progress: Tween::new(
-                0.0,
-                1.0,
-                crate::config::design().motion.ripple_duration,
-                CubicBezier::standard_decelerate(),
-            ),
+            progress,
         });
     }
 
@@ -75,9 +74,6 @@ impl Shell {
 
     pub(super) fn ripple_draw(&self, key: PressKey) -> Option<(f32, f32, f32, f32)> {
         let ripple = self.press.get(&key)?.ripple.as_ref()?;
-        if ripple.progress.is_done() {
-            return None;
-        }
         let t = ripple.progress.value().clamp(0.0, 1.0);
         let alpha = crate::config::design().state.ripple * (1.0 - t) * (1.0 - t);
         Some((ripple.cx, ripple.cy, ripple.max_r * t, alpha))

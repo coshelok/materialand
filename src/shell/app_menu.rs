@@ -5,63 +5,127 @@ pub struct AppMenu {
     pub app: AppEntry,
     pub point: Point<f64, Logical>,
     pub error: bool,
-    pub press_home: bool,
+    pub pressed: Option<usize>,
     pub selected: usize,
+    pub windows: Vec<(Window, String)>,
+    first: usize,
+    scroll: f64,
 }
-pub fn app_menu_rect(w: f32, h: f32, point: Point<f64, Logical>) -> RectF {
-    let design = crate::config::design();
-    let width = design
-        .app_menu
-        .width
-        .min((w - 2.0 * design.app_menu.margin).max(1.0));
-    let height = design
-        .app_menu
-        .height
-        .min((h - 2.0 * design.app_menu.margin).max(1.0));
-    RectF {
-        x: (point.x as f32 - width / 2.0).clamp(
-            design.app_menu.margin,
-            (w - width - design.app_menu.margin).max(design.app_menu.margin),
-        ),
-        y: (point.y as f32 - height - design.app_menu.margin).clamp(
-            design.app_menu.margin,
-            (h - height - design.app_menu.margin).max(design.app_menu.margin),
-        ),
-        w: width,
-        h: height,
+
+pub struct MenuLayout {
+    pub rect: RectF,
+    pub rows: std::ops::Range<usize>,
+    stride: f32,
+}
+
+impl MenuLayout {
+    pub fn button(&self, index: usize) -> RectF {
+        let d = &config::design().app_menu;
+        RectF {
+            x: self.rect.x + d.row_inset,
+            y: self.rect.y + d.row_y + (index - self.rows.start) as f32 * self.stride,
+            w: (self.rect.w - 2. * d.row_inset).max(1.),
+            h: d.row_height,
+        }
+    }
+
+    pub fn hit(&self, point: Point<f64, Logical>) -> Option<usize> {
+        if !self.rect.contains(point) {
+            return None;
+        }
+        self.rows.clone().find(|&i| self.button(i).contains(point))
     }
 }
-pub fn app_menu_button(card: RectF) -> RectF {
-    let design = crate::config::design();
-    RectF {
-        x: card.x + design.app_menu.row_inset,
-        y: card.y + design.app_menu.row_y,
-        w: card.w - 2.0 * design.app_menu.row_inset,
-        h: design.app_menu.row_height,
+
+impl AppMenu {
+    pub fn len(&self) -> usize {
+        2 + self.app.actions.len() + self.windows.len()
+    }
+    pub fn layout(&self, w: f32, h: f32) -> MenuLayout {
+        let d = &config::design().app_menu;
+        let width = d.width.min((w - 2. * d.margin).max(1.));
+        let stride = (d.home_row_y - d.row_y).max(d.row_height).max(1.);
+        let available = (h - 2. * d.margin).max(1.);
+        let base = d.height.max(d.row_y + stride + d.row_height);
+        let one = base - stride;
+        let capacity = 1 + ((available - one).max(0.) / stride).floor() as usize;
+        let count = self.len().min(capacity);
+        let height = (one + (count - 1) as f32 * stride).min(available);
+        // Resizing an open menu must not leave the keyboard selection offscreen.
+        let first = self.first.clamp(
+            (self.selected + 1).saturating_sub(count),
+            self.selected.min(self.len() - count),
+        );
+        let rect = RectF {
+            x: (self.point.x as f32 - width / 2.)
+                .clamp(d.margin, (w - width - d.margin).max(d.margin)),
+            y: (self.point.y as f32 - height - d.margin)
+                .clamp(d.margin, (h - height - d.margin).max(d.margin)),
+            w: width,
+            h: height,
+        };
+        MenuLayout {
+            rect,
+            rows: first..first + count,
+            stride,
+        }
+    }
+    pub fn navigate(&mut self, step: isize, w: f32, h: f32) {
+        let visible = self.layout(w, h).rows;
+        self.selected = self
+            .selected
+            .saturating_add_signed(step)
+            .min(self.len() - 1);
+        self.first = visible.start.clamp(
+            (self.selected + 1).saturating_sub(visible.len()),
+            self.selected,
+        );
+        self.pressed = None;
+    }
+    pub fn scroll(&mut self, delta: f64, w: f32, h: f32) {
+        if !delta.is_finite() {
+            return;
+        }
+        let visible = self.layout(w, h).rows;
+        self.scroll += delta / 84.;
+        let step = self.scroll.trunc() as isize;
+        if step == 0 {
+            return;
+        }
+        self.scroll -= step as f64;
+        self.first = visible
+            .start
+            .saturating_add_signed(step)
+            .min(self.len() - visible.len());
+        self.selected = self
+            .selected
+            .clamp(self.first, self.first + visible.len() - 1);
+        self.pressed = None;
     }
 }
-pub fn app_menu_home_button(card: RectF) -> RectF {
-    RectF {
-        y: card.y + config::design().app_menu.home_row_y,
-        ..app_menu_button(card)
-    }
-}
+
 impl Shell {
-    pub fn open_app_menu(&mut self, app: AppEntry, point: Point<f64, Logical>) {
+    pub fn open_app_menu(
+        &mut self,
+        app: AppEntry,
+        point: Point<f64, Logical>,
+        windows: Vec<(Window, String)>,
+    ) {
         self.cancel_presses();
         self.consume_menu_release = false;
         self.app_menu = Some(AppMenu {
             app,
             point,
             error: false,
-            press_home: false,
+            pressed: None,
+            windows,
+            first: 0,
+            scroll: 0.,
             selected: 0,
         });
-        self.press_pin = false;
     }
     pub fn close_app_menu(&mut self) {
         self.app_menu = None;
-        self.press_pin = false;
         self.consume_menu_release = false;
     }
     pub fn activate_pin_menu(&mut self) {
@@ -104,7 +168,8 @@ impl Shell {
     ) -> Option<(MemoryRenderBuffer, Point<f64, Logical>)> {
         let design = crate::config::design();
         let menu = self.app_menu.as_ref()?;
-        let rect = app_menu_rect(w, h, menu.point);
+        let layout = menu.layout(w, h);
+        let rect = layout.rect;
         let mut surface = Surface::new(
             (rect.w + 2.0 * design.shadow.padding).ceil() as u32,
             (rect.h + 2.0 * design.shadow.padding).ceil() as u32,
@@ -126,6 +191,17 @@ impl Shell {
             material::CARD_RADIUS,
             theme.surface_container_low,
         );
+        let page = if layout.rows.len() < menu.len() {
+            format!(
+                "{}–{} / {}",
+                layout.rows.start + 1,
+                layout.rows.end,
+                menu.len()
+            )
+        } else {
+            String::new()
+        };
+        let page_width = if page.is_empty() { 0. } else { 96. };
         let title = fit_text(
             fonts,
             material::title(),
@@ -134,7 +210,7 @@ impl Shell {
             } else {
                 &menu.app.name
             },
-            rect.w - 2.0 * design.app_menu.title_x,
+            (rect.w - 2.0 * design.app_menu.title_x - page_width).max(1.),
         );
         fonts.draw_text_role(
             &mut surface,
@@ -144,12 +220,18 @@ impl Shell {
             &title,
             theme.on_surface_variant,
         );
-        for row in 0..2 {
-            let button = if row == 0 {
-                app_menu_button(rect)
-            } else {
-                app_menu_home_button(rect)
-            };
+        if !page.is_empty() {
+            fonts.draw_text_role(
+                &mut surface,
+                design.shadow.padding + rect.w - design.app_menu.title_x - page_width,
+                design.shadow.padding + design.app_menu.title_y + 4.,
+                material::label(),
+                &page,
+                theme.on_surface_variant,
+            );
+        }
+        for row in layout.rows.clone() {
+            let button = layout.button(row);
             let y = button.y - rect.y + design.shadow.padding;
             surface.fill_round_rect(
                 design.shadow.padding + design.app_menu.row_inset,
@@ -163,58 +245,63 @@ impl Shell {
                     theme.surface_container
                 },
             );
-            let enabled = if row == 0 {
-                self.is_pinned(&menu.app)
+            let (icon, label) = match row {
+                0 if self.is_pinned(&menu.app) => (
+                    "remove",
+                    if tablet_mode() || smart_dock() {
+                        "Unpin from taskbar"
+                    } else {
+                        "Unpin from dock"
+                    },
+                ),
+                0 => (
+                    "add",
+                    if tablet_mode() || smart_dock() {
+                        "Pin to taskbar"
+                    } else {
+                        "Pin to dock"
+                    },
+                ),
+                1 if self.is_on_home(&menu.app) => ("home", "Remove from home"),
+                1 => ("home", "Add to home screen"),
+                n => {
+                    if let Some(action) = menu.app.actions.get(n - 2) {
+                        ("launch", action.name.as_str())
+                    } else {
+                        let title = &menu.windows[n - 2 - menu.app.actions.len()].1;
+                        (
+                            "web_asset",
+                            if title.is_empty() {
+                                "Untitled window"
+                            } else {
+                                title.as_str()
+                            },
+                        )
+                    }
+                }
+            };
+            let on = if menu.selected == row {
+                theme.on_secondary_container
             } else {
-                self.is_on_home(&menu.app)
+                theme.on_surface
             };
             fonts.draw_icon_centered(
                 &mut surface,
                 design.shadow.padding + design.app_menu.icon_x,
                 y + button.h / 2.0,
-                if row == 1 {
-                    "home"
-                } else if enabled {
-                    "remove"
-                } else {
-                    "add"
-                },
+                icon,
                 design.app_menu.icon_size,
-                if menu.selected == row {
-                    theme.on_secondary_container
-                } else {
-                    theme.on_surface
-                },
+                on,
             );
-            let label = match (row, enabled) {
-                (0, true) => {
-                    if tablet_mode() {
-                        "Unpin from taskbar"
-                    } else {
-                        "Unpin from dock"
-                    }
-                }
-                (0, false) => {
-                    if tablet_mode() {
-                        "Pin to taskbar"
-                    } else {
-                        "Pin to dock"
-                    }
-                }
-                (_, true) => "Remove from home",
-                (_, false) => "Add to home screen",
-            };
+            let width = rect.w - design.app_menu.label_x - design.app_menu.row_inset - 12.;
+            let label = fit_text(fonts, material::body(), label, width.max(1.));
             fonts.draw_text_role(
                 &mut surface,
                 design.shadow.padding + design.app_menu.label_x,
                 y + design.app_menu.label_y,
                 material::body(),
-                label,
-                if menu.selected == row {
-                    theme.on_secondary_container
-                } else {
-                    theme.on_surface
-                },
+                &label,
+                on,
             );
         }
         let buffer = surface.to_memory_buffer();

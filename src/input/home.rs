@@ -13,6 +13,9 @@ pub fn show_home(state: &mut State) {
     state.shell.set_quick_settings_open(false);
     state.shell.set_power_open(false);
     let windows: Vec<_> = state.windows.space.elements().cloned().collect();
+    // Clearing focus once avoids activating other windows as we hide them.
+    let serial = state.next_serial();
+    state.focus_window(None, serial);
     for window in windows {
         state.minimize_window(&window);
     }
@@ -23,30 +26,59 @@ pub(super) fn launch_or_focus(
     app: &config::AppEntry,
     origin: Option<shell::RectF>,
 ) {
-    let existing = dock_items(state).into_iter().find_map(|item| match item {
-        DockItem::Focus {
-            window,
-            app: Some(known),
-            ..
-        } if known.identity() == app.identity() => Some(window),
-        _ => None,
-    });
+    let identity = app.identity();
+    let items = dock_items(state);
+    let existing = items
+        .iter()
+        .filter_map(|item| match item {
+            DockItem::Focus {
+                window,
+                app: Some(known),
+                ..
+            } if known.identity() == identity => Some(window),
+            _ => None,
+        })
+        .max_by_key(|window| state.windows.recent.iter().rposition(|w| w == *window))
+        .cloned();
     if let Some(window) = existing {
-        let serial = state.next_serial();
-        if state.window_props(&window).minimized {
-            state.restore_window(&window, serial);
-            if let Some(origin) = origin {
-                state.shell.set_window_launch_origin(&window, origin);
-            }
-        } else {
-            state.windows.space.raise_element(&window, false);
-            state.focus_window(Some(window), serial);
-        }
+        focus_task(state, window, origin);
     } else {
         if let Some(origin) = origin {
             state.shell.remember_app_launch(app, origin);
         }
         spawn_program(&app.command_in_terminal(&state.shell.terminal));
+    }
+}
+
+pub(super) fn focus_task(
+    state: &mut State,
+    window: smithay::desktop::Window,
+    origin: Option<shell::RectF>,
+) {
+    let serial = state.next_serial();
+    if state.window_props(&window).minimized {
+        state.restore_window(&window, serial);
+        if let Some(origin) = origin {
+            state.shell.set_window_launch_origin(&window, origin);
+        }
+    } else {
+        state.windows.space.raise_element(&window, false);
+        state.focus_window(Some(window), serial);
+    }
+}
+
+pub(super) fn previous_task(state: &mut State) {
+    let previous = state
+        .windows
+        .recent
+        .iter()
+        .rev()
+        .find(|window| {
+            Some(*window) != state.windows.focused.as_ref() && state.window_has_content(window)
+        })
+        .cloned();
+    if let Some(window) = previous {
+        focus_task(state, window, None);
     }
 }
 

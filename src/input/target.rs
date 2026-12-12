@@ -12,6 +12,7 @@ pub(super) enum Control {
     AppearancePage,
     Status(shell::StatusAction),
     Notification(shell::NotificationHit),
+    Media(crate::system::media::Command),
     Overview(crate::desktop::overview::OverviewHit),
     SplitDivider,
     ShadeHeader(TopAction),
@@ -19,8 +20,7 @@ pub(super) enum Control {
     ConnectionPage(QuickAction),
     Connection(usize),
     ConnectionSettings,
-    PinMenu,
-    HomeMenu,
+    AppMenu(usize),
     Home(shell::HomeHit),
     Calendar(shell::CalendarAction),
     Top(TopAction),
@@ -36,14 +36,12 @@ pub(super) enum Control {
 pub(super) fn target(state: &State, pos: Point<f64, Logical>) -> Target {
     let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
     if let Some(menu) = &state.shell.app_menu {
-        let rect = shell::app_menu_rect(w, h, menu.point);
-        return Target::Shell(if shell::app_menu_button(rect).contains(pos) {
-            Control::PinMenu
-        } else if shell::app_menu_home_button(rect).contains(pos) {
-            Control::HomeMenu
-        } else {
-            Control::Block
-        });
+        return Target::Shell(
+            menu.layout(w, h)
+                .hit(pos)
+                .map(Control::AppMenu)
+                .unwrap_or(Control::Block),
+        );
     }
     if shell::tablet_mode() && (state.shell.power_open || state.shell.power_progress() > 0.001) {
         let point = state
@@ -137,7 +135,7 @@ pub(super) fn target(state: &State, pos: Point<f64, Logical>) -> Target {
         return Target::Shell(Control::Launcher(shell::launcher_hit(
             w,
             h,
-            state.shell.filtered_apps().len(),
+            state.shell.search_results().len(),
             state.shell.launcher_scroll(),
             state
                 .shell
@@ -150,6 +148,9 @@ pub(super) fn target(state: &State, pos: Point<f64, Logical>) -> Target {
             return Target::Shell(Control::Block);
         };
         qs_pos = point;
+        if let Some(cmd) = state.shell.media_hit(w, h, point) {
+            return Target::Shell(Control::Media(cmd));
+        }
     }
     if state.shell.quick_settings_open
         && shell::shade_split(w)
@@ -222,18 +223,14 @@ pub(super) fn target(state: &State, pos: Point<f64, Logical>) -> Target {
                 + state.shell.shade_scroll)
                 / config::design().power.row_height)
                 .floor();
-            let len = if page == QuickAction::Wifi {
-                state.services.status.networks.len()
-            } else {
-                state.services.status.devices.len()
-            };
+            let len = state.shell.connection_count(page);
             return Target::Shell(if row >= 0.0 && (row as usize) < len {
                 Control::Connection(row as usize)
             } else {
                 Control::Block
             });
         }
-        qs_pos.y += f64::from(state.shell.shade_scroll);
+        qs_pos.y += f64::from(state.shell.shade_scroll - state.shell.tile_inset());
         if state.shell.appearance_page {
             let chip = if state.shell.shade_scroll == 0.0 {
                 shell::palette_chip_hit(w, h, qs_pos)
@@ -251,7 +248,9 @@ pub(super) fn target(state: &State, pos: Point<f64, Logical>) -> Target {
             return Target::Shell(Control::AppearancePage);
         }
         for action in [QuickAction::Wifi, QuickAction::Bluetooth] {
-            let r = shell::quick_setting_tile_rect(w, h, shell::quick_action_index(action));
+            let Some(r) = shell::quick_setting_tile_rect(w, h, action) else {
+                continue;
+            };
             if r.contains(qs_pos)
                 && qs_pos.x as f32 > r.right() - 48.0
                 && (shell::tablet_mode() || qs_pos.y as f32 > r.y + r.h / 2.0)
@@ -260,7 +259,7 @@ pub(super) fn target(state: &State, pos: Point<f64, Logical>) -> Target {
             }
         }
 
-        let control = shell::quick_settings_hit(w, h, qs_pos, 1.0)
+        let control = shell::quick_settings_hit(w, h, qs_pos)
             .map(Control::Quick)
             .unwrap_or(Control::Block);
         return Target::Shell(control);
@@ -389,7 +388,6 @@ pub(super) fn press(state: &mut State, control: Control, pos: Point<f64, Logical
         Control::ConnectionPage(page) => {
             state.shell.connection_page = Some(page);
             state.shell.reset_shade_scroll();
-            state.services.request(crate::system::Action::Refresh);
             return;
         }
         Control::Connection(index) => {
@@ -401,10 +399,7 @@ pub(super) fn press(state: &mut State, control: Control, pos: Point<f64, Logical
             return;
         }
         Control::ShadePage => {
-            state.shell.notifications_open = false;
-            state.shell.connection_page = None;
-            state.shell.appearance_page = false;
-            state.shell.reset_shade_scroll();
+            super::navigation::shade_root(state);
             state.shell.consume_menu_release = true;
             return;
         }
@@ -418,22 +413,37 @@ pub(super) fn press(state: &mut State, control: Control, pos: Point<f64, Logical
             state.shell.consume_menu_release = true;
             return;
         }
+        Control::Media(cmd) => {
+            if let Some(player) = &state.shell.player {
+                state.services.media.command(player, cmd);
+            }
+            state.shell.consume_menu_release = true;
+            return;
+        }
         Control::Notification(hit) => {
-            let id = match hit {
-                shell::NotificationHit::Clear => None,
-                shell::NotificationHit::Dismiss(id) => Some(id),
-            };
-            state.notifications.dismiss(id);
+            use shell::NotificationHit::*;
+            match hit {
+                Clear => state.notifications.dismiss(None),
+                Dismiss(id) => state.notifications.dismiss(Some(id)),
+                Quiet => state.notifications.toggle_quiet(),
+                Group(id) => state.notifications.toggle_group(id),
+                More(id) => state.notifications.more(id),
+                Invoke(id, generation, index) => {
+                    if state.notifications.invoke(id, generation, index) && index.is_none() {
+                        state.shell.set_quick_settings_open(false);
+                    }
+                }
+            }
             if let Some(snapshot) = state.notifications.poll() {
                 state.shell.notifications = snapshot;
             }
             state.shell.consume_menu_release = true;
             return;
         }
-        Control::HomeMenu => {
+        Control::AppMenu(row) => {
             if let Some(menu) = &mut state.shell.app_menu {
-                menu.press_home = true;
-                menu.selected = 1;
+                menu.pressed = Some(row);
+                menu.selected = row;
             }
             return;
         }
@@ -447,13 +457,6 @@ pub(super) fn press(state: &mut State, control: Control, pos: Point<f64, Logical
         }
         Control::Calendar(action) => {
             state.shell.calendar.pressed = Some(action);
-            return;
-        }
-        Control::PinMenu => {
-            state.shell.press_pin = true;
-            if let Some(menu) = &mut state.shell.app_menu {
-                menu.selected = 0;
-            }
             return;
         }
         Control::Top(action) => {
@@ -471,10 +474,12 @@ pub(super) fn press(state: &mut State, control: Control, pos: Point<f64, Logical
             )
         }
         Control::Quick(action) => {
+            let Some(mut rect) = shell::quick_setting_tile_rect(w, h, action) else {
+                return;
+            };
             state.shell.press_tile = Some(action);
             let i = shell::quick_action_index(action);
-            let mut rect = shell::quick_setting_tile_rect(w, h, i);
-            rect.y -= state.shell.shade_scroll;
+            rect.y += state.shell.tile_inset() - state.shell.shade_scroll;
             (PressKey::Tile(i), rect)
         }
         Control::Chip(i) => {

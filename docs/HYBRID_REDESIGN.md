@@ -1,9 +1,9 @@
-# PixelOS layout with DMS Material styling
+# PixelOS layout with Material styling
 
 ## Active brief — 2026-11-21
 
 Rebuild the landscape shell around the Pixel Tablet Material 3 Expressive
-composition. Use DMS for component styling and Bliss OS for pointer and window
+composition. Use Material 3 for component styling and Bliss OS for pointer and window
 behavior on laptops. Compare light and dark surfaces at 1920×1080.
 
 1. Match the [Pixel Tablet shade](https://storage.googleapis.com/gweb-uniblog-publish-prod/original_images/Pixel_Tablet_Material-Expressive_04.png).
@@ -26,7 +26,7 @@ behavior on laptops. Compare light and dark surfaces at 1920×1080.
   cards, spacing and interaction states across every shell surface.
 - [~] **H02 Home and drawer:** Android app grid, search, widgets, taskbar and
   pagination, with consistent Material icon containers and labels.
-- [~] **H03 Shade and notifications:** Android two-column arrangement with DMS
+- [~] **H03 Shade and notifications:** Android two-column arrangement with Material
   component styling; clear hierarchy, brightness, connection pages, notification
   actions and empty/error states. Preserve matching input geometry.
 - [~] **H04 Recents and windows:** coherent cards, headers, window controls,
@@ -42,7 +42,7 @@ behavior on laptops. Compare light and dark surfaces at 1920×1080.
 
 The first component pass introduces `src/shell/material.rs`: shared 20/28 title,
 16/24 body and 14/20 label styles, 24 px card radius and 12 px card gap. These
-adapt the inspected DMS hierarchy to Android-sized controls; they are deliberate
+adapt the inspected theme hierarchy to Android-sized controls; they are deliberate
 hybrid choices rather than measured screenshot dimensions.
 
 Quick controls retain their Android arrangement and reversible state morphing,

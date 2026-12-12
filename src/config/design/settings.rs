@@ -7,6 +7,7 @@ pub fn settings_document(key: Option<&str>, literal: Option<&str>) -> io::Result
     let mut doc = fs::read_to_string(&path)?
         .parse::<DocumentMut>()
         .map_err(invalid)?;
+    document::migrate_palette(&mut doc);
     if let Some(key) = key {
         let mut segments = key.split('.').peekable();
         let mut table = doc.as_item_mut();
@@ -46,6 +47,13 @@ pub fn settings_document(key: Option<&str>, literal: Option<&str>) -> io::Result
     let design = parse_document(&resolved)?;
     if key.is_some() {
         atomic_write(&path, &doc.to_string())?;
+    }
+    // Older files can keep their timing curves on disk. Only advertise active
+    // controls in Settings and its cross-section search.
+    resolved.remove("easing");
+    if let Some(motion) = resolved["motion"].as_table_like_mut() {
+        motion.remove("theme_duration");
+        motion.remove("reveal_duration");
     }
     Ok((resolved.to_string(), design))
 }

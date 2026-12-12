@@ -94,13 +94,13 @@ pub(super) fn on_key(
         super::navigation::perform(state, nav);
         return FilterResult::Intercept(());
     }
+    if matches!(sym, Keysym::Escape | Keysym::XF86_Back) && super::navigation::back(state) {
+        state.swallowed_keys.insert(code);
+        return FilterResult::Intercept(());
+    }
     if state.overview.open && state.shell.app_menu.is_none() {
         state.swallowed_keys.insert(code);
         match sym {
-            Keysym::Escape => {
-                state.overview.pending_split = None;
-                state.overview.close(state.shell.reduce_motion);
-            }
             Keysym::Left | Keysym::Right | Keysym::Up | Keysym::Down => {
                 let grid = crate::desktop::overview::Overview::grid_layout(
                     state.display.size.w as f32,
@@ -134,36 +134,39 @@ pub(super) fn on_key(
         }
         return FilterResult::Intercept(());
     }
-    if state.shell.app_menu.is_some() {
+    if let Some(menu) = &mut state.shell.app_menu {
         state.swallowed_keys.insert(code);
-        if sym == Keysym::Return || sym == Keysym::KP_Enter {
-            if state
-                .shell
-                .app_menu
-                .as_ref()
-                .is_some_and(|m| m.selected == 1)
-            {
-                state.shell.activate_home_menu();
-            } else {
-                state.shell.activate_pin_menu();
-            }
-        } else if sym == Keysym::Up || sym == Keysym::Down {
-            if let Some(menu) = &mut state.shell.app_menu {
-                menu.selected = usize::from(sym == Keysym::Down);
-            }
-        } else if sym == Keysym::Escape {
-            state.shell.close_app_menu();
+        let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
+        let selected = menu.selected;
+        match sym {
+            Keysym::Return | Keysym::KP_Enter => super::app_menu::activate(state, selected),
+            Keysym::Up => menu.navigate(-1, w, h),
+            Keysym::Down => menu.navigate(1, w, h),
+            Keysym::Home => menu.navigate(isize::MIN, w, h),
+            Keysym::End => menu.navigate(isize::MAX, w, h),
+            _ => {}
         }
         return FilterResult::Intercept(());
     }
     if state.shell.launcher_open {
         state.swallowed_keys.insert(code);
-        if sym == Keysym::Escape {
-            close_launcher(state);
+        if sym == Keysym::Return || sym == Keysym::KP_Enter {
+            activate_result(state, state.shell.launcher_selection.unwrap_or(0));
             return FilterResult::Intercept(());
         }
-        if sym == Keysym::Return || sym == Keysym::KP_Enter {
-            launch_first_filtered(state);
+        if matches!(
+            sym,
+            Keysym::Up | Keysym::Down | Keysym::Left | Keysym::Right
+        ) {
+            let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
+            let columns = shell::launcher_columns(shell::launcher_card(w, h).w) as isize;
+            let delta = match sym {
+                Keysym::Left => -1,
+                Keysym::Right => 1,
+                Keysym::Up => -columns,
+                _ => columns,
+            };
+            state.shell.select_result(w, h, delta);
             return FilterResult::Intercept(());
         }
         if matches!(
@@ -171,7 +174,7 @@ pub(super) fn on_key(
             Keysym::Page_Up | Keysym::Page_Down | Keysym::Home | Keysym::End
         ) {
             let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
-            let max = shell::launcher_scroll_max(w, h, state.shell.filtered_apps().len());
+            let max = shell::launcher_scroll_max(w, h, state.shell.search_results().len());
             let page = shell::launcher_viewport(w, h).h * 0.85;
             let delta = match sym {
                 Keysym::Home => -max,
@@ -199,7 +202,6 @@ pub(super) fn on_key(
     if state.shell.calendar.open {
         state.swallowed_keys.insert(code);
         match sym {
-            Keysym::Escape => state.shell.set_calendar_open(false),
             Keysym::Left | Keysym::Page_Up => state
                 .shell
                 .calendar
@@ -212,32 +214,6 @@ pub(super) fn on_key(
         }
         return FilterResult::Intercept(());
     }
-    if state.shell.brightness_open && sym == Keysym::Escape {
-        state.swallowed_keys.insert(code);
-        state.finish_interaction(BTN_LEFT);
-        state.shell.set_brightness_open(false);
-        return FilterResult::Intercept(());
-    }
-    if state.shell.quick_settings_open && sym == Keysym::Escape {
-        state.swallowed_keys.insert(code);
-        if std::mem::take(&mut state.shell.notifications_open)
-            | state.shell.connection_page.take().is_some()
-            | std::mem::take(&mut state.shell.appearance_page)
-        {
-            state.shell.reset_shade_scroll();
-        } else {
-            state.shell.set_quick_settings_open(false);
-        }
-        return FilterResult::Intercept(());
-    }
-
-    if state.shell.power_open && sym == Keysym::Escape {
-        state.swallowed_keys.insert(code);
-        state.shell.power_open = false;
-        state.shell.set_power_open(false);
-        return FilterResult::Intercept(());
-    }
-
     if let Some(action) = action {
         state.swallowed_keys.insert(code);
         match action {

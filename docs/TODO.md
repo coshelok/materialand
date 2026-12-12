@@ -6,17 +6,66 @@ task. Original request: collect every audit finding likely to frustrate an
 ordinary user or lead to an issue, then start fixing them. Fixes are authorized;
 publishing GitHub issues, commits, messages, and releases was not requested.
 
+## Smart Dock navigation and settings — 2026-12-12
+
+- [x] Preserve focus history across Home and route app activation to the most recently used matching window. Keep other windows reachable.
+- [x] Handle Back one layer at a time in shell panels. Switch between tasks with a horizontal three-finger swipe on the workspace.
+- [x] Keep compatibility with existing palette exports and settings. Use system and local palette names in the UI and new files.
+- [x] Show output devices from the Sound tile. Confirm the new default from the audio server and show failures.
+- [x] Add ordering and visibility controls for Smart Dock tiles and tray items. Use the same geometry for rendering and hit testing.
+- [ ] Exercise physical touchpad gestures, audio switching, direct DRM startup and logout from a local TTY.
+- [x] List individual windows and declared desktop actions in the app menu. Restore minimized tasks and ignore clicks on windows that closed during selection.
+- [ ] Continue with media controls, notification actions, grouping and Do Not Disturb, then app, window and settings search.
+
+Formatting, cargo check, strict Clippy and 264 default tests passed. Of 24
+opt-in tests, 13 native Wayland client tests, one private D-Bus test and two
+offscreen EGL tests passed separately. The client tests cover Home, a
+three-window swipe, restoring an individual minimized window and a stale row
+after client destruction. The gesture inputs were injected in the harness.
+The nonblocking writer test now retries a busy lock as the frame loop does.
+It passed 100 consecutive runs.
+
+In an isolated nested session at 1908×1026, the GTK client reordered, hid and
+reset tiles through the settings socket. It read an old configuration and
+migrated the copy on save. The settings pages for appearance, tiles and sound
+were inspected. One audio output was reported and matched the default.
+Output changes were tested with simulated command responses. No host audio
+setting was changed. The host fullscreen request was cancelled.
+
+The release was built offline without DISPLAY or WAYLAND_DISPLAY. A staged
+installation in a temporary directory passed configuration creation, validation,
+compaction and backup checks. The sandbox exposes no /dev/dri devices and
+libseat could not open a session, so no direct-session claim follows from this.
+Local logs live under `target/validation/desktop-check-9wky_a4a/`.
+
+## Spring motion — 2026-12-05
+
+Click ripples now share the analytic spring integrator with windows and shell
+panels. Radius reaches 99% at the configured ripple response time. Window
+entrances can rebound before settling exactly at client size. The spring keeps
+subpixel position and velocity across frames and direction changes. Enabling
+reduced motion settles active switches, presses and overview motion.
+
+Verification: formatting, strict Clippy, release build and 255 default tests
+passed, as did both offscreen EGL rendering tests. All 10 opt-in native
+Wayland client tests passed in the desktop session, including minimize/restore, delayed configure and transformed input.
+At 1920×1080 in nested Smart Dock mode, a recording captured rapid launcher
+reversal and a terminal opening from its pin. The reduced-motion run showed the
+launcher switching directly to its final size. Local capture:
+`target/validation/spring-motion-SkwdP6/spring.mp4`. Physical DRM/VRR
+presentation remains unmeasured.
+
 ## Current objective — 2026-12-01
 
 The user approved this desktop for the 0.7.0 release. [Release notes](RELEASE_NOTES.md)
 
-Use Bliss OS Smart Dock as the desktop reference. Source Material roles from the DMS export. Keep the optional Pixel tablet layout. The single-output desktop reserves the taskbar for maximized windows and gives fullscreen clients the entire output.
+Use Bliss OS Smart Dock as the desktop reference. Source Material roles from the system palette export. Keep the optional Pixel tablet layout. The single-output desktop reserves the taskbar for maximized windows and gives fullscreen clients the entire output.
 
 - [x] Smart Dock, app menu and tray share logical output coordinates. The clock face and date label have individual targets. At 1920×1080 a click at (12,145) left the calendar closed, and (1250,145) opened it. The launcher and shade opened above opposite ends of the taskbar.
-- [x] The Settings tile opens the searchable Settings client. DMS light/auto switching and reset worked in the nested session. The Displays page reported the host output at 1920×1080 and 144 Hz.
+- [x] The Settings tile opens the searchable Settings client. System palette light/auto switching and reset worked in the nested session. The Displays page reported the host output at 1920×1080 and 144 Hz.
 - [x] The schema migration backs up an existing v1 file, migrates tablet defaults, and preserves explicit classic desktop preferences. Favorites and workspace positions have independent storage.
 - [x] A GTK Wayland client reported maximized → fullscreen → restored sizes of 1920×1024 → 1920×1080 → 1920×1024 and 1366×712 → 1366×768 → 1366×712. Returning the nested host to Full HD reflowed the live window. A 360×220 transient kept its requested size.
-- [x] The Settings capture contains the exact exported DMS surface, card, primary and text RGB values in both selected modes. The latest release passed formatting, strict Clippy and 255 tests. Twenty-one opt-in tests were skipped by the default run.
+- [x] The Settings capture contains the exact exported surface, card, primary and text RGB values in both selected modes. The latest release passed formatting, strict Clippy and 255 tests. Twenty-one opt-in tests were skipped by the default run.
 - [ ] Exercise the direct DRM mode change, confirmation timeout, hardware brightness and device selection on a physical seat.
 - [ ] Compare spacing, symbols and animation timing against matching captures of the reference systems. Visual parity remains an estimate.
 
@@ -31,14 +80,14 @@ Expressive, the 2025 generation. Treat this as the primary visual and motion
 reference when continuing the redesign. Existing hybrid implementation is a
 checkpoint, not evidence of visual parity with Pixel Tablet.
 
-Current handoff: the active objective remains DMS Material styling combined with
+Current handoff: the active objective remains Material styling combined with
 PixelOS/Android arrangement. Palette light/dark Full HD previews were inspected;
 24 static previews and the release build passed. A subsequent palette reveal-band
 fix prevents cards being split between moving strips; 253 CPU tests and Clippy
 pass. Rebuild and motion verification for that final fix remain pending. See
 `HYBRID_REDESIGN.md`, "Verified checkpoint and reveal alignment".
 
-The active goal is a complete hybrid redesign: Material styling from DMS with
+The active goal is a complete hybrid redesign: system Material colors with
 Android/PixelOS arrangement. This supersedes both the earlier exact Pixel copy
 and the completed research-only request. Keep 1920×1080 visual acceptance.
 Read `docs/HYBRID_REDESIGN.md` for the current implementation checklist and
@@ -126,7 +175,7 @@ are needed before further speculative visual changes.
   the parent desktop's settings when running nested.
 - [x] **U15. The same app has different icons in the launcher, titlebar, and recents.**
   Use shared app identification and original artwork, with a fallback when missing.
-- [ ] **U16. Rapid opening, closing, and theme reversals cause jumps.** Check
+- [~] **U16. Rapid opening, closing, and theme reversals cause jumps.** Check
   interruptions and reversals of every transition; preserve current pose/velocity,
   the final frame, and reduced motion. Repeated actions must not accumulate animations.
 

@@ -6,7 +6,7 @@ pub fn open_launcher(state: &mut State, origin: shell::RectF) {
     state.shell.close_app_menu();
     state.shell.set_calendar_open(false);
     state.shell.launcher_open = true;
-    state.shell.launcher_query.clear();
+    state.shell.clear_launcher_query();
     state.shell.reset_launcher_scroll();
     state.shell.brightness_open = false;
     state.shell.set_brightness_open(false);
@@ -15,6 +15,7 @@ pub fn open_launcher(state: &mut State, origin: shell::RectF) {
     state.shell.set_quick_settings_open(false);
     state.shell.set_launcher_origin(origin);
     state.shell.set_launcher_open(true);
+    state.sync_search_windows(&dock_items(state));
     // Rasterise the overlay's cached layer now, so its open animation runs at
     // full speed instead of stalling on the first frame.
     let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
@@ -27,17 +28,31 @@ pub fn open_launcher(state: &mut State, origin: shell::RectF) {
 pub fn close_launcher(state: &mut State) {
     state.shell.close_app_menu();
     state.shell.launcher_open = false;
-    state.shell.launcher_query.clear();
+    state.shell.clear_launcher_query();
     state.shell.reset_launcher_scroll();
     state.shell.set_launcher_open(false);
 }
 
-pub(super) fn launch_first_filtered(state: &mut State) {
-    let filtered = state.shell.filtered_apps();
-    if let Some(&idx) = filtered.first() {
-        let app = state.shell.apps[idx].clone();
-        let origin = launcher_launch_origin(state, 0);
-        launch_or_focus(state, &app, origin);
+pub(super) fn activate_result(state: &mut State, slot: usize) {
+    let Some(&item) = state.shell.search_results().get(slot) else {
+        return;
+    };
+    let origin = launcher_launch_origin(state, slot);
+    match item {
+        shell::SearchItem::App(i) => {
+            let app = state.shell.apps[i].clone();
+            launch_or_focus(state, &app, origin);
+        }
+        shell::SearchItem::Window(i) => {
+            if let Some(win) = state.shell.result_window(i) {
+                if state.windows.order.contains(&win) && state.window_has_content(&win) {
+                    super::home::focus_task(state, win, origin);
+                }
+            }
+        }
+        shell::SearchItem::Setting(i) => {
+            crate::app::settings::open_target(crate::app::settings::TARGETS[i].0)
+        }
     }
     close_launcher(state);
 }
@@ -81,22 +96,10 @@ pub(crate) fn finish_compositor_press(state: &mut State, pos: Point<f64, Logical
         return;
     }
     let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
-    if state.shell.app_menu.is_some() {
-        let pressed = std::mem::take(&mut state.shell.press_pin);
-        let home_pressed = state
-            .shell
-            .app_menu
-            .as_mut()
-            .is_some_and(|m| std::mem::take(&mut m.press_home));
-        if let Some(menu) = &state.shell.app_menu {
-            if pressed
-                && shell::app_menu_button(shell::app_menu_rect(w, h, menu.point)).contains(pos)
-            {
-                state.shell.activate_pin_menu();
-            } else if home_pressed
-                && shell::app_menu_home_button(shell::app_menu_rect(w, h, menu.point)).contains(pos)
-            {
-                state.shell.activate_home_menu();
+    if let Some(menu) = &mut state.shell.app_menu {
+        if let Some(row) = menu.pressed.take() {
+            if menu.layout(w, h).hit(pos) == Some(row) {
+                super::app_menu::activate(state, row);
             }
         }
         return;
@@ -146,7 +149,7 @@ pub(crate) fn finish_compositor_press(state: &mut State, pos: Point<f64, Logical
     let qs_body_contains = qs_pos.y
         >= f64::from(shell::quick_settings_rect(w, h).y + shell::quick_tiles_top())
         && shell::quick_settings_rect(w, h).contains(qs_pos);
-    qs_pos.y += f64::from(state.shell.shade_scroll);
+    qs_pos.y += f64::from(state.shell.shade_scroll - state.shell.tile_inset());
     let power_pos = state
         .shell
         .power_placement(w, h, state.shell.power_progress())
@@ -167,7 +170,6 @@ pub(crate) fn finish_compositor_press(state: &mut State, pos: Point<f64, Logical
         let items = dock_items(state);
         if state.shell.dock_hit(w, h, items.len(), pos) == Some(i) {
             state.overview.close(state.shell.reduce_motion);
-            let serial = state.next_serial();
             match items.get(i).cloned() {
                 Some(DockItem::Launcher) => {
                     let origin = state.shell.dock_item_rect(w, h, items.len(), i);
@@ -178,16 +180,8 @@ pub(crate) fn finish_compositor_press(state: &mut State, pos: Point<f64, Logical
                     launch_or_focus(state, &app, Some(icon));
                 }
                 Some(DockItem::Focus { window, .. }) => {
-                    if state.window_props(&window).minimized {
-                        let icon = state.shell.dock_item_rect(w, h, items.len(), i);
-                        state.restore_window(&window, serial);
-                        state.shell.set_window_launch_origin(&window, icon);
-                    } else {
-                        // Raise without activating: `focus_window` owns
-                        // activation and is the one that sends the configure.
-                        state.windows.space.raise_element(&window, false);
-                        state.focus_window(Some(window), serial);
-                    }
+                    let icon = state.shell.dock_item_rect(w, h, items.len(), i);
+                    super::home::focus_task(state, window, Some(icon));
                 }
                 None => {}
             }
@@ -202,7 +196,7 @@ pub(crate) fn finish_compositor_press(state: &mut State, pos: Point<f64, Logical
             && qs_body_contains
             && state.shell.shade_content_visible(w, h, pos)
             && !state.shell.appearance_page
-            && shell::quick_settings_hit(w, h, qs_pos, 1.0) == Some(action)
+            && shell::quick_settings_hit(w, h, qs_pos) == Some(action)
         {
             perform_quick_action(state, action);
         }
@@ -225,7 +219,7 @@ pub(crate) fn finish_compositor_press(state: &mut State, pos: Point<f64, Logical
         consumed = true;
         state.shell.press_end(PressKey::Launcher(slot));
         if state.shell.launcher_open {
-            let filtered = state.shell.filtered_apps();
+            let filtered = state.shell.search_results();
             if shell::launcher_hit(
                 w,
                 h,
@@ -234,12 +228,7 @@ pub(crate) fn finish_compositor_press(state: &mut State, pos: Point<f64, Logical
                 launcher_pos,
             ) == LauncherHit::Tile(slot)
             {
-                if let Some(&idx) = filtered.get(slot) {
-                    let app = state.shell.apps[idx].clone();
-                    let origin = launcher_launch_origin(state, slot);
-                    launch_or_focus(state, &app, origin);
-                }
-                close_launcher(state);
+                activate_result(state, slot);
             }
         }
     }
@@ -256,7 +245,7 @@ pub(crate) fn finish_compositor_press(state: &mut State, pos: Point<f64, Logical
 
     if !consumed && state.shell.launcher_open {
         // A click on the scrim (or outside the tiles) dismisses the launcher.
-        let filtered = state.shell.filtered_apps();
+        let filtered = state.shell.search_results();
         if shell::launcher_hit(
             w,
             h,
@@ -357,9 +346,13 @@ pub(super) fn perform_quick_action(state: &mut State, action: QuickAction) {
                 state.shell.set_system_status(state.services.status.clone());
             }
         }
-        QuickAction::Sound | QuickAction::Settings => {
+        QuickAction::Sound => {
+            state.shell.connection_page = Some(QuickAction::Sound);
+            state.shell.reset_shade_scroll();
+        }
+        QuickAction::Settings => {
             state.shell.set_quick_settings_open(false);
-            crate::app::settings::open(action == QuickAction::Sound);
+            crate::app::settings::open(false);
         }
         QuickAction::NightLight => {
             if state.shell.night_light_available {

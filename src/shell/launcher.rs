@@ -67,7 +67,7 @@ impl Shell {
             let mut grid = Surface::new(viewport.w.ceil() as u32, viewport.h.ceil() as u32);
             let mut origin = launcher_grid_origin(win_w, win_h);
             origin.1 -= self.launcher_scroll();
-            for (slot, idx) in self.filtered_apps().into_iter().enumerate() {
+            for (slot, idx) in self.search_results().iter().copied().enumerate() {
                 let (x, y) = launcher_tile_pos(origin, slot, launcher_columns(card.w));
                 if y >= viewport.bottom() {
                     break;
@@ -75,11 +75,21 @@ impl Shell {
                 if y + design.launcher.tile_size <= viewport.y {
                     continue;
                 }
-                self.draw_launcher_tile(
+                if self.launcher_selection == Some(slot) {
+                    grid.fill_round_rect(
+                        x - viewport.x,
+                        y - viewport.y,
+                        design.launcher.tile_size,
+                        design.launcher.tile_size,
+                        design.shape.large,
+                        Theme::with_alpha(theme.primary, 0.16),
+                    );
+                }
+                self.draw_result(
                     &mut grid,
                     fonts,
                     theme,
-                    &self.apps[idx],
+                    idx,
                     x - viewport.x,
                     y - viewport.y,
                     1.0,
@@ -154,7 +164,7 @@ impl Shell {
         let cols = launcher_columns(card.w);
         let mut origin = launcher_grid_origin(win_w, win_h);
         origin.1 -= self.launcher_scroll();
-        let filtered = self.filtered_apps();
+        let filtered = self.search_results();
         for (slot, idx) in filtered.iter().copied().enumerate() {
             let (x, y) = launcher_tile_pos(origin, slot, cols);
             if y >= viewport.bottom() {
@@ -163,8 +173,7 @@ impl Shell {
             if y + design.launcher.tile_size <= viewport.y {
                 continue;
             }
-            let app = self.apps[idx].clone();
-            let buffer = self.app_tile(fonts, theme, &app, 1.0, false);
+            let buffer = self.result_tile(fonts, theme, idx, slot);
             let tile = RectF {
                 x,
                 y,
@@ -260,18 +269,14 @@ impl Shell {
         OverlayFrame { pieces }
     }
     pub(super) fn launcher_layer_key(&self, win_w: f32, win_h: f32, theme: &Theme) -> u64 {
-        let mut key = KeyHash::new()
+        // A shell owns one immutable desktop-entry catalogue for its lifetime.
+        KeyHash::new()
             .i32(win_w.round() as i32)
             .i32(win_h.round() as i32)
             .u64(theme.cache_key())
-            .str(&self.launcher_query);
-        let query = self.launcher_query.to_lowercase();
-        for app in &self.apps {
-            if query.is_empty() || app.name.to_lowercase().contains(&query) {
-                key = key.str(&app.icon).str(&app.name);
-            }
-        }
-        key.finish()
+            .str(&self.launcher_query)
+            .bool(self.search_results().is_empty())
+            .finish()
     }
     pub(super) fn paint_launcher_layer(
         &self,
@@ -340,7 +345,7 @@ impl Shell {
             theme.on_surface_variant,
         );
         let query = if self.launcher_query.is_empty() {
-            "Search your apps"
+            "Search apps, windows and settings"
         } else {
             &self.launcher_query
         };
@@ -389,9 +394,9 @@ impl Shell {
             },
             theme.on_surface_variant,
         );
-        let filtered = self.filtered_apps();
+        let filtered = self.search_results();
         if filtered.is_empty() {
-            let msg = "No apps found";
+            let msg = "No results";
             let msg_style = TextStyle::body_large();
             let mw = fonts.text_width_styled(msg_style, msg);
             fonts.draw_text_role(
@@ -413,18 +418,21 @@ impl Shell {
     ) -> Vec<(Surface, (f32, f32))> {
         let design = crate::config::design();
         let mut out = Vec::new();
+        if self.press.is_empty() {
+            return out;
+        }
         let card = launcher_card(win_w, win_h);
         let cols = launcher_columns(card.w);
         let mut origin = launcher_grid_origin(win_w, win_h);
         origin.1 -= self.launcher_scroll();
         let viewport = launcher_viewport(win_w, win_h);
-        let filtered = self.filtered_apps();
+        let filtered = self.search_results();
         for (slot, &idx) in filtered.iter().enumerate() {
             let key = PressKey::Launcher(slot);
             let Some(anim) = self.press.get(&key) else {
                 continue;
             };
-            let ripple_active = anim.ripple.as_ref().is_some_and(|r| !r.progress.is_done());
+            let ripple_active = anim.ripple.is_some();
             if !anim.pressed && !ripple_active && anim.scale.settled() {
                 continue;
             }
@@ -442,7 +450,7 @@ impl Shell {
             // Erase the resting tile underneath before drawing the squeezed one.
             s.clear(theme.surface_container_low);
             let scale = anim.scale.value();
-            self.draw_launcher_tile(&mut s, fonts, theme, &self.apps[idx], 0.0, 0.0, scale);
+            self.draw_result(&mut s, fonts, theme, idx, 0.0, 0.0, scale);
             let clip = round_rect_path(
                 0.0,
                 0.0,

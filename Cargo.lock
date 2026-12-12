@@ -1338,6 +1338,7 @@ dependencies = [
  "serde_json",
  "smithay",
  "tiny-skia",
+ "tokio",
  "toml_edit",
  "tracing",
  "tracing-subscriber",

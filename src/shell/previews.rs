@@ -19,7 +19,7 @@ fn write_motion_scenarios(names: &[&str]) {
 
     std::fs::create_dir_all("target/visual-audit").unwrap();
     let mut fonts = Fonts::load().unwrap();
-    let (w, h) = (1920, 1080);
+    let (w, h) = (1920u32, 1080u32);
     let apps = tablet_preview_apps();
     for &name in names {
         let theme = if name.ends_with("-dark") {
@@ -33,8 +33,9 @@ fn write_motion_scenarios(names: &[&str]) {
         }
         set_tablet_preview_state(&mut shell);
         shell.appearance_page = name.starts_with("shade-style");
-        shell.render_wallpaper(&theme, w, h, None);
-        let wallpaper = shell.wallpapers.last().unwrap().surface.pixmap.clone();
+        let wallpaper_surface =
+            super::wallpaper::paint_wallpaper(&theme, w.div_ceil(64) * 64, h.div_ceil(64) * 64);
+        let wallpaper = wallpaper_surface.pixmap;
         let path = format!("target/visual-audit/expressive-{name}");
         let mut encoder = Command::new("ffmpeg")
             .args([
@@ -211,7 +212,7 @@ fn raster(mut buffer: MemoryRenderBuffer, w: u32, h: u32) -> Surface {
 fn write_appearance_error_previews() {
     std::fs::create_dir_all("target/visual-audit").unwrap();
     let mut fonts = Fonts::load().unwrap();
-    for (w, h) in [(1920, 1080)] {
+    for (w, h) in [(1920u32, 1080u32)] {
         for (name, theme) in [
             ("light", ThemeSpec::default().light()),
             ("dark", ThemeSpec::default().dark()),
@@ -261,7 +262,7 @@ fn write_tablet_design_previews() {
     std::fs::create_dir_all("target/visual-audit").unwrap();
     let mut fonts = Fonts::load().unwrap();
     let apps = tablet_preview_apps();
-    for (w, h) in [(1920, 1080)] {
+    for (w, h) in [(1920u32, 1080u32)] {
         for (name, theme) in [
             ("light", ThemeSpec::default().light()),
             ("dark", ThemeSpec::default().dark()),
@@ -273,14 +274,10 @@ fn write_tablet_design_previews() {
             for app in &apps {
                 shell.toggle_home_app(app.clone()).unwrap();
             }
-            shell.render_wallpaper(&theme, w, h, None);
+            let wallpaper_surface =
+                super::wallpaper::paint_wallpaper(&theme, w.div_ceil(64) * 64, h.div_ceil(64) * 64);
             let mut canvas = Surface::new(w, h);
-            canvas.blit(
-                &shell.wallpapers.last().unwrap().surface,
-                SkTransform::identity(),
-                1.0,
-                None,
-            );
+            canvas.blit(&wallpaper_surface, SkTransform::identity(), 1.0, None);
             shell.sync_home_context(w as f32, h as f32, true, false);
             let area = home::home_layout(w as f32, h as f32).area;
             let frame = shell.render_home(&theme, &mut fonts, w as f32, h as f32);
@@ -295,7 +292,7 @@ fn write_tablet_design_previews() {
             }
             let home_canvas = canvas.pixmap.clone();
             paint_preview_taskbar(&mut canvas, &mut shell, &mut fonts, &theme, w, h);
-            let wallpaper = shell.wallpapers.last().unwrap().surface.pixmap.clone();
+            let wallpaper = wallpaper_surface.pixmap;
             write_recent_preview(&mut shell, &mut fonts, &theme, &wallpaper, name, w, h);
             paint_preview_bars(&mut canvas, &mut shell, &mut fonts, &theme, w, h);
             canvas
@@ -325,13 +322,18 @@ fn write_tablet_design_previews() {
                 ))
                 .unwrap();
             shell.set_calendar_open(false);
-            shell.open_app_menu(apps[0].clone(), (960.0, 650.0).into());
+            shell.open_app_menu(apps[0].clone(), (960.0, 650.0).into(), vec![]);
             for selected in 0..2 {
                 shell.app_menu.as_mut().unwrap().selected = selected;
                 let (buffer, loc) = shell
                     .render_app_menu(&theme, &mut fonts, w as f32, h as f32, None)
                     .unwrap();
-                let rect = app_menu_rect(w as f32, h as f32, (960.0, 650.0).into());
+                let rect = shell
+                    .app_menu
+                    .as_ref()
+                    .unwrap()
+                    .layout(w as f32, h as f32)
+                    .rect;
                 let pad = config::design().shadow.padding;
                 let mut menu_canvas = Surface {
                     pixmap: canvas.pixmap.clone(),
@@ -725,7 +727,7 @@ fn write_installed_icons_preview() {
     }
     let mut fonts = Fonts::load().unwrap();
     let theme = ThemeSpec::default().light();
-    let (w, h) = (1920, 1080);
+    let (w, h) = (1920u32, 1080u32);
     let frame = shell.render_launcher(&theme, &mut fonts, w as f32, h as f32, 1.0, None);
     let mut canvas = Surface::new(w, h);
     canvas.clear(theme.surface_container_low);
@@ -789,18 +791,21 @@ fn set_tablet_preview_state(shell: &mut Shell) {
                 app: "Photos".into(),
                 summary: "Your photos are ready".into(),
                 body: "12 photos added to Weekend.".into(),
+                ..Default::default()
             },
             crate::notifications::Notice {
                 id: 2,
                 app: "Calendar".into(),
                 summary: "Coffee with Robin".into(),
                 body: "Today, 15:00–16:00".into(),
+                ..Default::default()
             },
             crate::notifications::Notice {
                 id: 3,
                 app: "Messages".into(),
                 summary: "Sam".into(),
                 body: "Are we still on for this weekend?".into(),
+                ..Default::default()
             },
         ],
         ..Default::default()
@@ -895,6 +900,7 @@ fn tablet_preview_apps() -> Vec<AppEntry> {
         exec: "/bin/true".into(),
         icon: icon.into(),
         terminal: false,
+        actions: Default::default(),
         desktop_file: Some(format!("/applications/{name}.desktop").into()),
     })
     .collect()

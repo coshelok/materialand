@@ -1,24 +1,6 @@
 use super::*;
 
 #[test]
-fn curve_has_correct_endpoints() {
-    let c = CubicBezier::emphasized_decelerate();
-    assert!((c.eval(0.0)).abs() < 1e-3, "f(0) must be 0");
-    assert!((c.eval(1.0) - 1.0).abs() < 1e-3, "f(1) must be 1");
-}
-
-#[test]
-fn curve_is_monotonic() {
-    let c = CubicBezier::emphasized_decelerate();
-    let mut last = c.eval(0.0);
-    for i in 1..=100 {
-        let v = c.eval(i as f32 / 100.0);
-        assert!(v >= last - 1e-4, "curve must not regress");
-        last = v;
-    }
-}
-
-#[test]
 fn spring_settles_at_target() {
     let mut s = Spring::spatial(0.0);
     s.set_target(1.0);
@@ -77,25 +59,6 @@ fn effects_springs_never_overshoot() {
 }
 
 #[test]
-fn tween_reaches_endpoints() {
-    let mut t = Tween::new(0.0, 1.0, 0.2, CubicBezier::emphasized_decelerate());
-    assert!(t.step(0.0), "tween is active before the duration elapses");
-    assert!(!t.step(0.2), "tween must finish at its duration");
-    assert!((t.value() - 1.0).abs() < 1e-3);
-}
-
-#[test]
-fn tween_is_monotonic_for_decelerate() {
-    let mut t = Tween::new(0.0, 10.0, 0.5, CubicBezier::emphasized_decelerate());
-    let mut last = t.value();
-    while t.step(1.0 / 120.0) {
-        let v = t.value();
-        assert!(v >= last - 1e-4, "decelerate tween must not regress");
-        last = v;
-    }
-}
-
-#[test]
 fn expressive_motion_bounces_while_effects_stay_bounded() {
     let mut spatial = Spring::spatial(0.0);
     let mut effects = Spring::effects(0.0);
@@ -113,6 +76,39 @@ fn expressive_motion_bounces_while_effects_stay_bounded() {
         "controlled overshoot: {peak}"
     );
     assert!(spatial.settled() && effects.settled());
+}
+
+#[test]
+fn spring_settles_at_large_pixel_coordinates_even_at_high_refresh() {
+    for damping in [0.76, 1.0, 1.8] {
+        let mut spring = Spring::at(8000.0, 220.0, damping);
+        spring.set_target(8100.0);
+        for _ in 0..3600 {
+            if !spring.step(1.0 / 360.0) {
+                break;
+            }
+        }
+        assert!(spring.settled());
+        assert_eq!(spring.value(), 8100.0);
+        assert_eq!(spring.velocity(), 0.0);
+    }
+}
+
+#[test]
+fn ripple_reaches_its_configured_radius_response_across_frame_rates() {
+    let duration = crate::config::design().motion.ripple_duration;
+    for frames in [1, 21, 50, 84] {
+        let mut ripple = Spring::ripple();
+        ripple.set_target(1.0);
+        for _ in 0..frames {
+            let previous = ripple.value();
+            ripple.step(duration / frames as f32);
+            assert!((previous..=1.0).contains(&ripple.value()));
+        }
+        assert!((ripple.value() - 0.99).abs() < 0.0001);
+        assert!(!ripple.step(5.0));
+        assert_eq!(ripple.value(), 1.0);
+    }
 }
 
 #[test]

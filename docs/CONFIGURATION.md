@@ -16,17 +16,20 @@ height = 56
 icon_size = 38
 gap = 8
 tray = ["notifications", "wifi", "bluetooth", "battery", "clock"]
+tiles = ["settings", "night_light", "sound", "brightness", "wifi", "bluetooth"]
 
 [appearance]
-palette_source = "dms"
-dms_mode = "auto"
+palette_source = "system"
+color_mode = "auto"
 ```
 
-Tray order runs from left to right. Omit an item to hide it. `home.show_clock` and `home.show_date` control desktop widgets. `shortcuts` configures the Super bindings. The theme shortcut opens Appearance while an imported DMS palette is active.
+Tray order runs from left to right. Tiles fill the Smart Dock shade row by row. Omit an item to hide it, keep at least one tile and use each name once. Use **Taskbar** to edit the tray and **Notifications & controls** to edit tiles. **Reset** restores the original order.
 
-The compositor follows `$XDG_CACHE_HOME/dms/dms-colors.json` (normally `~/.cache/dms/dms-colors.json`). Automatic mode follows the export. Choose `light` or `dark` to use that scheme from the same file. Startup uses the local Material seed until a valid export is available. If an update is incomplete, the compositor retains the last valid colors. Set `palette_source = "local"` to use the local seed and palette variant.
+`home.show_clock` and `home.show_date` control desktop widgets. `shortcuts` configures the Super bindings. The theme shortcut opens Appearance while an imported system palette is active.
 
-Schema 2 is the default. The first launch with schema 1 saves the original as `config.toml.pre-smart-dock`, then upgrades the file. The old tablet default moves to Smart Dock. An explicit `desktop` remains classic. Select `tablet` after migration to keep using the tablet layout.
+The compositor follows the system palette export in the user cache. Automatic mode follows the export. Choose `light` or `dark` to use that scheme from the same file. Startup uses the local Material seed until a valid export is available. If an update is incomplete, the compositor retains the last valid colors. Set `palette_source = "local"` to use the local seed and palette variant.
+
+Earlier palette keys are accepted and converted on the next save. Schema 2 is the default. The first launch with schema 1 saves the original as `config.toml.pre-smart-dock`, then upgrades the file. The old tablet default moves to Smart Dock. An explicit `desktop` remains classic. Select `tablet` after migration to keep using the tablet layout.
 
 ## Optional Pixel Tablet layout
 

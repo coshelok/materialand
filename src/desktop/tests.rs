@@ -152,8 +152,6 @@ fn appearance_controls_save_in_background_and_restore_before_rendering() {
     assert!(restarted.theme.is_dark);
     assert_eq!(restarted.theme_spec.variant, ColorVariant::Vibrant);
     assert_eq!(restarted.theme, restarted.theme_spec.dark());
-    assert!(restarted.shell.reveal_frame().is_none());
-    assert!(restarted.shell.theme_fade().is_none());
 
     restarted.toggle_theme((500.0, 16.0).into());
     restarted.set_variant(ColorVariant::TonalSpot);
@@ -316,7 +314,8 @@ fn animated_quick_setting_click_follows_the_rendered_tile() {
     let (_display, mut state) = fresh();
     let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
     state.shell.set_quick_settings_open(true);
-    let tile = crate::shell::quick_setting_tile_rect(w, h, 2);
+    let tile = crate::shell::quick_setting_tile_rect(w, h, crate::shell::QuickAction::ReduceMotion)
+        .unwrap();
     let point = Point::from((
         f64::from(tile.x + tile.w / 2.0),
         f64::from(tile.y + tile.h / 2.0),
@@ -410,18 +409,17 @@ fn pin_menu_action_toggles_and_dismissal_never_launches_the_underlying_tile() {
     let app = state.shell.pinned[0].clone();
     let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
     state.shell.launcher_open = true;
-    state
-        .shell
-        .open_app_menu(app.clone(), (400.0, 400.0).into());
-    let rect = crate::shell::app_menu_rect(w, h, (400.0, 400.0).into());
+    state.show_app_menu(app.clone(), (400.0, 400.0).into());
+    let layout = state.shell.app_menu.as_ref().unwrap().layout(w, h);
+    let rect = layout.rect;
     // Clicking the menu header must not dismiss the launcher under it.
     crate::input::finish_compositor_press(
         &mut state,
         (f64::from(rect.x + 20.0), f64::from(rect.y + 20.0)).into(),
     );
     assert!(state.shell.app_menu.is_some() && state.shell.launcher_open);
-    state.shell.press_pin = true;
-    let button = crate::shell::app_menu_button(rect);
+    state.shell.app_menu.as_mut().unwrap().pressed = Some(0);
+    let button = layout.button(0);
     crate::input::finish_compositor_press(
         &mut state,
         (f64::from(button.x + 30.0), f64::from(button.y + 24.0)).into(),
@@ -442,16 +440,22 @@ fn home_menu_adds_and_removes_a_shortcut_without_touching_the_dock() {
     let app = state.shell.pinned[0].clone();
     let point = (400.0, 400.0).into();
     let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
-    state.shell.open_app_menu(app.clone(), point);
-    state.shell.app_menu.as_mut().unwrap().press_home = true;
-    let button = crate::shell::app_menu_home_button(crate::shell::app_menu_rect(w, h, point));
+    state.show_app_menu(app.clone(), point);
+    state.shell.app_menu.as_mut().unwrap().pressed = Some(1);
+    let button = state
+        .shell
+        .app_menu
+        .as_ref()
+        .unwrap()
+        .layout(w, h)
+        .button(1);
     crate::input::finish_compositor_press(
         &mut state,
         (f64::from(button.x + 30.0), f64::from(button.y + 24.0)).into(),
     );
     assert!(state.shell.is_on_home(&app) && state.shell.is_pinned(&app));
     assert!(state.shell.app_menu.is_none());
-    state.shell.open_app_menu(app.clone(), point);
+    state.show_app_menu(app.clone(), point);
     state.shell.activate_home_menu();
     assert!(!state.shell.is_on_home(&app) && state.shell.is_pinned(&app));
 }

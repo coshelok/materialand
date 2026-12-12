@@ -1,7 +1,20 @@
-//! Real network and paired-device controls inside the system shade.
+//! Audio, network and paired-device controls inside the system shade.
 use super::*;
 
 impl Shell {
+    pub fn invalidate_sound_page(&mut self) {
+        self.status_revision = self.status_revision.wrapping_add(1);
+    }
+
+    pub fn connection_count(&self, page: QuickAction) -> usize {
+        match page {
+            QuickAction::Sound => self.sound.outputs.len(),
+            QuickAction::Wifi => self.system_status.networks.len(),
+            QuickAction::Bluetooth => self.system_status.devices.len(),
+            _ => 0,
+        }
+    }
+
     pub fn set_system_status(&mut self, status: crate::system::Status) {
         for (action, on) in [
             (QuickAction::Wifi, status.wifi.enabled),
@@ -12,6 +25,9 @@ impl Shell {
             if self.reduce_motion {
                 spring.finish();
             }
+        }
+        if self.system_status != status {
+            self.status_revision = self.status_revision.wrapping_add(1);
         }
         self.system_status = status;
     }
@@ -26,13 +42,16 @@ impl Shell {
         rect: RectF,
         pad: f32,
     ) {
+        let sound = self.connection_page == Some(QuickAction::Sound);
         let wifi = self.connection_page == Some(QuickAction::Wifi);
         let top = connection_content_top();
         let row_h = config::design().power.row_height;
         let heading = fit_text(
             fonts,
             TextStyle::title_small(),
-            if wifi {
+            if sound {
+                "Open sound settings"
+            } else if wifi {
                 "Wi-Fi networks · Open connection settings"
             } else {
                 "Paired devices · Open pairing settings"
@@ -48,7 +67,27 @@ impl Shell {
             theme.primary,
         );
         let mut body = Surface::new(layer.pixmap.width(), layer.pixmap.height());
-        let labels: Vec<_> = if wifi {
+        let labels: Vec<_> = if sound {
+            self.sound
+                .outputs
+                .iter()
+                .map(|output| {
+                    let name = if output.description.is_empty() {
+                        &output.name
+                    } else {
+                        &output.description
+                    };
+                    let status = if self.sound.pending.as_ref() == Some(&output.name) {
+                        "Switching…"
+                    } else if output.name == self.sound.current {
+                        "Current output"
+                    } else {
+                        "Use this output"
+                    };
+                    (name.clone(), status.into())
+                })
+                .collect()
+        } else if wifi {
             self.system_status
                 .networks
                 .iter()
@@ -97,7 +136,15 @@ impl Shell {
                 pad + 24.0,
                 pad + top + 56.0,
                 TextStyle::body_medium(),
-                if wifi {
+                if sound {
+                    if self.sound.error.is_some() {
+                        "Audio unavailable"
+                    } else if self.sound.loading {
+                        "Loading outputs…"
+                    } else {
+                        "No audio outputs"
+                    }
+                } else if wifi {
                     "No networks available"
                 } else {
                     "No paired devices"
@@ -119,7 +166,17 @@ impl Shell {
                 &mut body,
                 pad + 48.0,
                 y + row_h / 2.0,
-                if wifi { "wifi" } else { "bluetooth" },
+                if sound {
+                    if self.sound.outputs[i].name == self.sound.current {
+                        "check_circle"
+                    } else {
+                        "volume_up"
+                    }
+                } else if wifi {
+                    "wifi"
+                } else {
+                    "bluetooth"
+                },
                 24.0,
                 theme.primary,
             );
@@ -152,7 +209,12 @@ impl Shell {
         );
         let rounded = round_rect_path(pad, pad, rect.w, rect.h, config::design().shape.extra_large);
         layer.blit_intersection(&body, &[&viewport, &rounded]);
-        if let Some(error) = &self.system_status.error {
+        let error = if sound {
+            self.sound.error
+        } else {
+            self.system_status.error.as_deref()
+        };
+        if let Some(error) = error {
             let error = fit_text(fonts, TextStyle::body_small(), error, rect.w - 48.0);
             fonts.draw_text_role(
                 layer,

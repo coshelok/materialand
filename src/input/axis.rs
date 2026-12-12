@@ -8,6 +8,19 @@ pub fn on_pointer_axis<B: InputBackend>(state: &mut State, event: B::PointerAxis
     state.super_tap.cancel();
     super::cancel_swipe(state);
     let invert = crate::config::design().input.touchpad.invert_scroll;
+    if let Some(menu) = &mut state.shell.app_menu {
+        let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
+        if state.swallowed_buttons.is_empty() && menu.layout(w, h).rect.contains(state.cursor) {
+            let delta = launcher_delta(
+                event.source(),
+                event.amount(Axis::Vertical),
+                event.amount_v120(Axis::Vertical),
+                invert,
+            );
+            menu.scroll(delta, w, h);
+        }
+        return;
+    }
     if event.source() == AxisSource::Finger {
         let sign = scroll_sign(event.source(), invert);
         if super::touchpad_scroll::input(
@@ -69,9 +82,6 @@ pub fn on_pointer_axis<B: InputBackend>(state: &mut State, event: B::PointerAxis
             let max = state.shell.shade_scroll_limit(w, h);
             state.shell.scroll_shade(delta, max);
         }
-        return;
-    }
-    if state.shell.app_menu.is_some() {
         return;
     }
     if state.shell.launcher_open && !state.pointer.is_grabbed() {

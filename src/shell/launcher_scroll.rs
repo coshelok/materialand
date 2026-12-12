@@ -5,6 +5,7 @@ impl Shell {
         self.launcher_scroll.value().max(0.0)
     }
     pub fn reset_launcher_scroll(&mut self) {
+        self.launcher_selection = None;
         self.launcher_scroll.snap(0.0);
         self.launcher_scroll_target = 0.0;
         self.press_launch = None;
@@ -12,7 +13,7 @@ impl Shell {
             .retain(|key, _| !matches!(key, PressKey::Launcher(_)));
     }
     pub fn clamp_launcher_scroll(&mut self, w: f32, h: f32) {
-        let max = launcher_scroll_max(w, h, self.filtered_apps().len());
+        let max = launcher_scroll_max(w, h, self.search_results().len());
         self.launcher_scroll_target = self.launcher_scroll_target.clamp(0.0, max);
         if self.launcher_scroll() > max {
             self.launcher_scroll.snap(max);
@@ -23,8 +24,9 @@ impl Shell {
         if !delta.is_finite() {
             return;
         }
+        self.launcher_selection = None;
         self.clamp_launcher_scroll(w, h);
-        let max = launcher_scroll_max(w, h, self.filtered_apps().len());
+        let max = launcher_scroll_max(w, h, self.search_results().len());
         self.launcher_scroll_target = (self.launcher_scroll_target + delta).clamp(0.0, max);
         self.launcher_scroll.set_target(self.launcher_scroll_target);
         if self.reduce_motion {

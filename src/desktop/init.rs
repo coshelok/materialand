@@ -146,7 +146,7 @@ impl State {
             fonts,
             theme,
             theme_spec: spec,
-            using_dms_palette: false,
+            using_system_palette: false,
             appearance_writer: Default::default(),
             running: true,
             start_time: Instant::now(),

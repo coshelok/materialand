@@ -50,7 +50,7 @@ The generated file already includes advanced sections such as `[dock]` and `[col
 | `appearance`, `colors.light`, `colors.dark` | Theme, Material variant, palette source, reduced motion and individual color roles |
 | `shape`, `state`, `shadow` | Corner radii, hover/press/ripple opacity and elevation shadows |
 | `typography`, `fonts` | Text roles, sizes, line heights, tracking, weights and optional font directory |
-| `motion`, `easing` | Spring stiffness/damping, transition durations, entrance scales and easing curves |
+| `motion` | Spring stiffness and damping, entrance scales, bounded overshoot and ripple response time |
 | `navigation`, `statusbar` | Tablet/desktop layout, launcher origin and the top status strip |
 | `shade`, `overview`, `split`, `drag` | System shade, live previews, split divider and shortcut dragging |
 | `topbar`, `dock`, `home`, `launcher` | Shell dimensions, spacing, grids and element positions |

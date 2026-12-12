@@ -59,7 +59,6 @@ pub(in crate::shell) struct Entrance {
     built: bool,
     presented: bool,
     first_tick: bool,
-    opening: bool,
 }
 impl Entrance {
     pub(super) fn new(origin: Option<RectF>) -> Self {
@@ -76,7 +75,6 @@ impl Entrance {
             built: false,
             presented: false,
             first_tick: true,
-            opening: true,
         }
     }
     pub(super) fn departure(origin: RectF) -> Self {
@@ -86,7 +84,6 @@ impl Entrance {
         motion
     }
     pub(super) fn reverse(&mut self, opening: bool) {
-        self.opening = opening;
         let d = &config::design().motion;
         self.progress
             .set_panel_target(opening, d.window_stiffness, d.window_damping);
@@ -114,25 +111,30 @@ impl Entrance {
         } else {
             dt
         };
-        let active = self.progress.step_panel(elapsed);
-        if (self.opening && self.progress.value() >= 0.999)
-            || (!self.opening && self.progress.value() <= 0.001)
-        {
-            self.progress.finish();
-            return false;
-        }
-        active
+        self.progress.step_panel(elapsed)
     }
     pub(in crate::shell) fn settled(&self) -> bool {
         self.progress.settled()
     }
     pub(super) fn pose(&self, frame: RectF) -> WindowPose {
         let design = crate::config::design();
-        let t = self.progress.value().clamp(0.0, 1.0);
-        // One curve in both directions prevents an opacity jump on reversal.
-        let alpha = (design.motion.window_initial_alpha + t * design.motion.window_alpha_gain)
+        let progress = self.progress.value().max(0.0);
+        // Keep a large window's landing subtle. The soft limit has unit slope
+        // at the crossing, so reversing at or beyond the target stays smooth.
+        let limit = (design.motion.overshoot_limit - 1.0).min(8.0 / frame.w.max(frame.h).max(1.0));
+        let t = if progress <= 1.0 {
+            progress
+        } else if limit > 0.0 {
+            1.0 + limit * ((progress - 1.0) / limit).tanh()
+        } else {
+            1.0
+        };
+        // Opacity stays at the endpoint while geometry rebounds.
+        let opacity_progress = progress.min(1.0);
+        let alpha = (design.motion.window_initial_alpha
+            + opacity_progress * design.motion.window_alpha_gain)
             .min(1.0)
-            * crate::motion::smooth_opacity(t / 0.12);
+            * crate::motion::smooth_opacity(opacity_progress / 0.12);
         let Some(icon) = self.origin else {
             return WindowPose::centered(
                 frame,
@@ -400,18 +402,19 @@ mod tests {
         assert!(start.target.w <= icon.w && start.target.h <= icon.h);
         entrance.built();
         entrance.present();
-        let mut previous = start.target.w;
+        let mut peak = start.target.w;
         let mut frames = 0;
         while !entrance.settled() {
             entrance.step(1.0 / 60.0);
             let pose = entrance.pose(frame());
-            assert!(pose.target.w >= previous);
+            peak = peak.max(pose.target.w);
             assert!((pose.target.w / pose.target.h - 1.5).abs() < 0.001);
-            previous = pose.target.w;
+            assert!((0.0..=1.0).contains(&pose.alpha));
             frames += 1;
             assert!(frames < 180);
         }
         assert!(frames > 15);
+        assert!(peak > frame().w + 1.0 && peak <= frame().w + 8.0);
         let end = entrance.pose(frame());
         assert_eq!(
             (

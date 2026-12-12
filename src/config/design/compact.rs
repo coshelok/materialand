@@ -11,6 +11,7 @@ use toml_edit::{DocumentMut, TableLike, Value};
 pub(super) fn compact_document(document: &DocumentMut) -> DocumentMut {
     let defaults = document::startup_defaults();
     let mut compact = document.clone();
+    document::migrate_palette(&mut compact);
     prune(compact.as_table_mut(), defaults.as_table(), "");
     if let Some(mut key) = compact.as_table_mut().key_mut("schema_version") {
         key.leaf_decor_mut().set_prefix("# Materialand settings. Restart the session after editing.\n# Omitted settings use defaults; --print-default-config lists advanced options.\n");

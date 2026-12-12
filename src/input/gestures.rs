@@ -15,6 +15,7 @@ pub(crate) struct LauncherSwipe {
 enum SwipeAction {
     ThreeUp,
     ThreeDown,
+    ThreeHorizontal,
     FourUp,
     FourDown,
 }
@@ -39,18 +40,25 @@ impl LauncherSwipe {
         if self.device.as_deref() != Some(device) {
             return None;
         }
-        let distance = self.y.abs();
-        let trigger = !cancelled
-            && distance >= f64::from(config::design().input.touchpad.swipe_distance)
-            && distance > self.x.abs() * 1.4;
-        let action = match (self.fingers, self.y < 0.0) {
+        let swipe = std::mem::take(self);
+        let distance = f64::from(config::design().input.touchpad.swipe_distance);
+        let (x, y) = (swipe.x.abs(), swipe.y.abs());
+        if cancelled {
+            return None;
+        }
+        if swipe.fingers == 3 && x >= distance && x > y * 1.4 {
+            return Some(SwipeAction::ThreeHorizontal);
+        }
+        (y >= distance && y > x * 1.4).then(|| swipe.vertical_action())
+    }
+
+    fn vertical_action(&self) -> SwipeAction {
+        match (self.fingers, self.y < 0.0) {
             (3, true) => SwipeAction::ThreeUp,
             (3, false) => SwipeAction::ThreeDown,
             (4, true) => SwipeAction::FourUp,
             _ => SwipeAction::FourDown,
-        };
-        *self = Self::default();
-        trigger.then_some(action)
+        }
     }
 }
 // A gesture belongs to the layer visible when it began. Its inverse dismisses
@@ -99,12 +107,14 @@ enum SwipeEffect {
     OpenShade,
     CloseShade,
     CloseSystemPanel,
+    SwitchTask,
 }
 fn effect(context: SwipeContext, action: SwipeAction) -> Option<SwipeEffect> {
     use SwipeAction as A;
     use SwipeContext as C;
     use SwipeEffect as E;
     match (context, action) {
+        (C::Desktop, A::ThreeHorizontal) => Some(E::SwitchTask),
         (C::Desktop, A::ThreeUp) => Some(E::OpenLauncher),
         (C::Desktop, A::ThreeDown) => Some(E::OpenShade),
         (C::Desktop, A::FourUp) => Some(E::OpenOverview),
@@ -207,12 +217,7 @@ pub(crate) fn swipe_update(state: &mut State, device: &str, dx: f64, dy: f64, ti
             state.launcher_swipe = swipe;
             return;
         }
-        let action = match (swipe.fingers, swipe.y < 0.0) {
-            (3, true) => SwipeAction::ThreeUp,
-            (3, false) => SwipeAction::ThreeDown,
-            (4, true) => SwipeAction::FourUp,
-            _ => SwipeAction::FourDown,
-        };
+        let action = swipe.vertical_action();
         let Some(effect) = swipe.context.and_then(|c| effect(c, action)) else {
             state.launcher_swipe = swipe;
             return;
@@ -239,7 +244,7 @@ pub(crate) fn swipe_update(state: &mut State, device: &str, dx: f64, dy: f64, ti
                 (false, 0.0, -1.0)
             }
             SwipeEffect::CloseOverview => (true, state.overview.progress(), -1.0),
-            SwipeEffect::CloseSystemPanel => {
+            SwipeEffect::SwitchTask | SwipeEffect::CloseSystemPanel => {
                 state.launcher_swipe = swipe;
                 return; // Calendar/power keep their existing threshold dismissal.
             }
@@ -333,6 +338,7 @@ pub(crate) fn swipe_end(state: &mut State, device: &str, cancelled: bool, time: 
         .zip(action)
         .and_then(|(context, action)| effect(context, action));
     match effect {
+        Some(SwipeEffect::SwitchTask) => super::home::previous_task(state),
         Some(SwipeEffect::OpenOverview) => state.open_overview(),
         Some(SwipeEffect::CloseOverview) => state.overview.close(state.shell.reduce_motion),
         Some(SwipeEffect::OpenShade) => super::navigation::open_shade(state, true),
@@ -385,6 +391,24 @@ mod tests {
             (2, 0.0, -100.0, false, true, None),
             (5, 0.0, -100.0, false, true, None),
             (3, 100.0, -80.0, false, true, None),
+            (
+                3,
+                100.0,
+                3.0,
+                false,
+                true,
+                Some(SwipeAction::ThreeHorizontal),
+            ),
+            (
+                3,
+                -100.0,
+                3.0,
+                false,
+                true,
+                Some(SwipeAction::ThreeHorizontal),
+            ),
+            (3, -100.0, 3.0, true, true, None),
+            (4, 100.0, 0.0, false, true, None),
             (3, 0.0, -30.0, false, true, None),
             (3, 0.0, -100.0, true, true, None),
             (3, 0.0, -100.0, false, false, None),
@@ -430,6 +454,10 @@ mod tests {
             (C::Transition, [None, None, None, None]),
         ];
         for (context, expected) in cases {
+            assert_eq!(
+                effect(context, A::ThreeHorizontal),
+                (context == C::Desktop).then_some(E::SwitchTask)
+            );
             for (action, expected) in [A::ThreeUp, A::ThreeDown, A::FourUp, A::FourDown]
                 .into_iter()
                 .zip(expected)
