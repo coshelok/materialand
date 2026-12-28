@@ -86,6 +86,7 @@ impl Shell {
             dock_cache: Vec::new(),
             decor_cache: HashMap::new(),
             launcher_layer: LayerCache::default(),
+            drawer: Default::default(),
             launcher_scrollbar: LayerCache::default(),
             app_tiles: HashMap::new(),
             qs_layer: LayerCache::default(),

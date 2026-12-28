@@ -103,6 +103,9 @@ pub enum DockItem {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LauncherHit {
+    Dismiss,
+    Settings,
+    Alphabet,
     Scrim,
     Input,
     Clear,

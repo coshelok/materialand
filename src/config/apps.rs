@@ -90,6 +90,7 @@ pub fn icon_for_key(key: &str) -> &'static str {
     // Desktop icon-theme paths still fall through to the heuristics below.
     match k.as_str() {
         "headphones" => return "headphones",
+        "computer" => return "computer",
         "tune" => return "tune",
         "description" => return "description",
         "movie" => return "movie",

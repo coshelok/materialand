@@ -500,7 +500,20 @@ pub(super) fn press(state: &mut State, control: Control, pos: Point<f64, Logical
             state.shell.press_power = Some(i);
             (PressKey::Power(i), shell::power_row_rect(w, h, i))
         }
-        Control::Launcher(hit @ (LauncherHit::Scope(_) | LauncherHit::Clear)) => {
+        Control::Launcher(LauncherHit::Alphabet) => {
+            let local = state
+                .shell
+                .launcher_placement(w, h, state.shell.launcher_progress())
+                .unmap(pos);
+            state.shell.follow_alphabet(w, h, local);
+            return;
+        }
+        Control::Launcher(
+            hit @ (LauncherHit::Scope(_)
+            | LauncherHit::Clear
+            | LauncherHit::Dismiss
+            | LauncherHit::Settings),
+        ) => {
             state.shell.press_search = Some(hit);
             return;
         }

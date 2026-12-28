@@ -130,6 +130,18 @@ pub fn home_layout(w: f32, h: f32) -> HomeLayout {
     }
 }
 impl HomeLayout {
+    pub fn remove_button(self) -> Option<RectF> {
+        if self.area.h < 100. {
+            return None;
+        }
+        let width = self.area.w.min(254.);
+        Some(RectF {
+            x: self.area.x + (self.area.w - width) / 2.,
+            y: self.area.y + 6.,
+            w: width,
+            h: 56.,
+        })
+    }
     pub(super) fn clock_visible(self) -> bool {
         config::design().home.show_clock
             && (self.glance.h > 200.0

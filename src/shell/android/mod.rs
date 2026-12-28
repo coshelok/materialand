@@ -1,6 +1,8 @@
 //! Android session. System controls share their geometry with pointer input.
 use super::*;
 
+mod drawer;
+pub(super) use drawer::{drawer_buttons, Drawer};
 mod favorites;
 pub(super) use favorites::default_pins;
 mod icons;
@@ -79,5 +81,38 @@ pub(super) fn date(now: &crate::app::clock::LocalTime) -> String {
             now.day,
             crate::app::clock::MONTHS[now.month as usize - 1]
         )
+    }
+}
+
+pub(super) fn setting_label(index: usize) -> &'static str {
+    let (id, english, _) = crate::app::settings::TARGETS[index];
+    if !russian() {
+        return english;
+    }
+    match id {
+        "appearance" => "Внешний вид",
+        "taskbar" => "Панель задач",
+        "desktop" => "Рабочий стол и приложения",
+        "windows" => "Окна",
+        "input" => "Клавиатура и мышь",
+        "motion" => "Анимации",
+        "notifications" => "Уведомления и шторка",
+        "displays" => "Экраны",
+        "sound" => "Звук",
+        "network" => "Сеть",
+        "power" => "Питание",
+        "advanced" => "Дополнительно",
+        "reduce-motion" => "Уменьшить движение",
+        "clock" => "Показывать часы",
+        "date" => "Показывать дату",
+        "layout" => "Режим рабочего стола",
+        "tiles" => "Плитки быстрых настроек",
+        "tray" => "Порядок значков",
+        "palette" => "Источник цветов",
+        "color-mode" => "Светлая и тёмная тема",
+        "seed" => "Основной цвет",
+        "variant" => "Вариант палитры",
+        "history" => "Лимит истории",
+        _ => english,
     }
 }

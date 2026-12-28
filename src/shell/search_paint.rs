@@ -55,6 +55,35 @@ impl Shell {
         let (ox, oy) = offset;
         let d = &config::design().launcher;
         let sp = search_rect(w, h);
+        if android_mode() {
+            let cx = w / 2. - ox;
+            layer.fill_round_rect(cx - 24., 7., 48., 4., 2., theme.outline_variant);
+            for (hit, r) in android::drawer_buttons(w, h) {
+                let (x, y) = (r.x - ox + r.w / 2., r.y - oy + r.h / 2.);
+                layer.circle(
+                    x,
+                    y,
+                    r.w / 2.,
+                    if self.press_search == Some(hit) {
+                        theme.secondary_container
+                    } else {
+                        theme.surface_container_high
+                    },
+                );
+                fonts.draw_icon_centered(
+                    layer,
+                    x,
+                    y,
+                    if hit == LauncherHit::Dismiss {
+                        "arrow_downward"
+                    } else {
+                        "settings"
+                    },
+                    26.,
+                    theme.on_surface,
+                );
+            }
+        }
         let x = sp.x - ox;
         let cy = sp.y - oy + sp.h / 2.;
         layer.fill_round_rect(
@@ -63,7 +92,11 @@ impl Shell {
             sp.w,
             sp.h,
             sp.h / 2.,
-            theme.surface_container_high,
+            if android_mode() {
+                Theme::mix(theme.surface_container_high, theme.primary_container, 0.38)
+            } else {
+                theme.surface_container_high
+            },
         );
         fonts.draw_icon_centered(
             layer,
@@ -81,9 +114,12 @@ impl Shell {
             TextStyle::body_large()
         };
         let mut hint = match self.scope() {
-            Scope::Windows => "Search open windows",
-            Scope::Settings => "Search settings",
-            _ => "Search apps, windows and settings",
+            Scope::Windows => ui("Search open windows", "Поиск по открытым окнам"),
+            Scope::Settings => ui("Search settings", "Поиск в настройках"),
+            _ => ui(
+                "Search apps, windows and settings",
+                "Поиск приложений, окон и настроек",
+            ),
         };
         if let Some(clear) = self.clear_rect(w, h) {
             end = clear.x - ox - 8.;
@@ -103,7 +139,7 @@ impl Shell {
         let width = (end - start - 6.).max(0.);
         let empty = self.launcher_query.is_empty();
         if empty && fonts.text_width_styled(style, hint) > width {
-            hint = "Search";
+            hint = ui("Search", "Поиск");
         }
         let mut text = if empty { hint } else { &self.launcher_query };
         // Always show the insertion end of a long query.
@@ -148,7 +184,15 @@ impl Shell {
             let cx = r.x - ox + r.w / 2.;
             let cy = r.y - oy + r.h / 2.;
             layer.fill_round_rect(r.x - ox, r.y - oy, r.w, r.h, r.h / 2., bg);
-            let style = material::label();
+            let style = if android_mode() {
+                TextStyle {
+                    size: 16.,
+                    line_height: 22.,
+                    ..TextStyle::title_small()
+                }
+            } else {
+                material::label()
+            };
             let label_w = fonts.text_width_styled(style, label);
             if label_w + 42. <= r.w {
                 fonts.draw_icon_centered(layer, cx - label_w / 2. - 4., cy, glyph, 20., fg);
@@ -160,55 +204,99 @@ impl Shell {
             }
         }
         let viewport = self.result_layout(w, h).viewport;
-        if self.search_results().is_empty() && viewport.h >= 40. {
-            let (title, subtitle) = match (self.launcher_query.trim().is_empty(), self.scope()) {
-                (true, Scope::Windows) => ("No open windows", "Start an app to see it here"),
-                (true, _) => ("No apps found", ""),
-                (false, Scope::All) => ("No results", "Try a shorter name or another keyword"),
-                _ => ("No results here", "Choose All to search everywhere"),
-            };
-            let cx = viewport.x - ox + viewport.w / 2.;
-            let cy = viewport.y - oy + viewport.h / 2.;
-            if viewport.h >= 176. {
-                layer.circle(cx, cy - 40., 34., theme.secondary_container);
-                fonts.draw_icon_centered(
-                    layer,
-                    cx,
-                    cy - 40.,
-                    "search_off",
-                    34.,
-                    theme.on_secondary_container,
-                );
-            }
-            let y = if viewport.h >= 176. {
-                cy + 21.
-            } else if viewport.h >= 84. {
-                cy - 14.
-            } else {
-                cy
-            };
-            fonts.draw_text_centered(layer, (cx, y), material::title(), title, theme.on_surface);
-            if viewport.h >= 84. {
-                let sub = fit_text(fonts, material::label(), subtitle, viewport.w - 12.);
-                fonts.draw_text_centered(
-                    layer,
-                    (cx, y + 29.),
-                    material::label(),
-                    &sub,
-                    theme.on_surface_variant,
-                );
-            }
+        if !android_mode() && self.search_results().is_empty() && viewport.h >= 40. {
+            self.paint_empty_search(
+                layer,
+                fonts,
+                theme,
+                RectF {
+                    x: viewport.x - ox,
+                    y: viewport.y - oy,
+                    ..viewport
+                },
+            );
+        }
+    }
+    pub(super) fn paint_empty_search(
+        &self,
+        layer: &mut Surface,
+        fonts: &mut Fonts,
+        theme: &Theme,
+        viewport: RectF,
+    ) {
+        let (title, subtitle) = match (self.launcher_query.trim().is_empty(), self.scope()) {
+            (true, Scope::Windows) => (
+                ui("No open windows", "Нет открытых окон"),
+                ui(
+                    "Start an app to see it here",
+                    "Откройте приложение, чтобы увидеть его здесь",
+                ),
+            ),
+            (true, _) => (ui("No apps found", "Приложения не найдены"), ""),
+            (false, Scope::All) => (
+                ui("No results", "Ничего не найдено"),
+                ui(
+                    "Try a shorter name or another keyword",
+                    "Сократите запрос или попробуйте другое слово",
+                ),
+            ),
+            _ => (
+                ui("No results here", "Здесь ничего нет"),
+                ui(
+                    "Choose All to search everywhere",
+                    "Выберите «Все», чтобы искать везде",
+                ),
+            ),
+        };
+        let cx = viewport.x + viewport.w / 2.;
+        let cy = viewport.y + viewport.h / 2.;
+        if viewport.h >= 176. {
+            layer.circle(cx, cy - 40., 34., theme.secondary_container);
+            fonts.draw_icon_centered(
+                layer,
+                cx,
+                cy - 40.,
+                "search_off",
+                34.,
+                theme.on_secondary_container,
+            );
+        }
+        let y = if viewport.h >= 176. {
+            cy + 21.
+        } else if viewport.h >= 84. {
+            cy - 14.
+        } else {
+            cy
+        };
+        fonts.draw_text_centered(layer, (cx, y), material::title(), title, theme.on_surface);
+        if viewport.h >= 84. {
+            let sub = fit_text(fonts, material::label(), subtitle, viewport.w - 12.);
+            fonts.draw_text_centered(
+                layer,
+                (cx, y + 29.),
+                material::label(),
+                &sub,
+                theme.on_surface_variant,
+            );
         }
     }
 
     fn result_label(&self, item: SearchItem) -> (&str, &str, &str) {
         match item {
-            SearchItem::App(i) => (&self.apps[i].name, &self.apps[i].icon, "App"),
+            SearchItem::App(i) => (
+                &self.apps[i].name,
+                &self.apps[i].icon,
+                ui("App", "Приложение"),
+            ),
             SearchItem::Window(i) => {
                 let entry = &self.search_windows[i];
-                (&entry.title, &entry.icon, "Window")
+                (&entry.title, &entry.icon, ui("Window", "Окно"))
             }
-            SearchItem::Setting(i) => (TARGETS[i].1, setting_icon(TARGETS[i].0), "Settings"),
+            SearchItem::Setting(i) => (
+                android::setting_label(i),
+                setting_icon(TARGETS[i].0),
+                ui("Settings", "Настройки"),
+            ),
         }
     }
 
@@ -275,11 +363,15 @@ impl Shell {
             ),
             SearchItem::Setting(_) => (theme.surface_container_highest, theme.primary, key),
         };
-        s.circle(cx, cy, icon.w * scale / 2., fill);
-        if matches!(item, SearchItem::Setting(_))
-            || !self.app_icon(key).paint(s, (cx, cy), 34. * scale)
-        {
-            fonts.draw_icon_centered(s, cx, cy, glyph, 24. * scale, ink);
+        if android_mode() && !matches!(item, SearchItem::Setting(_)) {
+            self.adaptive_icon(s, fonts, theme, key, (cx, cy), icon.w * scale);
+        } else {
+            s.circle(cx, cy, icon.w * scale / 2., fill);
+            if matches!(item, SearchItem::Setting(_))
+                || !self.app_icon(key).paint(s, (cx, cy), 34. * scale)
+            {
+                fonts.draw_icon_centered(s, cx, cy, glyph, 24. * scale, ink);
+            }
         }
         let left = cx + icon.w / 2. + 14.;
         let right = if rect.w >= 240. { 56. } else { 12. };
@@ -290,7 +382,7 @@ impl Shell {
         if let SearchItem::Window(i) = item {
             let app = &self.search_windows[i].app;
             if !app.is_empty() && *app != self.search_windows[i].title {
-                subtitle = format!("Window · {app}");
+                subtitle = format!("{} · {app}", ui("Window", "Окно"));
             }
         }
         let sub = TextStyle::body_medium();
@@ -356,7 +448,8 @@ impl Shell {
             .str(title)
             .str(icon)
             .str(kind)
-            .u64(state as u64);
+            .u64(state as u64)
+            .u32(self.calendar.now.day);
         if let SearchItem::Window(i) = item {
             hash = hash.str(&self.search_windows[i].app);
         }

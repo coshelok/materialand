@@ -98,6 +98,7 @@ pub struct Shell {
     /// Cached full-screen content layer of the launcher overlay, keyed by what
     /// it shows; the open/close transform is applied by the GPU.
     launcher_layer: LayerCache,
+    drawer: android::Drawer,
     launcher_scrollbar: LayerCache,
     app_tiles: HashMap<String, Vec<Piece>>,
     /// Cached quick-settings sheet content (settled state only).

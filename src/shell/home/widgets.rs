@@ -10,7 +10,41 @@ impl Shell {
         layout: HomeLayout,
     ) {
         let d = config::design();
-        if android_mode() {
+        if self.home.remove_target {
+            if let Some(button) = layout.remove_button() {
+                let x = button.x - layout.area.x;
+                let y = button.y - layout.area.y;
+                surface.fill_round_rect(
+                    x,
+                    y,
+                    button.w,
+                    button.h,
+                    button.h / 2.,
+                    theme.error_container,
+                );
+                fonts.draw_icon_centered(
+                    surface,
+                    x + 31.,
+                    y + button.h / 2.,
+                    "remove_circle_outline",
+                    25.,
+                    theme.on_error_container,
+                );
+                let label = fit_text(
+                    fonts,
+                    material::body(),
+                    ui("Remove from Home", "Убрать с экрана"),
+                    button.w - 72.,
+                );
+                fonts.draw_text_centered(
+                    surface,
+                    (x + (button.w + 30.) / 2., y + button.h / 2.),
+                    material::body(),
+                    &label,
+                    theme.on_error_container,
+                );
+            }
+        } else if android_mode() {
             self.android_glance(surface, fonts, theme, layout);
         } else if layout.clock_visible() {
             self.paint_tablet_clock(surface, fonts, theme, layout);

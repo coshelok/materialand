@@ -21,6 +21,7 @@ impl Shell {
             .u32(self.home.page as u32)
             .u32(self.home_pages(w, h) as u32)
             .bool(self.dragged_identity.is_some())
+            .bool(self.home.remove_target)
             .u64(self.home.drop_hint.map_or(u64::MAX, |v| v as u64))
             .str(self.shortcut_error.as_deref().unwrap_or(""))
             .finish();

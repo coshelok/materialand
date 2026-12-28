@@ -28,6 +28,7 @@ impl Shell {
         self.app_menu = None;
         self.dragged_identity = None;
         self.home.drop_hint = None;
+        self.home.remove_target = false;
         self.hover_dock = None;
         self.press
             .retain(|key, _| !matches!(key, PressKey::Home(_) | PressKey::Dock(_)));
@@ -43,6 +44,7 @@ impl Shell {
         self.reset_launcher_scroll();
         self.search_source = None;
         self.launcher_layer.clear();
+        self.drawer = Default::default();
 
         self.apps = apps;
         self.refresh_results(selected);

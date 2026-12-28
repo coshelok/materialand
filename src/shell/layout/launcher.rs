@@ -2,6 +2,14 @@
 use super::*;
 pub fn launcher_card(win_w: f32, win_h: f32) -> RectF {
     let design = crate::config::design();
+    if android_mode() {
+        return RectF {
+            x: 0.,
+            y: top_inset(),
+            w: win_w.max(1.),
+            h: (win_h - top_inset()).max(1.),
+        };
+    }
     if tablet_mode() && design.launcher.fullscreen {
         return RectF {
             x: sheet_inset(win_w),
@@ -54,7 +62,9 @@ pub fn search_rect(win_w: f32, win_h: f32) -> RectF {
     let card = launcher_card(win_w, win_h);
     let available =
         (card.w.min(design.launcher.width) - 2.0 * design.launcher.search_inset_x).max(1.0);
-    let width = if tablet_mode() && design.launcher.fullscreen {
+    let width = if android_mode() && win_w >= 540. {
+        (win_w - 180.).min(864.)
+    } else if tablet_mode() && design.launcher.fullscreen {
         available.min(960.0)
     } else {
         available
@@ -214,7 +224,9 @@ impl ResultLayout {
         scroll: f32,
         pos: Point<f64, Logical>,
     ) -> LauncherHit {
-        if !launcher_card(w, h).contains_rounded(pos, sheet_radius()) {
+        if !launcher_card(w, h)
+            .contains_rounded(pos, if android_mode() { 0. } else { sheet_radius() })
+        {
             return LauncherHit::Scrim;
         }
         if search_rect(w, h).contains(pos) {
@@ -259,10 +271,18 @@ impl Shell {
         let d = &config::design().launcher;
         let scopes = self.scopes();
         let n = scopes.len() as f32;
-        let span = field.w.min(600.);
+        let span = if android_mode() {
+            field.w.min(650.)
+        } else {
+            field.w.min(600.)
+        };
         let gap = if span < 420. { 4. } else { 8. };
         let width = ((span - (n - 1.) * gap) / n).max(1.);
-        let height = (d.grid_header_height - 8.).clamp(0., 40.);
+        let height = if android_mode() {
+            46.
+        } else {
+            (d.grid_header_height - 8.).clamp(0., 40.)
+        };
         let left = field.x + (field.w - span) / 2.;
         let y = field.bottom() + (d.grid_header_height - height) / 2.;
         scopes
@@ -284,6 +304,14 @@ impl Shell {
     }
 
     pub fn launcher_hit(&self, w: f32, h: f32, pos: Point<f64, Logical>) -> LauncherHit {
+        if android_mode() {
+            if let Some((hit, _)) = android::drawer_buttons(w, h).find(|(_, r)| r.contains(pos)) {
+                return hit;
+            }
+            if self.alphabet_rect(w, h).is_some_and(|r| r.contains(pos)) {
+                return LauncherHit::Alphabet;
+            }
+        }
         if self.clear_rect(w, h).is_some_and(|rect| rect.contains(pos)) {
             return LauncherHit::Clear;
         }

@@ -223,6 +223,11 @@ pub(crate) fn finish_compositor_press(state: &mut State, pos: Point<f64, Logical
             match hit {
                 LauncherHit::Scope(scope) => state.shell.set_scope(scope),
                 LauncherHit::Clear => state.shell.clear_launcher_query(),
+                LauncherHit::Dismiss => close_launcher(state),
+                LauncherHit::Settings => {
+                    close_launcher(state);
+                    crate::app::settings::open(state, false);
+                }
                 _ => {}
             }
         }

@@ -24,6 +24,15 @@ pub fn on_pointer_motion(state: &mut State, location: Point<f64, Logical>, time:
         switcher.hover = switcher.hit(state.display.size, location);
         return;
     }
+    if state.shell.launcher_open && state.shell.press_search == Some(LauncherHit::Alphabet) {
+        let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
+        let local = state
+            .shell
+            .launcher_placement(w, h, state.shell.launcher_progress())
+            .unmap(location);
+        state.shell.follow_alphabet(w, h, local);
+        return;
+    }
     if super::gestures::direct::motion(state, time) {
         return;
     }

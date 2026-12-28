@@ -206,3 +206,44 @@ fn android_drawer_drag_survives_home_transition_and_pins_without_launch() {
     assert!(state.shell.dragged_identity.is_none());
     assert_eq!(center(state.shell.home_tile_rect(w, h, 0)), icon);
 }
+
+#[test]
+fn android_hold_opens_a_menu_or_continues_into_remove_without_unpinning() {
+    if !config::android_test() {
+        return;
+    }
+    let (_display, mut state) = tablet_state();
+    state.display.size = (1920, 1080).into();
+    state.shell.set_reduce_motion(true);
+    let app = state.shell.terminal_app.clone();
+    state.shell.toggle_pin(app.clone()).unwrap();
+    state.shell.toggle_home_app(app.clone()).unwrap();
+    let center = |r: shell::RectF| ((r.x + r.w / 2.) as f64, (r.y + r.h / 2.) as f64).into();
+    let icon = center(state.shell.home_tile_rect(1920., 1080., 0));
+    let hold = |state: &mut State| {
+        on_pointer_motion(state, icon, 100);
+        pointer_button(state, BTN_LEFT, true, 101);
+        assert!(tick_shortcut_drag(state, 0.2));
+        assert!(state.shell.app_menu.is_none());
+        assert!(tick_shortcut_drag(state, 0.3));
+        assert!(state.shell.app_menu.is_some());
+        assert!(!tick_shortcut_drag(state, 0.1));
+    };
+    hold(&mut state);
+    pointer_button(&mut state, BTN_LEFT, false, 700);
+    assert!(state.shell.app_menu.is_some());
+    assert!(state.shortcut_drag.is_none());
+    test_key(&mut state, 9, true);
+    test_key(&mut state, 9, false);
+    assert!(state.shell.app_menu.is_none());
+    hold(&mut state);
+    let remove = center(shell::home_layout(1920., 1080.).remove_button().unwrap());
+    on_pointer_motion(&mut state, remove, 701);
+    assert!(state.shell.app_menu.is_none());
+    assert!(state.shell.home.remove_target);
+    pointer_button(&mut state, BTN_LEFT, false, 710);
+    assert!(!state.shell.home.remove_target);
+    assert!(!state.shell.is_on_home(&app));
+    assert!(state.shell.is_pinned(&app));
+    assert!(state.swallowed_buttons.is_empty());
+}

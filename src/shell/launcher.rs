@@ -38,7 +38,7 @@ impl Shell {
 
         // Content layer: laid out at its final geometry, cached across frames.
         let layer_key = self.launcher_layer_key(win_w, win_h, theme);
-        if !self.launcher_layer.select(layer_key) {
+        if (!android_mode() || mask.is_some()) && !self.launcher_layer.select(layer_key) {
             let mut layer = Surface::new(
                 (card.w + 2.0 * pad).ceil() as u32,
                 (card.h + 2.0 * pad).ceil() as u32,
@@ -145,7 +145,9 @@ impl Shell {
                 design.launcher.scrim_alpha * crate::motion::smooth_opacity(p),
             ));
         }
-        {
+        if android_mode() {
+            self.drawer_surfaces(&mut pieces, theme, fonts, card, anim, layer_key);
+        } else {
             let layer = self.launcher_layer.as_ref().expect("just cached");
             let layer_w = layer.surface.width() as f32;
             let layer_h = layer.surface.pixmap.height() as f32;
@@ -206,7 +208,7 @@ impl Shell {
             ));
         }
         let max = layout.scroll_max(filtered.len());
-        if max > 0.0 {
+        if max > 0.0 && self.alphabet_rect(win_w, win_h).is_none() {
             let thumb = (viewport.h * viewport.h / (viewport.h + max))
                 .max(design.launcher.scrollbar_min_height)
                 .min(viewport.h);
@@ -253,7 +255,7 @@ impl Shell {
                 content_alpha,
             ));
         }
-        if tablet_mode() && design.launcher.fullscreen {
+        if !android_mode() && tablet_mode() && design.launcher.fullscreen {
             let scrim_count = usize::from(p > 0.001);
             for (piece, _) in pieces.iter_mut().skip(scrim_count) {
                 piece.rounded = Some(RoundedClip {
@@ -273,6 +275,8 @@ impl Shell {
             .u64(match self.press_search {
                 Some(LauncherHit::Scope(scope)) => scope as u64 + 1,
                 Some(LauncherHit::Clear) => 5,
+                Some(LauncherHit::Dismiss) => 6,
+                Some(LauncherHit::Settings) => 7,
                 _ => 0,
             })
             .str(&self.launcher_query)
@@ -295,6 +299,11 @@ impl Shell {
         let ox = card.x - pad;
         let oy = card.y - pad;
         let fullscreen = tablet_mode() && design.launcher.fullscreen;
+        if android_mode() {
+            layer.clear(theme.surface_container_low);
+            self.paint_search_header(layer, fonts, theme, (win_w, win_h), (ox, oy));
+            return;
+        }
         if !fullscreen {
             layer.shadow_round_rect(
                 pad,

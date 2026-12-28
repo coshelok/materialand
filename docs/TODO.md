@@ -21,7 +21,7 @@ the default and keep the older layouts selectable for existing setups.
   installation useful starting content from real available applications.
 - [x] A03. Implement Back, Home, Recents, direct pointer gestures and
   keyboard equivalents. Honor grabs, cancellation and reduced motion.
-- [ ] A04. Rebuild All apps around browsing and instant search, with a
+- [x] A04. Rebuild All apps around browsing and instant search, with a
   clear way to launch, return to a task, pin and place a shortcut.
 - [ ] A05. Recompose quick controls, media and notifications. Keep device
   controls truthful about availability. Make Settings easy to reach.
@@ -50,6 +50,17 @@ The drag now retains ownership and Escape can cancel it. A focused local
 input run passed 57 tests including matching releases, gesture mode,
 compact navigation, drawer-to-Home and dock drops. Added an ignored
 real-client keyboard test to the GitHub integration suite.
+
+A04 checkpoint. The app drawer now has three browsing scopes, a drag
+index built from the actual alphabet of installed names, and a centered
+search toolbar. Replacing a query used to repaint the entire sheet. A
+1920 × 1080 regression bounds the typing surface to 1030 × 182 and checks
+that background and icon rasters survive. Hold a shortcut to open its menu
+or keep dragging to remove the Home copy. Ten Android tests passed locally.
+Reviewed light and dark drawer, search and Home fixtures. GitHub run
+52314207949 passed all 26 integration tests including the new Android
+Back sequence, focus transfer and matching keyboard events with two
+real in-process Wayland surfaces.
 
 The earlier window and launcher checkpoints below describe the foundation.
 They do not count as verification of this new shell.

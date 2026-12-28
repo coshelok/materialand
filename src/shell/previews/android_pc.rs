@@ -57,5 +57,34 @@ fn write_android_previews() {
         paint_preview_taskbar(&mut canvas, &mut shell, &mut fonts, &t, w, h);
         paint_preview_bars(&mut canvas, &mut shell, &mut fonts, &t, w, h);
         output(&canvas, "home", name);
+        shell.launcher_open = true;
+        shell.set_launcher_open(true);
+        for (scene, query) in [
+            ("apps", ""),
+            ("search", ui("co", "цвет")),
+            ("empty", "no-such-app"),
+        ] {
+            shell.clear_launcher_query();
+            for c in query.chars() {
+                shell.launcher_push(c)
+            }
+            let frame = shell.render_launcher(&t, &mut fonts, wf, hf, 1., None);
+            let mut view = canvas.duplicate();
+            let layout = shell.result_layout(wf, hf);
+            for (i, (layer, alpha)) in frame.pieces.iter().enumerate() {
+                let size = if i <= 1 {
+                    (1, 1)
+                } else if layer.source.is_some() {
+                    let r = layout.rect(0, 0.);
+                    (r.w.ceil() as u32, r.h.ceil() as u32)
+                } else {
+                    let dims = layer.size.unwrap();
+                    (dims.w as u32, dims.h as u32)
+                };
+                paint_preview_layer(&mut view, layer, *alpha, size);
+            }
+            paint_preview_bars(&mut view, &mut shell, &mut fonts, &t, w, h);
+            output(&view, scene, name);
+        }
     }
 }

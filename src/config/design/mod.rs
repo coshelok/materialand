@@ -118,7 +118,24 @@ impl Design {
             self.home.search_width = 620.;
             self.home.search_height = 64.;
             self.launcher.fullscreen = true;
+            self.launcher.width = 1620.;
             self.launcher.tile_size = 128.;
+            self.launcher.grid_gap = 20.;
+            self.launcher.search_height = 64.;
+            self.launcher.search_inset_y = 22.;
+            self.launcher.search_inset_x = 16.;
+            self.launcher.search_label_x = 64.;
+            self.launcher.search_icon_x = 33.;
+            self.launcher.search_icon_size = 26.;
+            self.launcher.grid_header_height = 96.;
+            self.launcher.grid_padding = 54.;
+            self.launcher.bottom_padding = if self.android.navigation == "buttons" {
+                68.
+            } else {
+                38.
+            };
+            self.launcher.shadow_spread = 0.;
+            self.launcher.shadow_extra_padding = 0.;
             self.launcher.max_columns = 9;
             self.apps.icon_center_y = 40.;
             self.apps.medallion_radius = 34.;

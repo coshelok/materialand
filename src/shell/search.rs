@@ -23,10 +23,10 @@ pub enum Scope {
 impl Scope {
     pub(super) fn label(self) -> (&'static str, &'static str) {
         match self {
-            Self::All => ("All", "search"),
-            Self::Apps => ("Apps", "apps"),
-            Self::Windows => ("Windows", "web_asset"),
-            Self::Settings => ("Settings", "tune"),
+            Self::All => (ui("All", "Все"), "search"),
+            Self::Apps => (ui("Apps", "Приложения"), "apps"),
+            Self::Windows => (ui("Windows", "Окна"), "web_asset"),
+            Self::Settings => (ui("Settings", "Настройки"), "tune"),
         }
     }
 }
@@ -268,7 +268,11 @@ impl Shell {
                 }
                 if matches!(scope, Scope::All | Scope::Settings) {
                     for (i, (_, label, keywords)) in TARGETS.iter().enumerate() {
-                        if let Some(score) = rank(label, &query, keywords.split_whitespace()) {
+                        if let Some(score) = rank(
+                            android::setting_label(i),
+                            &query,
+                            keywords.split_whitespace().chain(std::iter::once(*label)),
+                        ) {
                             out.push((score, SearchItem::Setting(i)));
                         }
                     }
