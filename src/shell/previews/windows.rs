@@ -211,7 +211,7 @@ fn windows_full_hd_visual_regression() {
         return;
     }
     let _ = config::design();
-    config::install_design(config::Design::default());
+    config::install_design(config::Design::smart_dock_fixture());
     let export = std::env::var_os("MATERIALAND_SAVE_PREVIEWS").is_some();
     let spec = ThemeSpec::default();
     let mut shell = Shell::new_pending_icons(tablet_preview_apps(), spec);

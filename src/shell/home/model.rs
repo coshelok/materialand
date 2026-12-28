@@ -17,7 +17,15 @@ impl Shell {
         self.resolve_home_apps();
         Ok(())
     }
+    #[cfg(test)]
+    pub(in crate::shell) fn preview_new_workspace(&mut self) {
+        self.home.workspace.implicit = true;
+        self.resolve_home_apps();
+    }
     pub(in crate::shell) fn resolve_home_apps(&mut self) {
+        if self.home.workspace.implicit {
+            self.home.workspace.entries = self.home_suggestions();
+        }
         self.home.apps = self
             .home
             .workspace

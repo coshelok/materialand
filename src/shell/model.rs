@@ -13,7 +13,8 @@ impl Shell {
     pub fn new_pending_icons(apps: Vec<AppEntry>, spec: ThemeSpec) -> Self {
         let terminal_app = config::select_terminal(&apps);
         let terminal = terminal_app.command();
-        let pins = config::Pins::initial(vec![terminal_app.identity()]);
+        let pinned = android::default_pins(&apps, &terminal_app);
+        let pins = config::Pins::initial(pinned.iter().map(AppEntry::identity).collect());
 
         Shell {
             decoration_controls: Default::default(),
@@ -22,7 +23,7 @@ impl Shell {
             overview_cards: HashMap::new(),
             overview_header: LayerCache::default(),
             home: home::Home::new(),
-            pinned: vec![terminal_app.clone()],
+            pinned,
             terminal_app,
             pins,
             dock_motion: Default::default(),

@@ -163,6 +163,8 @@ pub struct Shell {
     swatches_light: Option<[(Color, Color, Color); 9]>,
 }
 
+mod android;
+use android::text as ui;
 mod app_identity;
 mod app_menu;
 mod switcher;

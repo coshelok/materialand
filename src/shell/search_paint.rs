@@ -239,7 +239,7 @@ impl Shell {
             let SearchItem::App(i) = item else {
                 unreachable!()
             };
-            self.draw_launcher_tile(s, fonts, theme, &self.apps[i], 0., 0., scale);
+            self.draw_launcher_tile(s, fonts, theme, &self.apps[i], (0., 0.), scale, false);
             return;
         }
         let (title, key, kind) = self.result_label(item);
@@ -345,7 +345,7 @@ impl Shell {
             let SearchItem::App(i) = item else {
                 unreachable!()
             };
-            return self.app_tile(fonts, theme, &self.apps[i].clone(), 1., false);
+            return self.app_tile(fonts, theme, &self.apps[i].clone(), 1., false, false);
         }
         let rect = layout.rect(slot, 0.);
         let (title, icon, kind) = self.result_label(item);

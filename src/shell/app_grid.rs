@@ -10,6 +10,7 @@ impl Shell {
         app: &AppEntry,
         scale: f32,
         pressed: bool,
+        on_home: bool,
     ) -> MemoryRenderBuffer {
         let key = KeyHash::new()
             .u64(theme.cache_key())
@@ -17,6 +18,8 @@ impl Shell {
             .str(&app.icon)
             .f32(scale)
             .bool(pressed)
+            .bool(on_home)
+            .u32(self.calendar.now.day)
             .finish();
         let id = app.identity();
         if let Some(piece) = self
@@ -39,7 +42,7 @@ impl Shell {
                 Theme::with_alpha(theme.primary, d.state.pressed),
             );
         }
-        self.draw_launcher_tile(&mut surface, fonts, theme, app, 0.0, 0.0, scale);
+        self.draw_launcher_tile(&mut surface, fonts, theme, app, (0.0, 0.0), scale, on_home);
         let buffer = surface.to_memory_buffer();
         let cache = self.app_tiles.entry(id).or_default();
         cache.push(Piece {

@@ -8,7 +8,13 @@ pub enum NavAction {
     Shade,
 }
 pub fn tablet_mode() -> bool {
-    config::design().navigation.mode == "tablet"
+    matches!(
+        config::design().navigation.mode.as_str(),
+        "android" | "tablet"
+    )
+}
+pub fn android_mode() -> bool {
+    config::design().navigation.mode == "android"
 }
 pub fn smart_dock() -> bool {
     config::design().navigation.mode == "smart_dock"
@@ -81,7 +87,7 @@ impl Shell {
 }
 /// Wide Home places search and the taskbar in a single bottom shelf.
 pub fn tablet_home_shelf(w: f32, h: f32) -> bool {
-    tablet_mode() && w >= 900.0 && h >= 650.0
+    !android_mode() && tablet_mode() && w >= 900.0 && h >= 650.0
 }
 pub(super) fn home_shelf_metrics(w: f32) -> (f32, f32, f32) {
     let d = config::design();

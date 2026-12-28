@@ -48,8 +48,9 @@ impl Shell {
         self.refresh_results(selected);
         self.terminal = terminal.command();
         self.terminal_app = terminal;
+        let defaults = android::default_pins(&self.apps, &self.terminal_app);
         self.pins
-            .update_defaults(vec![self.terminal_app.identity()]);
+            .update_defaults(defaults.iter().map(AppEntry::identity).collect());
         self.resolve_pins();
         self.resolve_home_apps();
     }

@@ -116,6 +116,7 @@ impl Shell {
                 &app,
                 self.press_scale(PressKey::Home(i)),
                 self.home.pressed == Some(HomeHit::App(i)),
+                true,
             );
             if let Some(layer) = LayerFrame::clipped(buffer, rect, layout.grid, placement) {
                 frame.pieces.push((layer, 1.0));

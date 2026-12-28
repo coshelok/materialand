@@ -16,7 +16,7 @@ impl Shell {
             .finish();
         if self.drag_icon.as_ref().is_none_or(|piece| piece.key != key) {
             let mut s = Surface::new(size.ceil() as u32, size.ceil() as u32);
-            self.draw_launcher_tile(&mut s, fonts, theme, app, 0.0, 0.0, 1.0);
+            self.draw_launcher_tile(&mut s, fonts, theme, app, (0., 0.), 1.0, false);
             let buffer = s.to_memory_buffer();
             self.drag_icon = Some(Piece {
                 key,

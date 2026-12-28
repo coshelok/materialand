@@ -6,7 +6,13 @@
 # Partial files are supported: omitted values inherit startup environment/built-in defaults.
 # Validate edits without opening a session: materialand --check-config.
 
-schema_version = 2  # Smart Dock desktop configuration.
+schema_version = 3  # Materialand Android desktop.
+
+[android]
+navigation = "buttons"  # buttons for Back, Home and Recents, or gestures for a single handle.
+wallpaper = "horizon"  # horizon, bloom or tonal. Each follows the light and dark palette.
+clock = "digital"  # digital or analog. home.show_clock controls visibility.
+language = "auto"  # auto uses the session locale. Choose en or ru to override.
 
 # Material palette source and local appearance preferences.
 [appearance]
@@ -165,7 +171,7 @@ empty_label_y = 180.0  # Empty search-result message Y within the drawer.
 
 # App tiles shared by the home screen and launcher; dimensions are logical pixels.
 [apps]
-themed_icons = true  # Use one Material tonal family for launcher/home icons, like Android themed icons; false restores category colors.
+themed_icons = false  # Use a single tonal family for fallback icons. Original app artwork is preserved.
 medallion_radius = 36.0  # Radius of the tonal circle behind an app glyph.
 icon_center_y = 44.0  # Icon center Y relative to the tile's top edge.
 glyph_size = 36.0  # App glyph size inside the medallion.
@@ -176,7 +182,7 @@ tertiary_icons = ["public", "photo", "calendar_month"]  # App icon keys using th
 
 # Home-screen shortcut grid and page navigation; dimensions are logical pixels.
 [home]
-show_clock = true  # Show the analog clock on the desktop.
+show_clock = true  # Show the clock on the desktop.
 show_date = true  # Show the clickable date on the desktop.
 max_rows = 3  # Maximum workspace rows; cells stretch to fill available height.
 max_columns = 8  # Maximum home-screen columns; compact layouts choose fewer columns automatically.
@@ -481,7 +487,7 @@ gap = 8.0  # Space between application icons.
 tray = ["notifications", "wifi", "bluetooth", "battery", "clock"]  # Visible items, from left to right.
 
 [navigation]
-mode = "smart_dock"  # smart_dock, tablet or legacy desktop.
+mode = "android"  # android, smart_dock, tablet or desktop.
 visual_profile = "pixel_tablet_2025"  # Complete Full HD tablet geometry; custom uses individual geometry overrides below.
 tablet_maximize_apps = true  # Open resizable primary apps in the tablet work area; dialogs stay floating.
 width = 232.0  # Width of the invisible launcher animation origin; no bottom buttons are drawn.

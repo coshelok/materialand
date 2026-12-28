@@ -180,7 +180,8 @@ impl Server {
         while let Ok(req) = self.requests.try_recv() {
             let result = if let Some(design) = req.design {
                 let old = crate::shell::bottom_inset();
-                let old_mode = config::design().navigation.mode.clone();
+                let old_design = config::design();
+                let old_mode = &old_design.navigation.mode;
                 config::install_design(design);
                 state.theme_spec = crate::theme::ThemeSpec::from_config().0;
                 state.shell.spec = state.theme_spec;
@@ -191,7 +192,16 @@ impl Server {
                     state.theme_spec.light()
                 };
                 state.shell.set_reduce_motion(prefs.reduce_motion);
-                if old_mode != config::design().navigation.mode
+                if old_mode != &config::design().navigation.mode
+                    || old_design.android.language != config::design().android.language
+                {
+                    let apps = crate::shell::Shell::session_apps(state.shell.apps.clone());
+                    state
+                        .shell
+                        .replace_apps(apps, state.shell.terminal_app.clone());
+                    state.shortcut_drag = None;
+                }
+                if old_mode != &config::design().navigation.mode
                     || old != crate::shell::bottom_inset()
                 {
                     state.reflow_work_area();

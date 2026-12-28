@@ -36,6 +36,13 @@ impl Shell {
 
 pub(super) fn paint_wallpaper(theme: &Theme, w: u32, h: u32) -> Surface {
     let design = config::design();
+    if android_mode() {
+        match design.android.wallpaper.as_str() {
+            "horizon" => return android::horizon(theme, w, h),
+            "bloom" => return android::bloom(theme, w, h),
+            _ => {}
+        }
+    }
     let mut s = Surface::new(w, h);
     s.clear(theme.background);
     let base = Theme::mix(

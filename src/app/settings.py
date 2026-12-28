@@ -24,7 +24,7 @@ except (ValueError, ImportError):
 
 workers = concurrent.futures.ThreadPoolExecutor(max_workers=3)
 PAGES = {
-    "Appearance": ("appearance", "colors", "wallpaper", "fonts", "typography"),
+    "Appearance": ("android", "appearance", "colors", "wallpaper", "fonts", "typography"),
     "Taskbar": ("smart_dock", "navigation", "dock", "statusbar"),
     "Desktop & apps": ("home", "launcher", "apps", "app_menu"),
     "Windows": ("window", "overview", "split"),
@@ -39,10 +39,17 @@ CHOICES = {
     "appearance.color_mode": ["auto", "light", "dark"],
     "appearance.theme": ["dark", "light"],
     "appearance.variant": ["Tonal spot", "Vibrant", "Expressive", "Content", "Fidelity", "Rainbow", "Fruit salad", "Neutral", "Monochrome"],
-    "navigation.mode": ["smart_dock", "tablet", "desktop"],
+    "navigation.mode": ["android", "smart_dock", "tablet", "desktop"],
+    "android.clock": ["digital", "analog"],
+    "android.navigation": ["buttons", "gestures"],
+    "android.wallpaper": ["horizon", "bloom", "tonal"],
+    "android.language": ["auto", "en", "ru"],
     "navigation.visual_profile": ["custom", "pixel_tablet_2025"],
 }
 SETTING_NAMES = {
+    "android.navigation": "System navigation",
+    "android.clock": "Home clock", "android.wallpaper": "Home wallpaper",
+    "android.language": "Shell language",
     "navigation.mode": "Desktop layout", "appearance.color_mode": "Color mode", "appearance.palette_source": "Color source",
     "smart_dock.tiles": "Quick settings tiles",
     "appearance.theme": "Local color mode", "appearance.seed": "Local seed color",
@@ -67,6 +74,7 @@ ORDERED_CONTROLS = {
     },
 }
 CHOICE_NAMES = {"smart_dock": "Smart Dock", "tablet": "Tablet", "desktop": "Classic desktop", "system": "System palette", "local": "Local palette"}
+CHOICE_NAMES.update({"android": "Android on PC", "buttons": "Three buttons", "gestures": "Gesture handle", "en": "English", "ru": "Русский"})
 
 
 def setting_name(key):

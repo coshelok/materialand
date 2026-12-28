@@ -941,13 +941,13 @@ fn sound_tile_opens_outputs_and_back_unwinds_one_layer_at_a_time() {
         return;
     }
     let (_display, mut state) = tablet_state();
-    config::install_design(config::Design::default());
+    config::install_design(config::Design::smart_dock_fixture());
     state.shell.set_reduce_motion(true);
     for (w, h) in [(1920.0, 1080.0), (1366.0, 768.0)] {
         state.display.size = (w as i32, h as i32).into();
         let custom = w == 1366.0;
         if custom {
-            let mut design = config::Design::default();
+            let mut design = config::Design::smart_dock_fixture();
             design.smart_dock.tiles = vec![QuickAction::Sound, QuickAction::Bluetooth];
             config::install_design(design);
         }

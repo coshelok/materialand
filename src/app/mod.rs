@@ -30,6 +30,7 @@ pub fn create(formats: Vec<Format>, wake: Wake) -> Result<(Display<State>, State
             (config::scan_apps(), None)
         }
     };
+    let apps = crate::shell::Shell::session_apps(apps);
     let mut state = State::new(&mut display, Fonts::load()?, apps, formats, spec);
     if catalog.is_none() {
         state

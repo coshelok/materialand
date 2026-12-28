@@ -6,6 +6,45 @@ task. Original request: collect every audit finding likely to frustrate an
 ordinary user or lead to an issue, then start fixing them. Fixes are authorized;
 publishing GitHub issues, commits, messages, and releases was not requested.
 
+## Active brief — Android on PC, 2026-12-28
+
+The user has superseded the Smart Dock direction. Rebuild the interaction
+model and visuals of the everyday desktop to look and feel like Android
+on a PC. The working branch is `feature/android-pc`. Keep the Wayland
+compositor, native clients and the user's saved data. Make the new shell
+the default and keep the older layouts selectable for existing setups.
+
+- [x] A01. Establish the Android session, migration and a reversible layout
+  choice. Preserve appearance preferences, pins and sparse Home positions.
+- [x] A02. Design a new Home, original theme-aware wallpaper, glanceable
+  clock, search, app artwork, favorites and status areas. Give a clean
+  installation useful starting content from real available applications.
+- [ ] A03. Implement Back, Home, Recents, direct pointer gestures and
+  keyboard equivalents. Honor grabs, cancellation and reduced motion.
+- [ ] A04. Rebuild All apps around browsing and instant search, with a
+  clear way to launch, return to a task, pin and place a shortcut.
+- [ ] A05. Recompose quick controls, media and notifications. Keep device
+  controls truthful about availability. Make Settings easy to reach.
+- [ ] A06. Rework task presentation and multitasking. Exercise restore,
+  split choice, divider movement and application close behavior.
+- [ ] A07. Check transitions and input ownership, inspect both palettes at
+  1920 × 1080 and test real clients separately from renderer fixtures.
+  Update the user guide, README and GitHub review branch.
+
+A01–02 checkpoint. Older generated files froze the previous geometry. Version
+3 upgrades the former generated navigation profile once and retains an exact
+backup. Partial overrides, old custom layouts and explicit empty lists stay
+intact. Home and the dock now resolve first-use suggestions from actual
+desktop entries. Settings uses the current executable. The default Horizon
+artwork, Bloom and the original tonal wallpaper use the compositor's palette
+cache. Reviewed the Russian digital clock and shortcut layout on synthetic
+1920 × 1080 frames. Local design tests (12), shell tests (92) and the new
+Android migration, placement and catalog regressions passed. The preceding
+window checkpoint fa7454b passed both GitHub jobs. No device claim.
+
+The earlier window and launcher checkpoints below describe the foundation.
+They do not count as verification of this new shell.
+
 ## Window controls and switching — 2026-12-28
 
 The desktop-flow branch builds on the launcher work below. No new release.

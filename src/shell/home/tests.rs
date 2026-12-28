@@ -286,7 +286,7 @@ fn smart_dock_calendar_and_taskbar_targets_follow_the_painted_geometry() {
         return;
     }
     let mut shell = Shell::new(vec![], ThemeSpec::default());
-    config::install_design(config::Design::default());
+    config::install_design(config::Design::smart_dock_fixture());
     shell.home.date_width = 154.0;
     for (w, h) in [(1920.0, 1080.0), (1366.0, 768.0)] {
         let layout = home_layout(w, h);
@@ -330,4 +330,66 @@ fn smart_dock_calendar_and_taskbar_targets_follow_the_painted_geometry() {
             );
         }
     }
+}
+
+#[test]
+fn android_only_suggests_shortcuts_for_a_new_workspace() {
+    if !config::android_test() {
+        return;
+    }
+    let path =
+        std::env::temp_dir().join(format!("materialand-android-home-{}", std::process::id()));
+    std::fs::create_dir_all(&path).unwrap();
+    let legacy = path.join("home-apps");
+    let ws = path.join("workspace.json");
+    let apps = crate::shell::previews::tablet_preview_apps();
+    let mut shell = Shell::new_pending_icons(apps, ThemeSpec::default());
+    shell.load_home_at(legacy.clone()).unwrap();
+    let defaults = shell.home.apps.clone();
+    assert!(!defaults.is_empty());
+    assert!(!ws.exists());
+    shell.set_reduce_motion(true);
+    for (w, h) in [
+        (1920., 1080.),
+        (1280., 720.),
+        (800., 600.),
+        (1024., 768.),
+        (640., 480.),
+        (1920., 1080.),
+    ] {
+        let layout = home_layout(w, h);
+        let cells = shell.home.cells(layout);
+        for (i, app) in defaults.iter().enumerate() {
+            shell.turn_home_page(w, h, -100);
+            let page = cells[&app.identity()].page;
+            if w == 1920. {
+                assert_eq!(page, 0);
+            }
+            shell.turn_home_page(w, h, page as i32);
+            let rect = shell.home_tile_rect(w, h, i);
+            let p = ((rect.x + rect.w / 2.) as f64, (rect.y + rect.h / 2.) as f64).into();
+            assert!(layout.grid.contains(p));
+            assert_eq!(shell.home_hit(w, h, p), Some(HomeHit::App(i)));
+        }
+        let p = (
+            (layout.search.x + layout.search.w / 2.) as f64,
+            (layout.search.y + layout.search.h / 2.) as f64,
+        )
+            .into();
+        assert_eq!(shell.home_hit(w, h, p), Some(HomeHit::Search));
+        assert!(layout.search.bottom() <= h - bottom_inset());
+    }
+    for app in defaults {
+        shell.toggle_home_app(app).unwrap();
+    }
+    let saved = std::fs::read_to_string(&ws).unwrap();
+    shell.load_home_at(legacy.clone()).unwrap();
+    shell.replace_apps(shell.apps.clone(), shell.terminal_app.clone());
+    assert!(shell.home.apps.is_empty());
+    assert_eq!(std::fs::read_to_string(&ws).unwrap(), saved);
+    std::fs::remove_file(ws).unwrap();
+    std::fs::write(&legacy, "").unwrap();
+    shell.load_home_at(legacy).unwrap();
+    assert!(shell.home.apps.is_empty());
+    std::fs::remove_dir_all(path).unwrap();
 }

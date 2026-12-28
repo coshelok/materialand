@@ -637,7 +637,11 @@ fn paint_preview_taskbar(
 ) {
     // Fixture applications stand in for pinned apps; never change user pins.
     let mut items = vec![DockItem::Launcher];
-    items.extend(shell.apps.iter().take(5).cloned().map(DockItem::Launch));
+    if android_mode() {
+        items.extend(shell.pinned.iter().cloned().map(DockItem::Launch));
+    } else {
+        items.extend(shell.apps.iter().take(5).cloned().map(DockItem::Launch));
+    }
     shell.sync_dock(w as f32, &items);
     let rect = shell.dock_rect(w as f32, h as f32, items.len());
     let pad = floating_dock_padding();
@@ -763,7 +767,7 @@ fn write_installed_icons_preview() {
         };
         let x = 20.0 + (index % 4) as f32 * 315.0;
         let y = 20.0 + (index / 4) as f32 * 390.0;
-        shell.draw_launcher_tile(&mut identities, &mut fonts, &theme, app, x, y, 1.0);
+        shell.draw_launcher_tile(&mut identities, &mut fonts, &theme, app, (x, y), 1.0, false);
         let card = shell.paint_recent_card(&theme, &mut fonts, &meta, (280.0, 160.0), None, false);
         identities.blit(&card, SkTransform::from_translate(x, y + 130.0), 1.0, None);
     }
@@ -854,7 +858,7 @@ fn set_tablet_preview_state(shell: &mut Shell) {
     shell.calendar.now.zone = "UTC".into();
 }
 
-fn tablet_preview_apps() -> Vec<AppEntry> {
+pub(super) fn tablet_preview_apps() -> Vec<AppEntry> {
     [
         ("Browser", "public"),
         ("Terminal", "terminal"),
@@ -920,7 +924,7 @@ fn launcher_full_hd_visual_regression() {
         return;
     }
     let _ = config::design();
-    config::install_design(config::Design::default());
+    config::install_design(config::Design::smart_dock_fixture());
     let mut fonts = Fonts::load().unwrap();
     let mut apps = tablet_preview_apps();
     for (name, glyph) in [
@@ -1035,3 +1039,5 @@ fn launcher_full_hd_visual_regression() {
 }
 
 mod windows;
+
+mod android_pc;

@@ -48,18 +48,27 @@ pub fn home_layout(w: f32, h: f32) -> HomeLayout {
         d.home.footer_height
     }
     .min(area.h / 3.0);
-    let glance_height: f32 =
-        if (tablet_mode() || smart_dock()) && h >= 540.0 && (d.home.show_clock || d.home.show_date)
-        {
-            if w >= 900.0 && h >= 650.0 {
-                // Leave three usable shortcut rows below the widget region at Full HD.
-                (area.h * 0.30).min(288.0)
-            } else {
-                76.0
-            }
+    let glance_height: f32 = if android_mode() {
+        if h < 510. || !(d.home.show_clock || d.home.show_date) {
+            0.
         } else {
-            0.0
-        };
+            (area.h * 0.29)
+                .min(268.)
+                .min((area.h - footer - 128.).max(0.))
+        }
+    } else if (tablet_mode() || smart_dock())
+        && h >= 540.0
+        && (d.home.show_clock || d.home.show_date)
+    {
+        if w >= 900.0 && h >= 650.0 {
+            // Leave three usable shortcut rows below the widget region at Full HD.
+            (area.h * 0.30).min(288.0)
+        } else {
+            76.0
+        }
+    } else {
+        0.0
+    };
     let glance = RectF {
         w: area.w,
         h: (glance_height - 20.0).max(0.0),
@@ -74,7 +83,14 @@ pub fn home_layout(w: f32, h: f32) -> HomeLayout {
         .clamp(1, d.home.max_columns);
     let rows = ((grid.h / d.home.cell_height.max(d.launcher.tile_size)).floor() as usize)
         .clamp(1, d.home.max_rows);
-    let nav_y = grid.bottom() + (footer - d.home.search_height - d.home.nav_height).max(0.0) / 2.0;
+    let search_height = if android_mode() {
+        d.home
+            .search_height
+            .min((footer - d.home.nav_height).max(0.))
+    } else {
+        d.home.search_height.min(footer)
+    };
+    let nav_y = grid.bottom() + (footer - search_height - d.home.nav_height).max(0.0) / 2.0;
     let search = if shelf {
         let (left, width, _) = home_shelf_metrics(w);
         RectF {
@@ -86,9 +102,9 @@ pub fn home_layout(w: f32, h: f32) -> HomeLayout {
     } else {
         RectF {
             x: (w - area.w.min(d.home.search_width)) / 2.0,
-            y: area.bottom() - d.home.search_height.min(footer),
+            y: area.bottom() - search_height,
             w: area.w.min(d.home.search_width),
-            h: d.home.search_height.min(footer),
+            h: search_height,
         }
     };
     HomeLayout {
@@ -116,10 +132,16 @@ pub fn home_layout(w: f32, h: f32) -> HomeLayout {
 impl HomeLayout {
     pub(super) fn clock_visible(self) -> bool {
         config::design().home.show_clock
-            && (self.glance.h > 200.0 || (smart_dock() && self.glance.h >= 110.0))
+            && (self.glance.h > 200.0
+                || (android_mode() && self.glance.h >= 42.)
+                || (smart_dock() && self.glance.h >= 110.0))
     }
 
     pub(super) fn clock_geometry(self) -> (f32, f32, f32) {
+        if android_mode() {
+            let r = (self.glance.h * 0.43).min(110.).min(self.area.w * 0.25);
+            return (r + 10., self.glance.h / 2., r);
+        }
         (
             self.area.w * 0.76,
             self.glance.h / 2.0,
@@ -135,6 +157,15 @@ impl HomeLayout {
         }
         let x = point.x as f32 - self.area.x;
         let y = point.y as f32 - self.area.y;
+        if android_mode() {
+            if config::design().android.clock == "analog" && self.clock_visible() {
+                let (cx, cy, r) = self.clock_geometry();
+                return (x - cx).hypot(y - cy) <= r
+                    || ((cx + r + 8. ..cx + r + 32. + date_width).contains(&x)
+                        && (y - cy).abs() <= 25.);
+            }
+            return (0. ..date_width + 24.).contains(&x) && (0. ..self.glance.h).contains(&y);
+        }
         if config::design().home.show_date
             && (12.0..12.0 + date_width).contains(&x)
             && (28.0..60.0).contains(&y)

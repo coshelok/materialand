@@ -5,7 +5,7 @@ use crate::theme::{parse_seed, ColorVariant};
 use std::path::Path;
 use toml_edit::{value, DocumentMut, Item, Table, TableLike};
 
-fn replace_value(target: &mut Item, mut replacement: Item) {
+pub(super) fn replace_value(target: &mut Item, mut replacement: Item) {
     if let (Some(old), Some(new)) = (target.as_value(), replacement.as_value_mut()) {
         *new.decor_mut() = old.decor().clone();
     }

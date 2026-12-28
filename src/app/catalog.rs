@@ -75,12 +75,13 @@ pub(super) fn poll(state: &mut State) -> bool {
     else {
         return false;
     };
-    if snapshot.apps != state.shell.apps || snapshot.terminal != state.shell.terminal_app {
+    let apps = crate::shell::Shell::session_apps(snapshot.apps);
+    if apps != state.shell.apps || snapshot.terminal != state.shell.terminal_app {
         state.shortcut_drag = None;
         if state.shell.launcher_open {
             crate::input::stop_touchpad_scroll(state);
         }
-        state.shell.replace_apps(snapshot.apps, snapshot.terminal);
+        state.shell.replace_apps(apps, snapshot.terminal);
     }
     state.shell.set_app_icons(snapshot.icons);
     if let Some(switcher) = &mut state.switcher {
