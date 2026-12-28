@@ -66,7 +66,13 @@ impl CompositorHandler for State {
                 }
                 self.windows.space.unmap_elem(&window);
                 self.shell.on_window_destroyed(&window);
+                self.windows.pending_resize.remove(&window);
                 self.windows.pending_mode.remove(&window);
+                if self.interaction.window() == Some(&window) {
+                    if let Some(button) = self.interaction.button() {
+                        self.finish_interaction(button);
+                    }
+                }
                 if self.windows.focused.as_ref() == Some(&window) {
                     let next = self.windows.space.elements().last().cloned();
                     let serial = self.next_serial();

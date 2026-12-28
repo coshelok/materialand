@@ -197,10 +197,7 @@ impl Shell {
     }
     pub fn end_frame(&mut self) {
         let epoch = self.frame_epoch;
-        self.decor_cache.retain(|_, entries| {
-            entries.retain(|e| e.epoch == epoch);
-            !entries.is_empty()
-        });
+        self.decor_cache.retain(|_, entry| entry.epoch == epoch);
     }
 }
 

@@ -8,12 +8,22 @@ impl Shell {
         icon: CursorIcon,
     ) -> (MemoryRenderBuffer, Point<i32, Logical>) {
         let design = crate::config::design();
+        let icon = match icon {
+            CursorIcon::EResize | CursorIcon::WResize => CursorIcon::EwResize,
+            CursorIcon::NResize | CursorIcon::SResize => CursorIcon::NsResize,
+            CursorIcon::NeResize | CursorIcon::SwResize => CursorIcon::NeswResize,
+            CursorIcon::NwResize | CursorIcon::SeResize => CursorIcon::NwseResize,
+            other => other,
+        };
+        let diagonal = matches!(icon, CursorIcon::NwseResize | CursorIcon::NeswResize);
         let centered = matches!(
             icon,
             CursorIcon::Text
                 | CursorIcon::VerticalText
                 | CursorIcon::NsResize
                 | CursorIcon::EwResize
+                | CursorIcon::NwseResize
+                | CursorIcon::NeswResize
                 | CursorIcon::ColResize
                 | CursorIcon::RowResize
                 | CursorIcon::Move
@@ -59,7 +69,7 @@ impl Shell {
             path.finish().expect("cursor path")
         } else if centered {
             let mut path = PathBuilder::new();
-            if !matches!(icon, CursorIcon::EwResize | CursorIcon::ColResize) {
+            if !diagonal && !matches!(icon, CursorIcon::EwResize | CursorIcon::ColResize) {
                 path.move_to(16.0, 3.0);
                 path.line_to(16.0, 29.0);
                 path.move_to(10.0, 9.0);
@@ -90,6 +100,17 @@ impl Shell {
                 (11.5, 16.0),
                 (19.5, 16.0),
             ])
+        };
+        let path = if diagonal {
+            let degrees = if icon == CursorIcon::NwseResize {
+                45.
+            } else {
+                -45.
+            };
+            path.transform(SkTransform::from_rotate_at(degrees, 16., 16.))
+                .expect("diagonal cursor")
+        } else {
+            path
         };
         let factor = design.cursor.size / 32.0;
         let path = path

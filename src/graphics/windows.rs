@@ -158,15 +158,18 @@ pub(super) fn window_group(
             meta: &meta,
             focused: state.windows.focused.as_ref() == Some(window),
             maximized: props.maximized,
+            split: state.split_member(window),
         };
-        let (buffer, loc) =
-            state
-                .shell
-                .render_decoration(&theme, &mut state.fonts, window, geometry, params, None);
         // A group's elements are front-to-back: the frame sits behind the
         // complete surface tree, preserving popup and subsurface ordering.
-        if let Some(el) = buffer_element(renderer, &buffer, (loc.x, loc.y), Some(alpha)) {
-            group.push(WindowElement::Memory(el));
+        for (buffer, loc) in
+            state
+                .shell
+                .render_decoration(&theme, &mut state.fonts, window, geometry, params)
+        {
+            if let Some(el) = buffer_element(renderer, &buffer, (loc.x, loc.y), Some(alpha)) {
+                group.push(WindowElement::Memory(el));
+            }
         }
     }
     group

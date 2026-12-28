@@ -64,6 +64,12 @@ impl State {
         self.reflow_work_area();
     }
     pub fn reflow_work_area(&mut self) {
+        if self.interaction.window().is_some() {
+            if let Some(button) = self.interaction.button() {
+                self.finish_interaction(button);
+            }
+        }
+        self.shell.decoration_controls.clear();
         self.reflow_split();
         self.windows.pending_resize.clear();
         self.windows.pending_mode.clear();

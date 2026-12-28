@@ -246,6 +246,16 @@ impl State {
             .as_ref()
             .is_some_and(|s| &s.left == window || &s.right == window)
     }
+    pub(super) fn split_restore_size(&self, window: &Window) -> Option<Size<i32, Logical>> {
+        let split = self.split.as_ref()?;
+        if window == &split.left {
+            Some(split.originals[0].size)
+        } else if window == &split.right {
+            Some(split.originals[1].size)
+        } else {
+            None
+        }
+    }
     pub fn split_inner_edge(&self, window: &Window, edges: ResizeEdges) -> bool {
         self.split.as_ref().is_some_and(|s| {
             (&s.left == window && edges.right) || (&s.right == window && edges.left)

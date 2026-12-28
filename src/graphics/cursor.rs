@@ -17,7 +17,7 @@ pub(super) fn paint(
     renderer: &mut GlesRenderer,
     theme: &Theme,
 ) -> Vec<UiElement> {
-    match state.cursor_status.clone() {
+    match crate::input::cursor_image(state) {
         CursorImageStatus::Hidden => Vec::new(),
         CursorImageStatus::Surface(surface) => {
             let hotspot = with_states(&surface, |states| {

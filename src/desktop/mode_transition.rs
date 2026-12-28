@@ -109,8 +109,8 @@ impl State {
             .space
             .map_element(window.clone(), pending.location, false);
         if let Some(target) = self.window_frame_rect(window) {
-            if self.overview.visible() {
-                // Recents already owns this window's presentation trajectory.
+            if self.overview.visible() || self.interaction.window() == Some(window) {
+                // Recents or a live drag already owns the window's trajectory.
                 self.shell.clear_window_geometry(window);
             } else {
                 self.shell

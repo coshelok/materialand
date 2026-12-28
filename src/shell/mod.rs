@@ -92,7 +92,7 @@ pub struct Shell {
     wallpaper: Option<WallpaperEntry>,
     topbar_cache: Vec<Piece>,
     dock_cache: Vec<Piece>,
-    decor_cache: HashMap<Window, Vec<DecorEntry>>,
+    decor_cache: HashMap<Window, DecorEntry>,
     /// Cached full-screen content layer of the launcher overlay, keyed by what
     /// it shows; the open/close transform is applied by the GPU.
     launcher_layer: LayerCache,

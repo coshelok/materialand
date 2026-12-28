@@ -171,6 +171,15 @@ impl State {
         if props.minimized == minimized {
             return;
         }
+        if minimized {
+            if self.interaction.window() == Some(window) {
+                if let Some(button) = self.interaction.button() {
+                    self.finish_interaction(button);
+                }
+            }
+            self.windows.pending_resize.remove(window);
+            self.shell.decoration_controls.remove(window);
+        }
         let loc = if minimized {
             self.windows
                 .space

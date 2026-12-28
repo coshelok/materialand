@@ -1078,3 +1078,95 @@ fn launcher_search_restores_a_minimized_window_by_title() {
     assert!(!h.state.window_props(&draft).minimized);
     assert!(!h.state.window_props(&current).minimized);
 }
+
+#[test]
+#[ignore = "requires Wayland socket sendmsg permitted by the execution environment"]
+fn titlebar_drag_waits_for_restore_and_resizes_from_the_outer_shadow() {
+    use crate::{input, shell};
+    use smithay::input::pointer::{CursorIcon, CursorImageStatus};
+    use smithay::reexports::wayland_protocols::xdg::decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode;
+    let mut h = Harness::new();
+    let window = h.window("Editor", 180);
+    h.state
+        .request_mode(window.toplevel().unwrap().clone(), Mode::ServerSide);
+    h.pump();
+    assert!(h.state.window_props(&window).maximized);
+    let geom = |state: &State| state.windows.space.element_geometry(&window).unwrap();
+    let title = |state: &State| {
+        let header = shell::decor_layout(geom(state)).titlebar;
+        Point::from((
+            f64::from(header.x + header.w * 0.5),
+            f64::from(header.y + header.h * 0.5),
+        ))
+    };
+    let click = |state: &mut State, time| {
+        input::pointer_button(state, 0x110, true, time);
+        input::pointer_button(state, 0x110, false, time + 10);
+    };
+    let full = geom(&h.state);
+    let grip = title(&h.state);
+    input::on_pointer_motion(&mut h.state, grip, 1);
+    input::pointer_button(&mut h.state, 0x110, true, 10);
+    input::on_pointer_motion(&mut h.state, grip + Point::from((2., 1.)), 20);
+    assert_eq!(geom(&h.state), full);
+    assert!(h.state.window_props(&window).maximized);
+    h.client.windows[0].defer_configures = true;
+    input::on_pointer_motion(&mut h.state, grip + Point::from((35., 80.)), 30);
+    h.pump();
+    assert!(!h.state.window_props(&window).maximized);
+    assert_eq!(
+        geom(&h.state),
+        full,
+        "old buffer remains at the old location"
+    );
+    let new_grip = grip + Point::from((100., 160.));
+    input::on_pointer_motion(&mut h.state, new_grip, 40);
+    let latest = *h.client.windows[0].pending_configures.last().unwrap();
+    h.client.windows[0].defer_configures = false;
+    h.client
+        .commit_configure(0, latest.0, latest.1, &h.queue.handle());
+    h.pump();
+    assert_eq!(title(&h.state), new_grip);
+    input::pointer_button(&mut h.state, 0x110, false, 60);
+    assert!(matches!(h.state.interaction, Interaction::None));
+    let normal = geom(&h.state);
+    click(&mut h.state, 100);
+    assert!(
+        !h.state.window_props(&window).maximized,
+        "a drag breaks the double click"
+    );
+    click(&mut h.state, 260);
+    h.pump();
+    assert!(h.state.window_props(&window).maximized);
+    assert_eq!(geom(&h.state), full);
+    input::on_pointer_motion(&mut h.state, grip, 500);
+    click(&mut h.state, 600);
+    click(&mut h.state, 800);
+    h.pump();
+    assert_eq!(geom(&h.state), normal);
+    let edge = (f64::from(normal.loc.x - 4), f64::from(normal.loc.y + 100)).into();
+    input::on_pointer_motion(&mut h.state, edge, 870);
+    assert!(matches!(
+        input::cursor_image(&h.state),
+        CursorImageStatus::Named(CursorIcon::EwResize)
+    ));
+    input::pointer_button(&mut h.state, 0x110, true, 900);
+    input::on_pointer_motion(&mut h.state, edge - Point::from((56., 0.)), 920);
+    input::pointer_button(&mut h.state, 0x110, false, 940);
+    h.pump();
+    assert_eq!(geom(&h.state).size.w, normal.size.w + 56);
+    assert_eq!(geom(&h.state).loc.x, normal.loc.x - 56);
+    assert!(h.state.swallowed_buttons.is_empty());
+    assert!(h.state.forwarded_buttons.is_empty());
+
+    let latest_grip = title(&h.state);
+    input::on_pointer_motion(&mut h.state, latest_grip, 1000);
+    input::pointer_button(&mut h.state, 0x110, true, 1020);
+    input::on_pointer_motion(&mut h.state, latest_grip + Point::from((10., 20.)), 1040);
+    h.state.minimize_window(&window);
+    input::on_pointer_motion(&mut h.state, latest_grip + Point::from((50., 50.)), 1060);
+    input::pointer_button(&mut h.state, 0x110, false, 1080);
+    assert!(h.state.windows.space.element_location(&window).is_none());
+    assert!(h.state.window_props(&window).minimized);
+    assert!(h.state.swallowed_buttons.is_empty());
+}

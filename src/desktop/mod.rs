@@ -73,6 +73,7 @@ pub enum Interaction {
         window: Window,
         start_pointer: Point<f64, Logical>,
         start_location: Point<i32, Logical>,
+        dragging: bool,
     },
     Resize {
         button: u32,
@@ -205,6 +206,7 @@ mod metadata;
 mod mode_transition;
 mod output;
 mod popups;
+mod window_drag;
 mod window_modes;
 use metadata::default_meta;
 mod protocol;

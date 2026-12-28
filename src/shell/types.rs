@@ -238,9 +238,12 @@ pub(super) struct WallpaperEntry {
 }
 
 pub(super) struct DecorEntry {
-    pub(super) key: u64,
-    pub(super) surface: Surface,
-    pub(super) buffer: MemoryRenderBuffer,
+    pub(super) base_key: u64,
+    pub(super) backdrop: Surface,
+    pub(super) title_key: u64,
+    pub(super) title: MemoryRenderBuffer,
+    pub(super) shadow_key: u64,
+    pub(super) edges: Vec<(MemoryRenderBuffer, Point<i32, Logical>)>,
     pub(super) epoch: u64,
 }
 
@@ -249,9 +252,10 @@ pub struct DecorLayout {
     pub frame: RectF,
     pub content: RectF,
     pub titlebar: RectF,
-    pub minimize: (f32, f32),
-    pub maximize: (f32, f32),
+    pub minimize: Option<(f32, f32)>,
+    pub maximize: Option<(f32, f32)>,
     pub close: (f32, f32),
+    pub hit_radius: f32,
 }
 
 /// Focus/maximize state used when painting a window frame.
@@ -260,6 +264,7 @@ pub struct DecorParams<'a> {
     pub meta: &'a WindowMeta,
     pub focused: bool,
     pub maximized: bool,
+    pub split: bool,
 }
 
 /// Keep both transition endpoints resident. Selecting a palette only swaps
