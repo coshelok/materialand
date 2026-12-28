@@ -12,7 +12,7 @@ pub(super) fn validate(d: &Design, doc: &DocumentMut) -> io::Result<()> {
         }
     }
     require(
-        matches!(d.schema_version, 1 | 2),
+        matches!(d.schema_version, 1..=3),
         "unsupported design schema_version",
     )?;
     require(
@@ -107,9 +107,25 @@ pub(super) fn validate(d: &Design, doc: &DocumentMut) -> io::Result<()> {
     require(
         matches!(
             d.navigation.mode.as_str(),
-            "tablet" | "desktop" | "smart_dock"
+            "android" | "tablet" | "desktop" | "smart_dock"
         ),
-        "navigation.mode must be tablet or desktop",
+        "navigation.mode must be android, tablet, smart_dock or desktop",
+    )?;
+    require(
+        matches!(d.android.navigation.as_str(), "buttons" | "gestures"),
+        "android.navigation must be buttons or gestures",
+    )?;
+    require(
+        matches!(d.android.clock.as_str(), "digital" | "analog"),
+        "android.clock must be digital or analog",
+    )?;
+    require(
+        matches!(d.android.wallpaper.as_str(), "horizon" | "bloom" | "tonal"),
+        "android.wallpaper must be horizon, bloom or tonal",
+    )?;
+    require(
+        matches!(d.android.language.as_str(), "auto" | "en" | "ru"),
+        "android.language must be auto, en or ru",
     )?;
     require(
         matches!(

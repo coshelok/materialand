@@ -29,6 +29,7 @@ smithay = { version = "0.7.0", default-features = false, features = [
 material-colors = { version = "0.4", features = ["image"] }
 tiny-skia = "0.11"
 fontdue = "0.9"
+unicode-segmentation = "1"
 # Only for the `signals` feature (Ctrl-C / SIGTERM handling): the calloop types
 # themselves come through `smithay::reexports::calloop`, so the feature is
 # unified onto the exact version smithay links against.

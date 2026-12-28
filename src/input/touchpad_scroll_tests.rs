@@ -23,6 +23,8 @@ fn state() -> (smithay::reexports::wayland_server::Display<State>, State) {
             icon: String::new(),
             terminal: false,
             actions: Default::default(),
+            search_terms: Default::default(),
+            desktop_id: None,
             desktop_file: Some(format!("/apps/{i}.desktop").into()),
         })
         .collect();

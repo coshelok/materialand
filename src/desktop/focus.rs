@@ -5,6 +5,8 @@ impl State {
     pub fn focus_window(&mut self, window: Option<Window>, serial: Serial) {
         let previous = self.windows.focused.clone();
         if previous.as_ref() != window.as_ref() {
+            // A new dialog or a client disappearing ends an in-flight chord.
+            self.switcher = None;
             if let Some(prev) = previous {
                 if prev.set_activated(false) {
                     if let Some(t) = prev.toplevel() {

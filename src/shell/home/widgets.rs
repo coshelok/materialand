@@ -10,10 +10,46 @@ impl Shell {
         layout: HomeLayout,
     ) {
         let d = config::design();
-        if layout.clock_visible() {
+        if self.home.remove_target {
+            if let Some(button) = layout.remove_button() {
+                let x = button.x - layout.area.x;
+                let y = button.y - layout.area.y;
+                surface.fill_round_rect(
+                    x,
+                    y,
+                    button.w,
+                    button.h,
+                    button.h / 2.,
+                    theme.error_container,
+                );
+                fonts.draw_icon_centered(
+                    surface,
+                    x + 31.,
+                    y + button.h / 2.,
+                    "remove_circle_outline",
+                    25.,
+                    theme.on_error_container,
+                );
+                let label = fit_text(
+                    fonts,
+                    material::body(),
+                    ui("Remove from Home", "Убрать с экрана"),
+                    button.w - 72.,
+                );
+                fonts.draw_text_centered(
+                    surface,
+                    (x + (button.w + 30.) / 2., y + button.h / 2.),
+                    material::body(),
+                    &label,
+                    theme.on_error_container,
+                );
+            }
+        } else if android_mode() {
+            self.android_glance(surface, fonts, theme, layout);
+        } else if layout.clock_visible() {
             self.paint_tablet_clock(surface, fonts, theme, layout);
         }
-        if d.home.show_date && layout.glance.h > 0.0 {
+        if !android_mode() && d.home.show_date && layout.glance.h > 0.0 {
             let label = fit_text(
                 fonts,
                 TextStyle {
@@ -45,10 +81,21 @@ impl Shell {
                 theme.on_surface,
             );
         }
-        if !smart_dock() {
+        if !smart_dock() && layout.search.h > 0. {
             let r = layout.search;
             let x = r.x - layout.area.x;
             let y = r.y - layout.area.y;
+            if android_mode() {
+                surface.shadow_round_rect(
+                    x,
+                    y + 3.,
+                    r.w,
+                    r.h,
+                    r.h / 2.,
+                    8.,
+                    Theme::with_alpha(theme.shadow, 0.26),
+                );
+            }
             surface.fill_round_rect(
                 x,
                 y,
@@ -62,8 +109,16 @@ impl Shell {
                 x + r.h / 2.0,
                 y + r.h / 2.0,
                 "search",
-                d.statusbar.icon_size,
-                theme.on_surface_variant,
+                if android_mode() {
+                    26.
+                } else {
+                    d.statusbar.icon_size
+                },
+                if android_mode() {
+                    theme.primary
+                } else {
+                    theme.on_surface_variant
+                },
             );
             let search_style = TextStyle {
                 size: 20.0,
@@ -73,7 +128,11 @@ impl Shell {
             let text = fit_text(
                 fonts,
                 search_style,
-                "Search apps",
+                if android_mode() {
+                    ui("Search apps and settings", "Поиск приложений и настроек")
+                } else {
+                    "Search apps"
+                },
                 (r.w - 2.0 * r.h).max(1.0),
             );
             fonts.draw_text_role(
@@ -88,8 +147,12 @@ impl Shell {
                 surface,
                 x + r.w - r.h / 2.0,
                 y + r.h / 2.0,
-                "apps",
-                d.statusbar.icon_size,
+                if android_mode() { "keyboard" } else { "apps" },
+                if android_mode() {
+                    24.
+                } else {
+                    d.statusbar.icon_size
+                },
                 theme.on_surface_variant,
             );
         }
@@ -120,6 +183,67 @@ impl Shell {
                     }
                 }
             }
+        }
+    }
+
+    fn android_glance(&mut self, s: &mut Surface, fonts: &mut Fonts, t: &Theme, l: HomeLayout) {
+        let d = config::design();
+        let h = l.glance.h;
+        self.home.date_width = 0.;
+        if h <= 0. {
+            return;
+        }
+        let analog = d.android.clock == "analog" && l.clock_visible();
+        let date = d.home.show_date && (!l.clock_visible() || h >= 77. || analog);
+        let date_size = (h * 0.22).clamp(15., 25.);
+        let date_h = if date { date_size + 10. } else { 0. };
+        let digit_size = ((h - date_h) * 0.75).min(128.).min(l.glance.w * 0.33);
+        let ink = if d.android.wallpaper == "horizon" {
+            if t.is_dark {
+                Color::from_rgba8(238, 245, 255, 255)
+            } else {
+                Color::from_rgba8(17, 45, 73, 255)
+            }
+        } else {
+            t.on_surface
+        };
+        if analog {
+            self.paint_tablet_clock(s, fonts, t, l);
+        } else if l.clock_visible() {
+            let clock = TextStyle {
+                size: digit_size,
+                line_height: digit_size * 1.1,
+                ..TextStyle::body_large()
+            };
+            let width = fonts.text_width_styled(clock, &self.clock);
+            fonts.draw_text_centered(
+                s,
+                (12. + width / 2., (h - date_h) / 2.),
+                clock,
+                &self.clock,
+                ink,
+            );
+            self.home.date_width = width;
+        }
+        if date {
+            let (x, y) = if analog {
+                let (cx, cy, r) = l.clock_geometry();
+                (cx + r + 20., cy)
+            } else if l.clock_visible() {
+                (18., (h - date_h + digit_size) / 2. + date_h / 2.)
+            } else {
+                (14., h / 2.)
+            };
+            let text = android::date(&self.calendar.now);
+            let style = TextStyle {
+                size: date_size,
+                line_height: date_h,
+                ..TextStyle::title_medium()
+            };
+            let label = fit_text(fonts, style, &text, l.glance.w - x - 10.);
+            let width = fonts.text_width_styled(style, &label);
+            fonts.draw_text_centered(s, (x + width / 2., y), style, &label, ink);
+            self.home.date_width = self.home.date_width.max(width);
         }
     }
 

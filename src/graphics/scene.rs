@@ -27,18 +27,17 @@ pub fn build_ui(
     for element in background {
         scene.single(element);
     }
-    let frame = state
-        .shell
-        .render_home(&theme, &mut state.fonts, size.w as f32, size.h as f32);
-    let mut home = Vec::new();
-    let home_alpha = if state.overview.visible() {
-        1.0 - state.overview.progress()
-    } else {
-        1.0
-    };
-    push_overlay(&mut home, renderer, &frame, home_alpha);
-    for element in home {
-        scene.single(element);
+    let home_alpha =
+        state.shell.shade_background_visibility() * (1. - state.overview.progress().clamp(0., 1.));
+    if home_alpha > 0.001 {
+        let frame = state
+            .shell
+            .render_home(&theme, &mut state.fonts, size.w as f32, size.h as f32);
+        let mut home = Vec::new();
+        push_overlay(&mut home, renderer, &frame, home_alpha);
+        for element in home {
+            scene.single(element);
+        }
     }
     let opening_windows = if state.overview.visible() {
         for element in super::overview::paint(state, renderer, size, theme) {

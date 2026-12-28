@@ -145,7 +145,7 @@ impl Shell {
             rect.x = 0.0;
             rect.w = w;
         }
-        rect.y += self.taskbar_offset();
+        rect.y += self.dock_y_offset(w);
         rect
     }
     pub fn dock_item_rect(&self, w: f32, h: f32, count: usize, index: usize) -> RectF {
@@ -161,7 +161,7 @@ impl Shell {
                 x: self.dock_motion.center.map_or(w / 2.0, |s| s.value()) + slot.x.value()
                     - size / 2.0,
                 y: h - design.dock.margin - design.dock.height / 2.0 - size / 2.0
-                    + self.taskbar_offset(),
+                    + self.dock_y_offset(w),
                 w: size,
                 h: size,
             }
@@ -169,7 +169,7 @@ impl Shell {
             let (center, available) = self.taskbar_space(w);
             let mut rect = dock_item_rect(available, h, count, index);
             rect.x += center - available / 2.0;
-            rect.y += self.taskbar_offset();
+            rect.y += self.dock_y_offset(w);
             rect
         }
     }
@@ -191,7 +191,7 @@ impl Shell {
                 count,
                 (
                     point.x - f64::from(center - available / 2.0),
-                    point.y - f64::from(self.taskbar_offset()),
+                    point.y - f64::from(self.dock_y_offset(w)),
                 )
                     .into(),
             );

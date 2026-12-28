@@ -17,3 +17,4 @@ mod reveal;
 
 mod overview;
 mod rounded;
+mod switcher;

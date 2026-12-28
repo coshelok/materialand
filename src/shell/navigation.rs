@@ -8,7 +8,13 @@ pub enum NavAction {
     Shade,
 }
 pub fn tablet_mode() -> bool {
-    config::design().navigation.mode == "tablet"
+    matches!(
+        config::design().navigation.mode.as_str(),
+        "android" | "tablet"
+    )
+}
+pub fn android_mode() -> bool {
+    config::design().navigation.mode == "android"
 }
 pub fn smart_dock() -> bool {
     config::design().navigation.mode == "smart_dock"
@@ -55,33 +61,9 @@ pub fn navigation_handle_hit(w: f32, h: f32) -> RectF {
     }
 }
 
-impl Shell {
-    pub fn render_navigation_handle(
-        &mut self,
-        theme: &Theme,
-        w: f32,
-        h: f32,
-    ) -> (MemoryRenderBuffer, Point<f64, Logical>) {
-        let key = theme.cache_key();
-        if !self.navigation_handle.select(key) {
-            let mut surface = Surface::new(144, 6);
-            surface.fill_round_rect(0.0, 0.0, 144.0, 6.0, 3.0, theme.on_surface);
-            let buffer = surface.to_memory_buffer();
-            self.navigation_handle.store(CachedLayer {
-                key,
-                surface,
-                buffer,
-            });
-        }
-        (
-            self.navigation_handle.as_ref().unwrap().buffer.clone(),
-            (f64::from((w - 144.0) / 2.0), f64::from(h - 14.0)).into(),
-        )
-    }
-}
 /// Wide Home places search and the taskbar in a single bottom shelf.
 pub fn tablet_home_shelf(w: f32, h: f32) -> bool {
-    tablet_mode() && w >= 900.0 && h >= 650.0
+    !android_mode() && tablet_mode() && w >= 900.0 && h >= 650.0
 }
 pub(super) fn home_shelf_metrics(w: f32) -> (f32, f32, f32) {
     let d = config::design();
@@ -121,6 +103,9 @@ impl Shell {
         if smart_dock() {
             let width = (w - tray_width(w)).max(1.0);
             return (width / 2.0, width);
+        }
+        if self.inline_navigation(w) {
+            return (w / 2., (w - 2. * SYSTEM_SIDE).max(1.));
         }
         if self.home_taskbar {
             let (left, search, available) = home_shelf_metrics(w);

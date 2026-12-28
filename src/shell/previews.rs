@@ -537,7 +537,7 @@ fn write_recent_preview(
                 app_id: title.to_lowercase(),
             },
             size,
-            false,
+            None,
             index == 0,
         );
         fonts.draw_text_centered(
@@ -578,6 +578,8 @@ fn shade_preview_size(shell: &Shell, layer: &LayerFrame, w: f32, h: f32) -> (u32
     }
     let surface = if shade_split(w) && layer.loc.x >= f64::from(notification_panel(w, h).x) {
         &shell.notice_layer.as_ref().unwrap().surface
+    } else if android_mode() && layer.loc.x as f32 > quick_settings_rect(w, h).x + 1. {
+        &shell.shade_levels.as_ref().unwrap().surface
     } else {
         &shell.qs_layer.as_ref().unwrap().surface
     };
@@ -637,7 +639,11 @@ fn paint_preview_taskbar(
 ) {
     // Fixture applications stand in for pinned apps; never change user pins.
     let mut items = vec![DockItem::Launcher];
-    items.extend(shell.apps.iter().take(5).cloned().map(DockItem::Launch));
+    if android_mode() {
+        items.extend(shell.pinned.iter().cloned().map(DockItem::Launch));
+    } else {
+        items.extend(shell.apps.iter().take(5).cloned().map(DockItem::Launch));
+    }
     shell.sync_dock(w as f32, &items);
     let rect = shell.dock_rect(w as f32, h as f32, items.len());
     let pad = floating_dock_padding();
@@ -664,8 +670,9 @@ fn paint_preview_bars(
 ) {
     let (buffer, _) = shell.render_statusbar(theme, fonts, w as f32);
     let (handle, loc) = shell.render_navigation_handle(theme, w as f32, h as f32);
+    let bounds = shell.navigation_buffer_rect(w as f32, h as f32);
     canvas.blit(
-        &raster(handle, 144, 6),
+        &raster(handle, bounds.w.ceil() as u32, bounds.h.ceil() as u32),
         SkTransform::from_translate(loc.x as f32, loc.y as f32),
         1.0,
         None,
@@ -759,17 +766,12 @@ fn write_installed_icons_preview() {
     for (index, app) in shell.apps.iter().take(8).enumerate() {
         let meta = crate::desktop::WindowMeta {
             title: app.name.clone(),
-            app_id: app
-                .desktop_file
-                .as_ref()
-                .and_then(|p| p.file_stem())
-                .map(|id| id.to_string_lossy().into_owned())
-                .unwrap_or_else(|| app.name.clone()),
+            app_id: app.desktop_app_id().unwrap_or(&app.name).to_owned(),
         };
         let x = 20.0 + (index % 4) as f32 * 315.0;
         let y = 20.0 + (index / 4) as f32 * 390.0;
-        shell.draw_launcher_tile(&mut identities, &mut fonts, &theme, app, x, y, 1.0);
-        let card = shell.paint_recent_card(&theme, &mut fonts, &meta, (280.0, 160.0), false, false);
+        shell.draw_launcher_tile(&mut identities, &mut fonts, &theme, app, (x, y), 1.0, false);
+        let card = shell.paint_recent_card(&theme, &mut fonts, &meta, (280.0, 160.0), None, false);
         identities.blit(&card, SkTransform::from_translate(x, y + 130.0), 1.0, None);
     }
     identities
@@ -859,7 +861,7 @@ fn set_tablet_preview_state(shell: &mut Shell) {
     shell.calendar.now.zone = "UTC".into();
 }
 
-fn tablet_preview_apps() -> Vec<AppEntry> {
+pub(super) fn tablet_preview_apps() -> Vec<AppEntry> {
     [
         ("Browser", "public"),
         ("Terminal", "terminal"),
@@ -901,7 +903,144 @@ fn tablet_preview_apps() -> Vec<AppEntry> {
         icon: icon.into(),
         terminal: false,
         actions: Default::default(),
+        search_terms: Default::default(),
+        desktop_id: None,
         desktop_file: Some(format!("/applications/{name}.desktop").into()),
     })
     .collect()
 }
+
+/// Check the actual layer buffers at Full HD. The fixture never reads the
+/// user's desktop files, palette, home shortcuts or installed application icons.
+#[test]
+fn launcher_full_hd_visual_regression() {
+    // Installing a Smart Dock profile is process-wide. Keep other tests isolated.
+    const CHILD: &str = "MATERIALAND_LAUNCHER_FIXTURE";
+    if std::env::var_os(CHILD).is_none() {
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("--exact")
+            .arg(std::thread::current().name().unwrap())
+            .env(CHILD, "1")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+    let _ = config::design();
+    config::install_design(config::Design::smart_dock_fixture());
+    let mut fonts = Fonts::load().unwrap();
+    let mut apps = tablet_preview_apps();
+    for (name, glyph) in [
+        ("Audio editor", "music_note"),
+        ("Audio recorder", "mic"),
+        ("Audio player", "headphones"),
+        ("Audio mixer", "tune"),
+    ] {
+        let mut entry = apps[0].clone();
+        entry.name = name.into();
+        entry.icon = glyph.into();
+        apps.push(entry);
+    }
+    let spec = ThemeSpec::default();
+    let mut shell = Shell::new_pending_icons(apps, spec);
+    shell.set_reduce_motion(true);
+    shell.launcher_open = true;
+    shell.set_launcher_open(true);
+    let (w, h) = (1920., 1080.);
+    for (name, theme) in [("light", spec.light()), ("dark", spec.dark())] {
+        for (page, query) in [("grid", ""), ("search", "audio"), ("empty", "zzzzx")] {
+            shell.clear_launcher_query();
+            for c in query.chars() {
+                shell.launcher_push(c);
+            }
+            let frame = shell.render_launcher(&theme, &mut fonts, w, h, 1., None);
+            let layout = shell.result_layout(w, h);
+            let first = layout.rect(0, 0.);
+            let scroll = layout.scroll_max(shell.search_results().len()) > 0.;
+            let card = launcher_card(w, h);
+            let mut canvas = Surface::new(card.w as u32, card.h as u32);
+            canvas.clear(theme.surface_container_highest);
+            // The sheet is settled. Every layer is native-size, except the
+            // fullscreen scrim, which is outside the preview.
+            for (i, (layer, alpha)) in frame.pieces.iter().enumerate().skip(1) {
+                let dimensions = |s: &Surface| (s.width(), s.pixmap.height());
+                let (width, height) = if i == 1 {
+                    dimensions(&shell.launcher_layer.as_ref().unwrap().surface)
+                } else if i + 1 == frame.pieces.len() && scroll {
+                    dimensions(&shell.launcher_scrollbar.as_ref().unwrap().surface)
+                } else {
+                    (first.w.ceil() as u32, first.h.ceil() as u32)
+                };
+                let x = layer.loc.x as f32 - card.x;
+                let y = layer.loc.y as f32 - card.y;
+                let mut piece = raster(layer.buffer.clone(), width, height);
+                if let Some(r) = layer.source {
+                    let crop = tiny_skia::IntRect::from_xywh(
+                        r.x as i32, r.y as i32, r.w as u32, r.h as u32,
+                    )
+                    .unwrap();
+                    piece.pixmap = piece.pixmap.clone_rect(crop).unwrap();
+                }
+                canvas.blit(&piece, SkTransform::from_translate(x, y), *alpha, None);
+            }
+            let check = |x: f32, y: f32, color: Color| {
+                let p = canvas
+                    .pixmap
+                    .pixel((x - card.x) as u32, (y - card.y) as u32)
+                    .unwrap();
+                let c = color.to_color_u8();
+                assert_eq!(
+                    (p.red(), p.green(), p.blue()),
+                    (c.red(), c.green(), c.blue()),
+                    "{name} {page} {x} {y}"
+                );
+            };
+            for (scope, rect) in shell.scope_rects(w, h) {
+                check(
+                    rect.x + 12.,
+                    rect.y + rect.h / 2.,
+                    if scope == shell.scope() {
+                        theme.primary
+                    } else {
+                        theme.surface_container_high
+                    },
+                );
+            }
+            match page {
+                "grid" => {
+                    assert_eq!(layout.columns, 4);
+                    let fourth = layout.rect(3, 0.);
+                    check(fourth.x + 40., fourth.y + 44., theme.primary_fixed);
+                }
+                "search" => {
+                    assert!(shell.search_results().len() >= 5);
+                    check(first.x + 8., first.y + 34., theme.secondary_container);
+                    check(
+                        first.x + 8.,
+                        first.y + layout.pitch + 34.,
+                        theme.surface_container,
+                    );
+                }
+                _ => {
+                    let vp = layout.viewport;
+                    check(
+                        vp.x + vp.w / 2. - 26.,
+                        vp.y + vp.h / 2. - 40.,
+                        theme.secondary_container,
+                    );
+                }
+            }
+            if std::env::var_os("MATERIALAND_SAVE_PREVIEWS").is_some() {
+                std::fs::create_dir_all("target/visual-audit").unwrap();
+                canvas
+                    .pixmap
+                    .save_png(format!("target/visual-audit/launcher-{page}-{name}.png"))
+                    .unwrap();
+            }
+        }
+    }
+}
+
+mod windows;
+
+mod android_pc;

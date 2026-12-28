@@ -20,7 +20,8 @@ pub(super) fn paint(
     let (win_w, win_h) = (size.w as f32, size.h as f32);
     let fullscreen = state.has_fullscreen_window();
     // Dock.
-    if !fullscreen || state.overview.visible() {
+    let dock_alpha = state.shell.shade_background_visibility();
+    if dock_alpha > 0.001 && (!fullscreen || state.overview.visible()) {
         let items = input::dock_items(state);
         let focused = state.windows.focused.clone();
         let (dock, dock_loc) = state.shell.render_dock(
@@ -37,7 +38,7 @@ pub(super) fn paint(
             renderer,
             &dock,
             (dock_loc.x, dock_loc.y),
-            None,
+            (dock_alpha < 1.).then_some(dock_alpha),
         );
     }
     if !fullscreen && !crate::shell::tablet_mode() && !crate::shell::smart_dock() {
@@ -183,5 +184,13 @@ pub(super) fn paint(
     {
         push_buffer(&mut elements, renderer, &buffer, (loc.x, loc.y), None);
     }
+    if let Some((buffer, loc)) =
+        state
+            .shell
+            .render_launch_error(&theme, &mut state.fonts, win_w, win_h, state.cursor)
+    {
+        push_buffer(&mut elements, renderer, &buffer, (loc.x, loc.y), None);
+    }
+    super::switcher::paint(state, renderer, size, &theme, &mut elements);
     elements
 }

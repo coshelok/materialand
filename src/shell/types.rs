@@ -80,7 +80,7 @@ pub use crate::config::QuickAction;
 /// Cache and spring identity stays fixed when the user moves a tile.
 pub fn quick_action_index(action: QuickAction) -> usize {
     match action {
-        QuickAction::Settings => 0,
+        QuickAction::Settings | QuickAction::DarkMode => 0,
         QuickAction::NightLight => 1,
         QuickAction::ReduceMotion | QuickAction::Sound => 2,
         QuickAction::Brightness => 3,
@@ -103,8 +103,13 @@ pub enum DockItem {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LauncherHit {
+    Dismiss,
+    Settings,
+    Alphabet,
     Scrim,
     Input,
+    Clear,
+    Scope(Scope),
     Tile(usize),
     Inside,
 }
@@ -236,9 +241,12 @@ pub(super) struct WallpaperEntry {
 }
 
 pub(super) struct DecorEntry {
-    pub(super) key: u64,
-    pub(super) surface: Surface,
-    pub(super) buffer: MemoryRenderBuffer,
+    pub(super) base_key: u64,
+    pub(super) backdrop: Surface,
+    pub(super) title_key: u64,
+    pub(super) title: MemoryRenderBuffer,
+    pub(super) shadow_key: u64,
+    pub(super) edges: Vec<(MemoryRenderBuffer, Point<i32, Logical>)>,
     pub(super) epoch: u64,
 }
 
@@ -247,9 +255,10 @@ pub struct DecorLayout {
     pub frame: RectF,
     pub content: RectF,
     pub titlebar: RectF,
-    pub minimize: (f32, f32),
-    pub maximize: (f32, f32),
+    pub minimize: Option<(f32, f32)>,
+    pub maximize: Option<(f32, f32)>,
     pub close: (f32, f32),
+    pub hit_radius: f32,
 }
 
 /// Focus/maximize state used when painting a window frame.
@@ -258,6 +267,7 @@ pub struct DecorParams<'a> {
     pub meta: &'a WindowMeta,
     pub focused: bool,
     pub maximized: bool,
+    pub split: bool,
 }
 
 /// Keep both transition endpoints resident. Selecting a palette only swaps

@@ -32,6 +32,51 @@ input remain available until the client unmaps or destroys it, so save dialogs a
 cancelled closes do not vanish behind a compositor fade. Exit animation requires
 a snapshot after a confirmed unmap; live clients are never hidden speculatively.
 
+### Window frames
+
+A server-decorated window contributes a title image and up to three
+shadow strips. Their local rectangles abut outside the client. A title
+change reuses the clean header background and the edge buffers. A height
+change rebuilds the edges. Moving the window only changes the origins.
+Maximized and split frames lose the exterior shadow. Fullscreen and
+client-decorated windows have no server frame. Real client surfaces,
+including protruding popups, take precedence over a resize margin.
+
+Moving a maximized or split window starts with a threshold. The restore
+anchor keeps the horizontal fraction and titlebar offset under the
+pointer. While waiting for the new buffer, motion updates the pending
+placement. A late commit uses the latest pointer target.
+
+### Keyboard window switching
+
+Alt+Tab snapshots recent window identities and the remaining managed
+windows with committed buffers. The layout pages at most five cards.
+The renderer caches the panel separately from each live surface tree.
+Geometry offsets are removed before a uniform fit. The rounded mask
+clips subsurfaces and detached menus stay out of the preview.
+
+During selection the original keyboard focus stays in place. The normal
+commit happens after Smithay delivers the final Alt release. Enter or
+a matching pointer release can commit early. If the selected client
+disappears, the picker closes without jumping to a new target. Both
+seat suspension and nested focus loss cancel the chord and pair releases
+only with presses previously delivered to clients.
+
+### Split sizing
+
+The split choice keeps the first window and the requested side together.
+The partner gets focus whichever side it occupies. The divider range
+intersects both clients' minimum and maximum sizes inside the work area.
+Root commits can change those limits. If no pair fits, both windows return
+to normal placement.
+
+Pointer drags place the divider directly. Repeated keyboard nudges add to
+the spring's target. The compositor configures the destination once per
+input batch and animates the visible contour independently. A delayed
+buffer keeps its aspect ratio and cannot receive a click intended for its
+future bounds. After an acknowledged resize, a smaller cell-aligned buffer
+uses its actual geometry for both rendering and hit testing.
+
 ## Scene and outputs
 
 `Layers` accepts groups in back-to-front order. Each group is already front-to-back. Final assembly reverses groups, never the surface elements inside an individual window. Decorations sit behind the complete client surface tree within the same window group. Popup/subsurface order therefore survives composition of overlapping windows.
@@ -95,6 +140,22 @@ and BlueZ, publishes revisioned snapshots and wakes the event loop through
 queries run only while the shade is visible. External radio commands still share
 the system worker, so one slow command can delay another action.
 
+`app::catalog` scans desktop metadata once for initial identities. The worker
+decodes artwork, coalesces inotify events for 180 ms and sends complete
+snapshots through a bounded channel. A missing root is watched through
+its closest existing ancestor. An incomplete watch set is retried after
+30 seconds. Both backends receive wakeups through a calloop ping.
+
+A changed catalog cancels stale pointer targets, keeps the query and
+rebinds pins and workspace entries by desktop ID. Artwork changes alone
+invalidate cached pixels without resetting input. Watchers cover application
+directories, excluding external icon themes and symlink targets outside
+those trees. Discovery accepts UTF-8 relative IDs up to 16 directories deep
+and individual symlinked files. It skips directory symlinks. Desktop entries
+and extra field expansions are each bounded to 1 MiB. Icon files have a
+16 MiB limit, PNG dimensions are capped at 4096 per side, and retained icon
+pixels are limited to 32 MiB per snapshot.
+
 `shell::search` builds typed app, window and Settings results. Window entries
 follow the focused-window history and are rebuilt from the current dock items;
 selecting one restores or focuses the actual window instead of matching a title
@@ -108,3 +169,16 @@ an action signal over the private session bus. Group collapse state and quiet
 mode stay in memory for the session; quiet mode retains incoming messages for
 Clear all. Media transport commands follow the player's advertised capabilities
 and never block rendering.
+
+
+`ResultLayout` maps each slot to its tile or list row, icon bounds and
+scroll range. Picking inverts the sheet transform. The search row cache
+retains only visible slots. A closing sheet drops input immediately and
+retains the results until motion settles.
+
+`input::process` spawns and reaps each child on a worker. Launch IDs let
+the compositor discard the correct pending animation on failure. The
+notification store owns the local diagnostic even if its session bus is
+unavailable. The diagnostic uses the display label and a fixed error
+description, exit code or signal. It excludes argv, the environment,
+child output and raw system error messages.

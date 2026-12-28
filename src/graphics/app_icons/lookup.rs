@@ -19,18 +19,7 @@ impl Resolver {
         let home = std::env::var_os("HOME")
             .map(PathBuf::from)
             .unwrap_or_default();
-        let data = std::env::var_os("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .filter(|p| p.is_absolute())
-            .unwrap_or_else(|| home.join(".local/share"));
-        let mut data_dirs = vec![data];
-        data_dirs.extend(
-            std::env::split_paths(
-                &std::env::var_os("XDG_DATA_DIRS")
-                    .unwrap_or_else(|| "/usr/local/share:/usr/share".into()),
-            )
-            .filter(|p| p.is_absolute()),
-        );
+        let mut data_dirs = crate::config::data_dirs();
         data_dirs.extend([
             home.join(".local/share/flatpak/exports/share"),
             PathBuf::from("/var/lib/flatpak/exports/share"),

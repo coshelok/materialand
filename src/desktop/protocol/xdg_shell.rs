@@ -43,25 +43,15 @@ impl XdgShellHandler for State {
         if props.fullscreen {
             return;
         }
-        self.end_split_if_contains(&window);
-        let geom = self
-            .windows
-            .space
-            .element_geometry(&window)
-            .unwrap_or_else(|| window.geometry());
         let serial = self.next_serial();
         self.windows.space.raise_element(&window, false);
         self.focus_window(Some(window.clone()), serial);
-        self.interaction = Interaction::Move {
-            button: self
-                .pointer
-                .grab_start_data()
-                .map(|d| d.button)
-                .unwrap_or(0x110),
-            window,
-            start_pointer: self.cursor,
-            start_location: geom.loc,
-        };
+        let button = self
+            .pointer
+            .grab_start_data()
+            .map(|d| d.button)
+            .unwrap_or(0x110);
+        self.begin_move(window, button);
     }
 
     fn resize_request(
@@ -254,6 +244,7 @@ impl XdgShellHandler for State {
         }
         let mut focused_died = false;
         for w in &dead {
+            crate::input::switcher::remove(self, w);
             // Drop any in-flight open/close animation for this window.
             self.shell.on_window_destroyed(w);
             self.windows.space.unmap_elem(w);

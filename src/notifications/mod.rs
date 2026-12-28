@@ -1,7 +1,6 @@
 //! Session-local desktop notifications; the compositor never blocks on D-Bus.
 mod model;
 mod service;
-#[cfg(test)]
 pub use model::Notice;
 pub use model::Snapshot;
 use model::Store;
@@ -50,7 +49,20 @@ impl Notifications {
         }
     }
     pub fn poll(&mut self) -> Option<Snapshot> {
-        let store = self.store.try_lock().ok()?;
+        self.poll_with(std::iter::empty())
+    }
+    /// Only drain local notices once the lock is ours. A busy D-Bus service
+    /// leaves them queued for the next tick, even if its own startup fails.
+    pub fn poll_with(&mut self, incoming: impl Iterator<Item = Notice>) -> Option<Snapshot> {
+        let mut store = self.store.try_lock().ok()?;
+        let previous = store.view.revision;
+        for mut notice in incoming {
+            notice.local = true;
+            store.publish(0, notice, 0);
+        }
+        if store.view.revision != previous {
+            self.flush(); // Eviction may have queued NotificationClosed.
+        }
         if self.revision == Some(store.view.revision) {
             return None;
         }
@@ -83,8 +95,26 @@ impl Notifications {
         }
         invoked
     }
-    pub fn dismiss(&mut self, id: Option<u32>) {
+    /// A client may replace a notification between the last frame and
+    /// release. Check the generation while holding the same lock as close.
+    pub fn dismiss(&mut self, id: Option<u32>, seen: &Snapshot) {
         let mut store = self.store.lock().unwrap();
+        if let Some(id) = id {
+            let Some(expected) = seen.items.iter().find(|n| n.id == id) else {
+                return;
+            };
+            if !store
+                .view
+                .items
+                .iter()
+                .any(|n| n.id == id && n.generation == expected.generation)
+            {
+                return;
+            }
+        } else if seen.revision != store.view.revision {
+            return;
+        }
+
         let ids = id
             .map(|id| vec![id])
             .unwrap_or_else(|| store.view.items.iter().map(|n| n.id).collect());
@@ -104,6 +134,30 @@ mod tests {
         time::{Duration, Instant},
     };
     #[test]
+    fn local_launch_errors_survive_a_busy_or_offline_notification_service() {
+        let mut service = Notifications::default();
+        let store = service.store.clone();
+        let busy = store.lock().unwrap();
+        let mut notices = std::iter::once(Notice {
+            summary: "Launch failed".into(),
+            ..Default::default()
+        });
+        assert!(service.poll_with(&mut notices).is_none());
+        drop(busy);
+        let snapshot = service.poll_with(notices).unwrap();
+        assert!(!snapshot.available);
+        let id = snapshot.items[0].id;
+        assert_eq!(snapshot.items[0].summary, "Launch failed");
+        {
+            let mut store = store.lock().unwrap();
+            assert!(!store.close(id, 3));
+            assert_ne!(store.publish(id, Notice::default(), 0), id);
+        }
+        service.dismiss(Some(id), &snapshot);
+        assert_eq!(service.poll().unwrap().items.len(), 1);
+        assert!(store.lock().unwrap().signals(Instant::now()).is_empty());
+    }
+    #[test]
     fn quiet_mode_keeps_incoming_items_and_clear_includes_hidden_messages() {
         let mut service = Notifications::default();
         service.toggle_quiet();
@@ -120,8 +174,9 @@ mod tests {
         service.toggle_group(3);
         assert_eq!(service.poll().unwrap().items.len(), 1);
         service.toggle_quiet();
-        assert!(!service.poll().unwrap().quiet);
-        service.dismiss(None);
+        let view = service.poll().unwrap();
+        assert!(!view.quiet);
+        service.dismiss(None, &view);
         assert!(service.poll().unwrap().items.is_empty());
     }
     #[test]

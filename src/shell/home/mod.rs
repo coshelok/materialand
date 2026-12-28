@@ -17,6 +17,7 @@ pub struct Home {
     reveal: Spring,
     cache: LayerCache,
     pub drop_hint: Option<usize>,
+    pub remove_target: bool,
     icon_motion: HashMap<String, (Spring, Spring)>,
     pub pressed: Option<HomeHit>,
 }
@@ -32,6 +33,7 @@ impl Home {
             reveal: Spring::spatial(1.0),
             cache: LayerCache::default(),
             drop_hint: None,
+            remove_target: false,
             icon_motion: HashMap::new(),
             pressed: None,
         }

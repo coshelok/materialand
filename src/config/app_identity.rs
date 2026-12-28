@@ -1,11 +1,17 @@
 //! Stable desktop identities and conservative matching of Wayland app IDs.
 use super::{AppEntry, Path};
 impl AppEntry {
+    fn file_id(&self) -> Option<&str> {
+        self.desktop_id
+            .as_deref()
+            .or_else(|| self.desktop_file.as_ref()?.file_name()?.to_str())
+    }
+    pub(crate) fn desktop_app_id(&self) -> Option<&str> {
+        self.file_id().map(|id| id.trim_end_matches(".desktop"))
+    }
     pub fn identity(&self) -> String {
-        self.desktop_file
-            .as_ref()
-            .and_then(|p| p.file_name())
-            .map(|id| format!("desktop:{}", id.to_string_lossy()))
+        self.file_id()
+            .map(|id| format!("desktop:{id}"))
             .unwrap_or_else(|| format!("exec:{}", self.exec))
     }
     pub fn matches_app_id(&self, app_id: &str) -> bool {
@@ -29,9 +35,9 @@ impl AppEntry {
 
     pub(crate) fn matches_desktop_id(&self, app_id: &str) -> bool {
         let want = app_id.trim_end_matches(".desktop").to_lowercase();
-        self.desktop_file
-            .as_ref()
-            .and_then(|p| p.file_stem())
-            .is_some_and(|s| !want.is_empty() && s.to_string_lossy().to_lowercase() == want)
+        !want.is_empty()
+            && self
+                .desktop_app_id()
+                .is_some_and(|id| id.to_lowercase() == want)
     }
 }

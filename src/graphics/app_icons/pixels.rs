@@ -2,7 +2,8 @@
 use super::Surface;
 use std::{
     ffi::{c_char, c_int, c_void, CString},
-    os::unix::ffi::OsStrExt,
+    io::Read,
+    os::unix::{ffi::OsStrExt, fs::OpenOptionsExt},
     path::Path,
 };
 #[link(name = "gdk_pixbuf-2.0")]
@@ -35,7 +36,37 @@ impl Drop for Pixbuf {
         unsafe { g_object_unref(self.0) }
     }
 }
+const MAX_SOURCE_BYTES: u64 = 16 * 1024 * 1024;
+
+fn load_png(path: &Path) -> Option<tiny_skia::Pixmap> {
+    // tiny-skia allocates its output before decoding. Validate the dimensions
+    // of the very same bytes we pass to the decoder, even during replacement.
+    let mut data = Vec::new();
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
+        .open(path)
+        .ok()?
+        .take(MAX_SOURCE_BYTES + 1)
+        .read_to_end(&mut data)
+        .ok()?;
+    if data.len() as u64 > MAX_SOURCE_BYTES || !data.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR")
+    {
+        return None;
+    }
+    for &bytes in data.get(16..24)?.as_chunks::<4>().0 {
+        if u32::from_be_bytes(bytes) > 4096 {
+            return None;
+        }
+    }
+    tiny_skia::Pixmap::decode_png(&data).ok()
+}
+
 pub(super) fn load(path: &Path, size: u32) -> Option<Surface> {
+    let metadata = std::fs::metadata(path).ok()?;
+    if !metadata.is_file() || metadata.len() > MAX_SOURCE_BYTES {
+        return None;
+    }
     let size = size.clamp(1, 256);
     if path
         .extension()
@@ -48,7 +79,7 @@ pub(super) fn load(path: &Path, size: u32) -> Option<Surface> {
         .is_some_and(|e| e.eq_ignore_ascii_case("png"))
     {
         let source = Surface {
-            pixmap: tiny_skia::Pixmap::load_png(path).ok()?,
+            pixmap: load_png(path)?,
         };
         let ratio = size as f32 / source.width().max(source.pixmap.height()) as f32;
         let mut scaled = Surface::new(

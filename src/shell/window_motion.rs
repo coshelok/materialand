@@ -17,10 +17,13 @@ pub(super) struct Departure {
 }
 
 impl Shell {
-    pub fn remember_app_launch(&mut self, app: &AppEntry, origin: RectF) {
+    pub fn remember_app_launch(&mut self, id: u64, app: &AppEntry, origin: RectF) {
         if !self.reduce_motion {
-            self.launch_origins.remember(app.clone(), origin);
+            self.launch_origins.remember(id, app.clone(), origin);
         }
+    }
+    pub fn forget_failed_launch(&mut self, id: u64) {
+        self.launch_origins.forget(id);
     }
     pub fn on_window_mapped(&mut self, window: &Window, app_id: &str) {
         if let Some(mut departure) = self.window_out.remove(window) {
@@ -194,10 +197,7 @@ impl Shell {
     }
     pub fn end_frame(&mut self) {
         let epoch = self.frame_epoch;
-        self.decor_cache.retain(|_, entries| {
-            entries.retain(|e| e.epoch == epoch);
-            !entries.is_empty()
-        });
+        self.decor_cache.retain(|_, entry| entry.epoch == epoch);
     }
 }
 

@@ -1,4 +1,5 @@
 //! Application bootstrap; display backends own their event loops and devices.
+pub(crate) mod catalog;
 mod cli;
 pub mod clients;
 pub mod clock;
@@ -10,11 +11,11 @@ use crate::{backend, config, desktop::State, graphics::text::Fonts, theme::Theme
 use smithay::{backend::allocator::Format, reexports::wayland_server::Display};
 pub use tick::{frame_interval, Ticker};
 #[derive(Clone, Default)]
-pub struct Wake(pub Option<calloop::LoopSignal>);
+pub struct Wake(pub Option<calloop::ping::Ping>);
 impl Wake {
     pub fn notify(&self) {
         if let Some(signal) = &self.0 {
-            signal.wakeup();
+            signal.ping();
         }
     }
 }
@@ -22,13 +23,23 @@ pub fn create(formats: Vec<Format>, wake: Wake) -> Result<(Display<State>, State
     let mut display = Display::new()?;
     let (spec, source) = ThemeSpec::from_config();
     tracing::info!(source=%source.describe(),"material palette");
-    let mut state = State::new(
-        &mut display,
-        Fonts::load()?,
-        config::scan_apps(),
-        formats,
-        spec,
-    );
+    let (apps, catalog) = match catalog::Catalog::start(config::desktop_dirs(), wake.clone()) {
+        Ok((apps, catalog)) => (apps, Some(catalog)),
+        Err(error) => {
+            tracing::warn!(%error, "live application updates unavailable");
+            (config::scan_apps(), None)
+        }
+    };
+    let apps = crate::shell::Shell::session_apps(apps);
+    let mut state = State::new(&mut display, Fonts::load()?, apps, formats, spec);
+    if catalog.is_none() {
+        state
+            .shell
+            .set_app_icons(crate::graphics::app_icons::AppIcons::load(
+                &state.shell.apps,
+            ));
+    }
+    state.catalog = catalog;
     state.services = crate::system::Services::start(wake);
     state.load_appearance();
     state.shell.load_pins();
@@ -45,6 +56,10 @@ pub fn run() -> Result<()> {
     )?;
     if let cli::Mode::Settings(page) = mode {
         return settings::launch(page);
+    }
+    if mode == cli::Mode::Version {
+        println!("materialand {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
     }
     if mode == cli::Mode::Help {
         cli::help();
@@ -77,15 +92,23 @@ pub fn run() -> Result<()> {
             let event_loop =
                 smithay::reexports::calloop::EventLoop::<backend::drm::App>::try_new()?;
             let backend = backend::drm::Backend::new(event_loop.handle())?;
-            let (display, mut state) = create(backend.dmabuf_formats(), Wake::default())?;
+            // The direct backend redraws from timers and event callbacks. Merely
+            // interrupting dispatch would leave updates waiting for its idle timer.
+            let (ping, source) = calloop::ping::make_ping()?;
+            event_loop
+                .handle()
+                .insert_source(source, |_, _, app| app.request_redraw())?;
+            let wake = Wake(Some(ping));
+            let (display, mut state) = create(backend.dmabuf_formats(), wake.clone())?;
             state.session_mode = true;
             let listener = runtime::socket()?;
             let _bus = session_bus::SessionBus::start();
-            state.notifications = crate::notifications::Notifications::start(Wake::default());
-            let ticker = Ticker::new(&mut state, Wake::default());
+            state.notifications = crate::notifications::Notifications::start(wake.clone());
+            let ticker = Ticker::new(&mut state, wake);
             backend::drm::run(event_loop, display, state, listener, ticker, backend)
         }
         cli::Mode::Settings(_)
+        | cli::Mode::Version
         | cli::Mode::Help
         | cli::Mode::PrintConfig
         | cli::Mode::CheckConfig

@@ -58,6 +58,9 @@ impl CompositorHandler for State {
                         self.focus_window(Some(window.clone()), serial);
                     }
                     self.commit_resize(&window);
+                    if surface == &root && self.split_member(&window) {
+                        self.split_commit(&window);
+                    }
                     self.reconcile_window_placement(&window);
                 }
             } else {
@@ -65,8 +68,18 @@ impl CompositorHandler for State {
                     self.shell.dock_items.take();
                 }
                 self.windows.space.unmap_elem(&window);
+                if self.split_member(&window) {
+                    self.release_split(Some(&window));
+                }
+                crate::input::switcher::remove(self, &window);
                 self.shell.on_window_destroyed(&window);
+                self.windows.pending_resize.remove(&window);
                 self.windows.pending_mode.remove(&window);
+                if self.interaction.window() == Some(&window) {
+                    if let Some(button) = self.interaction.button() {
+                        self.finish_interaction(button);
+                    }
+                }
                 if self.windows.focused.as_ref() == Some(&window) {
                     let next = self.windows.space.elements().last().cloned();
                     let serial = self.next_serial();

@@ -130,6 +130,7 @@ impl State {
             self.configure_split();
         }
         self.interaction = Interaction::None;
+        self.shell.volume_preview = None;
         self.shell.set_slider_active(false);
     }
 }

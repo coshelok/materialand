@@ -6,6 +6,14 @@ impl Shell {
     pub fn drag_launcher(&mut self, progress: f32) {
         self.launcher.snap(progress);
     }
+    /// Fade Home and the dock under the Android cards, leaving the wallpaper.
+    pub fn shade_background_visibility(&self) -> f32 {
+        if android_mode() {
+            1. - crate::motion::smooth_opacity(self.quick_settings_progress() * 1.5)
+        } else {
+            1.
+        }
+    }
     pub fn drag_shade(&mut self, progress: f32) {
         self.quick_settings.snap(progress);
     }
@@ -32,15 +40,32 @@ impl Shell {
     }
 
     pub fn set_launcher_open(&mut self, open: bool) {
-        if !open {
-            self.launcher_selection = None;
-            self.search_source = None;
-            self.search_windows.clear();
-            self.filtered.take();
-        }
         retarget_panel(&mut self.launcher, open);
         if self.reduce_motion {
             self.launcher.snap(if open { 1.0 } else { 0.0 });
+        }
+        if !open {
+            // Stop input now but preserve the exact rows under the closing
+            // animation. Switching to the grid here flashes unrelated apps.
+            self.cancel_result_press();
+            self.launcher_scroll_target = self.launcher_scroll();
+            self.launcher_scroll.snap(self.launcher_scroll_target);
+            self.finish_closed_launcher();
+        }
+    }
+
+    fn finish_closed_launcher(&mut self) {
+        if !self.launcher_open
+            && self.launcher_progress() == 0.
+            && (self.search_source.is_some()
+                || !self.launcher_query.is_empty()
+                || self.search_scope != Scope::All
+                || self.launcher_selection.is_some()
+                || self.launcher_scroll_target != 0.)
+        {
+            self.clear_launcher_query();
+            self.search_source = None;
+            self.search_windows.clear();
         }
     }
 
@@ -62,6 +87,9 @@ impl Shell {
 
     pub fn set_quick_settings_open(&mut self, open: bool) {
         self.quick_settings_open = open;
+        if !open {
+            self.volume_preview = None;
+        }
         retarget_panel(&mut self.quick_settings, open);
         if self.reduce_motion {
             self.quick_settings.snap(if open { 1.0 } else { 0.0 });
@@ -126,6 +154,7 @@ impl Shell {
             self.notice_scroll.snap(self.notice_scroll_target);
             self.launcher
                 .snap(if self.launcher_open { 1.0 } else { 0.0 });
+            self.finish_closed_launcher();
             self.brightness
                 .snap(if self.brightness_open { 1.0 } else { 0.0 });
             self.quick_settings
@@ -164,6 +193,7 @@ impl Shell {
         active |= self.calendar.animation.step(dt);
         active |= self.launcher_scroll.step(dt);
         active |= self.launcher.step_panel(dt);
+        self.finish_closed_launcher();
         active |= self.brightness.step(dt);
         active |= self.quick_settings.step_panel(dt);
         active |= self.power.step_panel(dt);

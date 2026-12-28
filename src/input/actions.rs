@@ -7,7 +7,6 @@ pub fn open_launcher(state: &mut State, origin: shell::RectF) {
     state.shell.set_calendar_open(false);
     state.shell.launcher_open = true;
     state.shell.clear_launcher_query();
-    state.shell.reset_launcher_scroll();
     state.shell.brightness_open = false;
     state.shell.set_brightness_open(false);
     state.shell.power_open = false;
@@ -16,6 +15,11 @@ pub fn open_launcher(state: &mut State, origin: shell::RectF) {
     state.shell.set_launcher_origin(origin);
     state.shell.set_launcher_open(true);
     state.sync_search_windows(&dock_items(state));
+    if shell::android_mode() {
+        // Typing on Home feeds the first character immediately. Do not
+        // synchronously rasterize an unused empty query before that.
+        return;
+    }
     // Rasterise the overlay's cached layer now, so its open animation runs at
     // full speed instead of stalling on the first frame.
     let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
@@ -28,8 +32,6 @@ pub fn open_launcher(state: &mut State, origin: shell::RectF) {
 pub fn close_launcher(state: &mut State) {
     state.shell.close_app_menu();
     state.shell.launcher_open = false;
-    state.shell.clear_launcher_query();
-    state.shell.reset_launcher_scroll();
     state.shell.set_launcher_open(false);
 }
 
@@ -51,7 +53,7 @@ pub(super) fn activate_result(state: &mut State, slot: usize) {
             }
         }
         shell::SearchItem::Setting(i) => {
-            crate::app::settings::open_target(crate::app::settings::TARGETS[i].0)
+            crate::app::settings::open_target(state, crate::app::settings::TARGETS[i].0)
         }
     }
     close_launcher(state);
@@ -215,21 +217,29 @@ pub(crate) fn finish_compositor_press(state: &mut State, pos: Point<f64, Logical
         }
     }
 
+    if let Some(hit) = state.shell.press_search.take() {
+        consumed = true;
+        if state.shell.launcher_open && state.shell.launcher_hit(w, h, launcher_pos) == hit {
+            match hit {
+                LauncherHit::Scope(scope) => state.shell.set_scope(scope),
+                LauncherHit::Clear => state.shell.clear_launcher_query(),
+                LauncherHit::Dismiss => close_launcher(state),
+                LauncherHit::Settings => {
+                    close_launcher(state);
+                    crate::app::settings::open(state, false);
+                }
+                _ => {}
+            }
+        }
+    }
+
     if let Some(slot) = state.shell.press_launch.take() {
         consumed = true;
         state.shell.press_end(PressKey::Launcher(slot));
-        if state.shell.launcher_open {
-            let filtered = state.shell.search_results();
-            if shell::launcher_hit(
-                w,
-                h,
-                filtered.len(),
-                state.shell.launcher_scroll(),
-                launcher_pos,
-            ) == LauncherHit::Tile(slot)
-            {
-                activate_result(state, slot);
-            }
+        if state.shell.launcher_open
+            && state.shell.launcher_hit(w, h, launcher_pos) == LauncherHit::Tile(slot)
+        {
+            activate_result(state, slot);
         }
     }
 
@@ -243,19 +253,11 @@ pub(crate) fn finish_compositor_press(state: &mut State, pos: Point<f64, Logical
         }
     }
 
-    if !consumed && state.shell.launcher_open {
-        // A click on the scrim (or outside the tiles) dismisses the launcher.
-        let filtered = state.shell.search_results();
-        if shell::launcher_hit(
-            w,
-            h,
-            filtered.len(),
-            state.shell.launcher_scroll(),
-            launcher_pos,
-        ) == LauncherHit::Scrim
-        {
-            close_launcher(state);
-        }
+    if !consumed
+        && state.shell.launcher_open
+        && state.shell.launcher_hit(w, h, launcher_pos) == LauncherHit::Scrim
+    {
+        close_launcher(state);
     }
 }
 
@@ -322,8 +324,12 @@ pub(crate) fn perform_power_action(state: &mut State, action: shell::PowerAction
     state.shell.power_open = false;
     state.shell.set_power_open(false);
     match action {
-        shell::PowerAction::PowerOff => spawn_system(&["systemctl", "poweroff"]),
-        shell::PowerAction::Restart => spawn_system(&["systemctl", "reboot"]),
+        shell::PowerAction::PowerOff => state
+            .launches
+            .spawn_system(&["systemctl", "poweroff"], "Power off"),
+        shell::PowerAction::Restart => state
+            .launches
+            .spawn_system(&["systemctl", "reboot"], "Restart"),
         shell::PowerAction::Logout => state.running = false,
     }
 }
@@ -346,13 +352,19 @@ pub(super) fn perform_quick_action(state: &mut State, action: QuickAction) {
                 state.shell.set_system_status(state.services.status.clone());
             }
         }
+        QuickAction::DarkMode => {
+            if state.using_system_palette {
+                state.shell.set_quick_settings_open(false);
+            }
+            state.toggle_theme(state.cursor);
+        }
         QuickAction::Sound => {
             state.shell.connection_page = Some(QuickAction::Sound);
             state.shell.reset_shade_scroll();
         }
         QuickAction::Settings => {
             state.shell.set_quick_settings_open(false);
-            crate::app::settings::open(false);
+            crate::app::settings::open(state, false);
         }
         QuickAction::NightLight => {
             if state.shell.night_light_available {

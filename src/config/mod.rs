@@ -40,3 +40,26 @@ pub use design::{
     built_in_design, design, initialize_design, install_design, settings_document, Design,
     QuickAction, DEFAULT_CONFIG, DESIGN_GENERATION,
 };
+
+/// Run tests which modify the process-wide design in their own test process.
+/// No HOME config is read and other tests keep their original layout.
+#[cfg(test)]
+pub(crate) fn android_test() -> bool {
+    const CHILD: &str = "MATERIALAND_ANDROID_FIXTURE";
+    if std::env::var_os(CHILD).is_none() {
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("--exact")
+            .arg(std::thread::current().name().unwrap())
+            .arg("--include-ignored")
+            .env(CHILD, "1")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return false;
+    }
+    let _ = design();
+    let mut next = Design::default();
+    next.android.language = "en".into();
+    install_design(next);
+    true
+}

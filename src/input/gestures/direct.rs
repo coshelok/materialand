@@ -1,0 +1,333 @@
+//! Mouse drags on shell-owned space reuse the touchpad panel springs.
+//! Neither crossing an edge during a client grab nor a cancelled press can
+//! initiate an action, and a release always belongs to its original layer.
+use super::*;
+use crate::input::{
+    navigation,
+    target::{target, Control, Target},
+};
+use shell::{StatusAction, SystemKey};
+const DEVICE: &str = "\0materialand-pointer";
+
+#[derive(Clone, Copy, PartialEq)]
+enum Origin {
+    ShadeItem(Control, u64),
+    Button(SystemKey),
+    Bottom,
+    Status(StatusAction),
+    Workspace,
+    Drawer,
+    Shade,
+    Side,
+}
+
+#[derive(Clone, Copy)]
+enum Action {
+    Tap,
+    Cancel,
+    Panel,
+    Page,
+    Previous,
+    Back,
+    PullShade,
+    Dismiss(u32, u64),
+    ScrollControls,
+    ScrollNotices,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Drag {
+    start: Point<f64, Logical>,
+    origin: Origin,
+    action: Action,
+    size: (i32, i32),
+}
+
+pub(in crate::input) fn active(state: &State) -> bool {
+    state.launcher_swipe.direct.is_some()
+}
+
+fn origin(state: &State) -> Option<Origin> {
+    let p = state.cursor;
+    let (w, h) = (state.display.size.w as f64, state.display.size.h as f64);
+    if !state
+        .shell
+        .statusbar_visible(state.has_fullscreen_window(), state.overview.visible())
+        || state.shell.app_menu.is_some()
+        || state.shell.power_open
+        || state.shell.power_progress() > 0.001
+    {
+        return None;
+    }
+    let hit = target(state, p);
+    match hit {
+        Target::Shell(Control::Status(action)) => Some(Origin::Status(action)),
+        Target::Shell(Control::System(key)) => Some(Origin::Button(key)),
+        Target::Shell(control @ Control::Notification(_)) => Some(Origin::ShadeItem(
+            control,
+            state.shell.notifications.revision,
+        )),
+        Target::Shell(control @ Control::Media(_)) => {
+            Some(Origin::ShadeItem(control, state.shell.media_revision))
+        }
+        Target::Shell(control @ Control::Connection(_)) => {
+            Some(Origin::ShadeItem(control, state.shell.status_revision))
+        }
+        Target::Shell(
+            control @ (Control::Quick(_)
+            | Control::Chip(_)
+            | Control::ConnectionSettings
+            | Control::ConnectionPage(_)
+            | Control::ShadePage
+            | Control::ShadeHeader(_)
+            | Control::ShadeSettings
+            | Control::AppearancePage
+            | Control::AppearanceRetry),
+        ) => Some(Origin::ShadeItem(control, 0)),
+        Target::Window(_) => None,
+        _ if p.y > h - 21. && !matches!(hit, Target::Shell(Control::Dock(_))) => {
+            Some(Origin::Bottom)
+        }
+        _ if (p.x < 12. || p.x > w - 12.)
+            && (state.shell.launcher_open
+                || state.shell.quick_settings_open
+                || state.overview.open) =>
+        {
+            Some(Origin::Side)
+        }
+        Target::Desktop
+            if state.windows.space.elements().next().is_none()
+                && SwipeContext::current(state) == SwipeContext::Desktop =>
+        {
+            Some(Origin::Workspace)
+        }
+        Target::Shell(Control::Launcher(LauncherHit::Inside)) => Some(Origin::Drawer),
+        Target::Shell(Control::Block)
+            if state.shell.quick_settings_open
+                && !state.shell.calendar.open
+                && !state.shell.brightness_open =>
+        {
+            Some(Origin::Shade)
+        }
+        _ => None,
+    }
+}
+
+pub(in crate::input) fn begin(state: &mut State, button: u32) -> bool {
+    if !shell::android_mode()
+        || button != BTN_LEFT
+        || !state.swallowed_buttons.is_empty()
+        || !state.forwarded_buttons.is_empty()
+        || state.shortcut_drag.is_some()
+    {
+        return false;
+    }
+    let Some(origin) = origin(state) else {
+        return false;
+    };
+    state.shell.decoration_controls.cancel_title();
+    let context = SwipeContext::current(state);
+    state.launcher_swipe.begin(DEVICE.into(), 3, true);
+    state.launcher_swipe.context = Some(context);
+    state.launcher_swipe.direct = Some(Drag {
+        origin,
+        start: state.cursor,
+        action: Action::Tap,
+        size: (state.display.size.w, state.display.size.h),
+    });
+    if let Origin::ShadeItem(control @ (Control::Quick(_) | Control::Chip(_)), _) = origin {
+        crate::input::target::press(state, control, state.cursor);
+    }
+    if let Origin::Button(key) = origin {
+        state.shell.navigation_pressed = Some(key)
+    }
+    state.swallowed_buttons.insert(button);
+    state.shell.consume_menu_release = true;
+    true
+}
+
+impl Drag {
+    fn resolve(
+        self,
+        delta: Point<f64, Logical>,
+        context: SwipeContext,
+        fingers: &mut u32,
+    ) -> Action {
+        use Action::*;
+        let horizontal = delta.x.abs() > delta.y.abs() * 1.25;
+        let vertical = delta.y.abs() > delta.x.abs() * 1.25;
+        let up = delta.y < 0.;
+        let on_desktop = context == SwipeContext::Desktop;
+        match self.origin {
+            Origin::ShadeItem(Control::Notification(hit), revision) if horizontal => {
+                hit.card().map_or(Cancel, |id| Dismiss(id, revision))
+            }
+            Origin::ShadeItem(Control::Notification(_) | Control::Media(_), _) if vertical => {
+                ScrollNotices
+            }
+            Origin::ShadeItem(
+                Control::Quick(_)
+                | Control::Chip(_)
+                | Control::Connection(_)
+                | Control::ConnectionPage(_)
+                | Control::AppearancePage,
+                _,
+            ) if vertical => ScrollControls,
+            Origin::Workspace if horizontal => Page,
+            Origin::Workspace if vertical => Panel,
+            Origin::Status(_) if vertical && !up && on_desktop => Panel,
+            Origin::Status(_) if vertical && !up && context == SwipeContext::Launcher => PullShade,
+            Origin::Drawer if vertical && !up => Panel,
+            Origin::Shade if vertical && up => Panel,
+            Origin::Side if horizontal => Back,
+            Origin::Bottom | Origin::Button(SystemKey::Home) if vertical && up && on_desktop => {
+                *fingers = 4;
+                Panel
+            }
+            Origin::Bottom | Origin::Button(SystemKey::Home)
+                if vertical && up && context == SwipeContext::Shade =>
+            {
+                Panel
+            }
+            Origin::Bottom | Origin::Button(SystemKey::Home)
+                if horizontal && on_desktop && !shell::button_navigation() =>
+            {
+                Previous
+            }
+            Origin::Bottom if horizontal && on_desktop => Previous,
+            _ => Cancel,
+        }
+    }
+}
+pub(super) fn cancel_control(state: &mut State) {
+    state.shell.notice_drag = None;
+    if matches!(
+        state.launcher_swipe.direct.map(|d| d.origin),
+        Some(Origin::ShadeItem(..))
+    ) {
+        if let Some(action) = state.shell.press_tile.take() {
+            state
+                .shell
+                .press_end(PressKey::Tile(shell::quick_action_index(action)));
+        }
+        if let Some(chip) = state.shell.press_chip.take() {
+            state.shell.press_end(PressKey::Chip(chip));
+        }
+    }
+}
+pub(in crate::input) fn motion(state: &mut State, time: u32) -> bool {
+    if !shell::android_mode() {
+        return false;
+    }
+    let Some(mut drag) = state.launcher_swipe.direct else {
+        let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
+        state.shell.navigation_hover = if state
+            .shell
+            .statusbar_visible(state.has_fullscreen_window(), state.overview.visible())
+            && state.shell.app_menu.is_none()
+            && !state.shell.power_open
+        {
+            state.shell.system_key(w, h, state.cursor)
+        } else {
+            None
+        };
+        return false;
+    };
+    if drag.size != (state.display.size.w, state.display.size.h) || state.pointer.is_grabbed() {
+        cancel_swipe(state);
+        return true;
+    }
+    let delta = state.cursor - drag.start;
+    if matches!(drag.action, Action::Tap) && delta.x.hypot(delta.y) > 12. {
+        state.shell.navigation_pressed = None;
+        let context = SwipeContext::current(state);
+        drag.action = if state.launcher_swipe.context == Some(context) {
+            drag.resolve(delta, context, &mut state.launcher_swipe.fingers)
+        } else {
+            Action::Cancel
+        };
+        cancel_control(state);
+        state.launcher_swipe.direct = Some(drag);
+    }
+    let (w, h) = (drag.size.0 as f32, drag.size.1 as f32);
+    if matches!(drag.action, Action::ScrollControls | Action::ScrollNotices) {
+        let dy = state.launcher_swipe.y - delta.y;
+        let right = matches!(drag.action, Action::ScrollNotices) && shell::shade_split(w);
+        state.shell.drag_shade_list(w, h, dy as f32, right);
+        state.launcher_swipe.y = delta.y;
+    }
+    if let Action::Dismiss(id, revision) = drag.action {
+        state.shell.notice_drag = Some((id, revision, delta.x as f32));
+    }
+    if matches!(drag.action, Action::Panel) {
+        let dx = delta.x - state.launcher_swipe.x;
+        let dy = delta.y - state.launcher_swipe.y;
+        swipe_update(state, DEVICE, dx, dy, time);
+    }
+    true
+}
+
+pub(in crate::input) fn end(state: &mut State, time: u32) -> bool {
+    let Some(drag) = state.launcher_swipe.direct else {
+        return false;
+    };
+    state.shell.consume_menu_release = false;
+    state.shell.navigation_pressed = None;
+    if drag.size != (state.display.size.w, state.display.size.h) || !shell::android_mode() {
+        cancel_swipe(state);
+        return true;
+    }
+    if matches!(drag.action, Action::Panel) {
+        swipe_end(state, DEVICE, false, time);
+        return true;
+    }
+    let matched = matches!(drag.action, Action::Tap) && origin(state) == Some(drag.origin);
+    if !matched {
+        cancel_control(state);
+    }
+    let context = std::mem::take(&mut state.launcher_swipe).context;
+    if context != Some(SwipeContext::current(state)) {
+        return true;
+    }
+    let (w, h) = (drag.size.0 as f32, drag.size.1 as f32);
+    let delta = state.cursor - drag.start;
+    let enough = delta.x.abs() >= 64.;
+    match drag.action {
+        Action::Tap if matched => match drag.origin {
+            Origin::ShadeItem(Control::Quick(_) | Control::Chip(_), _) => {
+                finish_compositor_press(state, state.cursor)
+            }
+            Origin::ShadeItem(control, _) => {
+                crate::input::target::press(state, control, state.cursor);
+                state.shell.consume_menu_release = false;
+            }
+            Origin::Button(key) => navigation::system(state, key, time),
+            Origin::Status(action) => navigation::status_action(state, action),
+            _ => {}
+        },
+        Action::Dismiss(id, revision)
+            if delta.x.abs() >= 88.
+                && delta.x.abs() > delta.y.abs() * 1.25
+                && revision == state.shell.notifications.revision =>
+        {
+            crate::input::target::press(
+                state,
+                Control::Notification(shell::NotificationHit::Dismiss(id)),
+                state.cursor,
+            );
+            state.shell.consume_menu_release = false;
+        }
+        Action::Page if enough => {
+            state
+                .shell
+                .turn_home_page(w, h, if delta.x < 0. { 1 } else { -1 })
+        }
+        Action::Previous if enough => crate::input::home::previous_task(state),
+        Action::Back if enough => {
+            navigation::back(state);
+        }
+        Action::PullShade if delta.y >= 64. => navigation::open_shade(state, true),
+        _ => {}
+    }
+    true
+}

@@ -17,6 +17,7 @@ pub struct Shortcut {
 #[derive(Default)]
 pub struct Workspace {
     path: Option<PathBuf>,
+    pub(crate) implicit: bool,
     pub entries: Vec<Shortcut>,
 }
 #[derive(Serialize, Deserialize)]
@@ -28,6 +29,7 @@ struct Document {
 impl Workspace {
     pub fn load(legacy: PathBuf) -> io::Result<Self> {
         let path = legacy.with_file_name("workspace.json");
+        let mut implicit = false;
         let entries = match std::fs::read_to_string(&path) {
             Ok(text) => {
                 let doc: Document = serde_json::from_str(&text).map_err(io::Error::other)?;
@@ -50,18 +52,22 @@ impl Workspace {
                 }
                 doc.shortcuts
             }
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Pins::load(legacy, vec![])?
-                .ids()
-                .iter()
-                .map(|id| Shortcut {
-                    id: id.clone(),
-                    anchor: None,
-                })
-                .collect(),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                implicit = !legacy.try_exists()?;
+                Pins::load(legacy, vec![])?
+                    .ids()
+                    .iter()
+                    .map(|id| Shortcut {
+                        id: id.clone(),
+                        anchor: None,
+                    })
+                    .collect()
+            }
             Err(e) => return Err(e),
         };
         Ok(Self {
             path: Some(path),
+            implicit,
             entries,
         })
     }
@@ -80,6 +86,7 @@ impl Workspace {
             .map_err(io::Error::other)?;
             atomic_write(path, &contents)?;
         }
+        self.implicit = false;
         self.entries = entries;
         Ok(())
     }

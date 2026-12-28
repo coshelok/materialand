@@ -95,12 +95,30 @@ impl Shell {
             material::CARD_RADIUS,
             theme.secondary_container,
         );
-        let width = (button(r.w, 0).x - 26.).max(1.);
+        let inset = if android_mode() && r.w > 408. {
+            let cx = r.x + 54.;
+            let cy = r.y + r.h / 2.;
+            s.fill_round_rect(cx - 34., cy - 34., 68., 68., 19., theme.tertiary);
+            for (i, height) in [10., 23., 38., 18., 30., 16., 8.].into_iter().enumerate() {
+                s.fill_round_rect(
+                    cx - 23. + i as f32 * 7.,
+                    cy - height / 2.,
+                    4.,
+                    height,
+                    2.,
+                    theme.on_tertiary,
+                );
+            }
+            106.
+        } else {
+            18.
+        };
+        let width = (button(r.w, 0).x - inset - 8.).max(1.);
         for (text, style, dy) in [
             (p.title.as_str(), material::title(), 22.),
             (
                 if p.failed {
-                    "Playback command failed"
+                    ui("Playback command failed", "Не удалось управлять плеером")
                 } else {
                     p.artist.as_str()
                 },
@@ -111,7 +129,7 @@ impl Shell {
             let text = fit_text(fonts, style, text, width);
             fonts.draw_text_role(
                 s,
-                r.x + 18.,
+                r.x + inset,
                 r.y + dy,
                 style,
                 &text,

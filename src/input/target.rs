@@ -6,17 +6,20 @@ pub(super) enum Target {
     Window(WindowHit),
     Desktop,
 }
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(super) enum Control {
     AppearanceRetry,
     AppearancePage,
     Status(shell::StatusAction),
+    System(shell::SystemKey),
     Notification(shell::NotificationHit),
     Media(crate::system::media::Command),
     Overview(crate::desktop::overview::OverviewHit),
     SplitDivider,
     ShadeHeader(TopAction),
     ShadePage,
+    ShadeSettings,
+    Volume(shell::LevelHit),
     ConnectionPage(QuickAction),
     Connection(usize),
     ConnectionSettings,
@@ -34,6 +37,9 @@ pub(super) enum Control {
     Block,
 }
 pub(super) fn target(state: &State, pos: Point<f64, Logical>) -> Target {
+    if state.switcher.is_some() {
+        return Target::Shell(Control::Block);
+    }
     let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
     if let Some(menu) = &state.shell.app_menu {
         return Target::Shell(
@@ -65,7 +71,11 @@ pub(super) fn target(state: &State, pos: Point<f64, Logical>) -> Target {
         if let Some(action) = shell::system_area_hit(w, h, pos) {
             return Target::Shell(Control::Status(action));
         }
-        if shell::tablet_mode() && shell::navigation_handle_hit(w, h).contains(pos) {
+        if shell::android_mode() {
+            if let Some(key) = state.shell.system_key(w, h, pos) {
+                return Target::Shell(Control::System(key));
+            }
+        } else if shell::tablet_mode() && shell::navigation_handle_hit(w, h).contains(pos) {
             return Target::Shell(Control::Top(TopAction::Home));
         }
     }
@@ -132,16 +142,16 @@ pub(super) fn target(state: &State, pos: Point<f64, Logical>) -> Target {
         );
     }
     if state.shell.launcher_open {
-        return Target::Shell(Control::Launcher(shell::launcher_hit(
-            w,
-            h,
-            state.shell.search_results().len(),
-            state.shell.launcher_scroll(),
-            state
-                .shell
-                .launcher_placement(w, h, state.shell.launcher_progress())
-                .unmap(pos),
-        )));
+        return Target::Shell(Control::Launcher(
+            state.shell.launcher_hit(
+                w,
+                h,
+                state
+                    .shell
+                    .launcher_placement(w, h, state.shell.launcher_progress())
+                    .unmap(pos),
+            ),
+        ));
     }
     if state.shell.quick_settings_open {
         let Some(point) = state.shell.shade_content_point(w, h, pos) else {
@@ -180,6 +190,18 @@ pub(super) fn target(state: &State, pos: Point<f64, Logical>) -> Target {
             && state.shell.connection_page.is_none()
             && !state.shell.appearance_page
         {
+            if shell::android_mode() {
+                if let Some(hit) = shell::shade_volume_hit(w, h, qs_pos) {
+                    return Target::Shell(
+                        if state.shell.sound.volume.is_some() && state.shell.sound.pending.is_none()
+                        {
+                            Control::Volume(hit)
+                        } else {
+                            Control::Block
+                        },
+                    );
+                }
+            }
             if let Some(value) = shell::shade_brightness_hit(w, h, qs_pos) {
                 return Target::Shell(if state.shell.brightness_available {
                     Control::ShadeBrightness(value)
@@ -188,17 +210,43 @@ pub(super) fn target(state: &State, pos: Point<f64, Logical>) -> Target {
                 });
             }
         }
-        if (state.shell.notifications_open
+        if shell::android_mode() {
+            let r = shell::quick_settings_rect(w, h);
+            if shell::shade_header_button(r, 0).contains(qs_pos) {
+                return Target::Shell(Control::ShadeHeader(TopAction::Power));
+            }
+            if shell::shade_header_button(r, 1).contains(qs_pos) {
+                return Target::Shell(Control::ShadeSettings);
+            }
+            let root = (!state.shell.notifications_open || shell::shade_split(w))
+                && state.shell.connection_page.is_none()
+                && !state.shell.appearance_page;
+            if shell::shade_page_button(w, h).contains(qs_pos) {
+                if !root {
+                    return Target::Shell(Control::ShadePage);
+                }
+                if !shell::shade_split(w) {
+                    return Target::Shell(Control::Status(shell::StatusAction::Notifications));
+                }
+            }
+            if root
+                && (qs_pos.x as f32) < shell::shade_header_button(r, 2).x
+                && (qs_pos.y as f32) < r.y + 94.
+            {
+                return Target::Shell(Control::ShadeHeader(TopAction::Clock));
+            }
+        } else if (state.shell.notifications_open
             || state.shell.connection_page.is_some()
             || state.shell.appearance_page)
             && shell::shade_page_button(w, h).contains(qs_pos)
         {
             return Target::Shell(Control::ShadePage);
-        }
-        if let Some(action) = shell::shade_header_hit(w, h, qs_pos) {
+        } else if let Some(action) = shell::shade_header_hit(w, h, qs_pos) {
             return Target::Shell(Control::ShadeHeader(action));
         }
-        let content_top = if state.shell.connection_page.is_some() {
+        let content_top = if state.shell.notifications_open && !shell::shade_split(w) {
+            shell::notification_top(w)
+        } else if state.shell.connection_page.is_some() {
             shell::connection_content_top()
         } else {
             shell::quick_tiles_top()
@@ -398,6 +446,11 @@ pub(super) fn press(state: &mut State, control: Control, pos: Point<f64, Logical
             super::navigation::connection_settings(state);
             return;
         }
+        Control::ShadeSettings => {
+            super::actions::perform_quick_action(state, QuickAction::Settings);
+            state.shell.consume_menu_release = true;
+            return;
+        }
         Control::ShadePage => {
             super::navigation::shade_root(state);
             state.shell.consume_menu_release = true;
@@ -423,8 +476,13 @@ pub(super) fn press(state: &mut State, control: Control, pos: Point<f64, Logical
         Control::Notification(hit) => {
             use shell::NotificationHit::*;
             match hit {
-                Clear => state.notifications.dismiss(None),
-                Dismiss(id) => state.notifications.dismiss(Some(id)),
+                Body(_) => {}
+                Clear => state
+                    .notifications
+                    .dismiss(None, &state.shell.notifications),
+                Dismiss(id) => state
+                    .notifications
+                    .dismiss(Some(id), &state.shell.notifications),
                 Quiet => state.notifications.toggle_quiet(),
                 Group(id) => state.notifications.toggle_group(id),
                 More(id) => state.notifications.more(id),
@@ -492,15 +550,45 @@ pub(super) fn press(state: &mut State, control: Control, pos: Point<f64, Logical
             state.shell.press_power = Some(i);
             (PressKey::Power(i), shell::power_row_rect(w, h, i))
         }
+        Control::Launcher(LauncherHit::Alphabet) => {
+            let local = state
+                .shell
+                .launcher_placement(w, h, state.shell.launcher_progress())
+                .unmap(pos);
+            state.shell.follow_alphabet(w, h, local);
+            return;
+        }
+        Control::Launcher(
+            hit @ (LauncherHit::Scope(_)
+            | LauncherHit::Clear
+            | LauncherHit::Dismiss
+            | LauncherHit::Settings),
+        ) => {
+            state.shell.press_search = Some(hit);
+            return;
+        }
         Control::Launcher(LauncherHit::Tile(i)) => {
             state.shell.press_launch = Some(i);
-            let r = shell::RectF {
-                x: 0.0,
-                y: 0.0,
-                w: design.launcher.tile_size,
-                h: design.launcher.tile_size,
-            };
+            let r = state
+                .shell
+                .result_layout(w, h)
+                .rect(i, state.shell.launcher_scroll());
             (PressKey::Launcher(i), r)
+        }
+        Control::Volume(hit) => {
+            let mute = match hit {
+                shell::LevelHit::Mute => state.shell.sound.volume.map(|v| !v.muted),
+                shell::LevelHit::Volume(value) => {
+                    state.shell.volume_preview = Some(value);
+                    None
+                }
+            };
+            state.interaction = Interaction::ShadeVolume {
+                sink: state.shell.sound.current.clone(),
+                mute,
+            };
+            state.shell.consume_menu_release = true;
+            return;
         }
         Control::ShadeBrightness(value) => {
             if state.shell.brightness_available {

@@ -43,21 +43,29 @@ pub struct Shell {
     pub launcher_query: String,
     pub launcher_selection: Option<usize>,
     filtered: std::cell::OnceCell<std::rc::Rc<[SearchItem]>>,
-    search_windows: Vec<(Window, String)>,
+    search_windows: Vec<search::SearchWindow>,
+    search_scope: Scope,
+    pub press_search: Option<LauncherHit>,
+    hover_result: Option<usize>,
+    search_rows: HashMap<usize, Piece>,
     search_source: Option<std::rc::Weak<[DockItem]>>,
     pub(crate) dock_items: std::cell::OnceCell<std::rc::Rc<[DockItem]>>,
     pub brightness_open: bool,
     desktop_tiles: [Option<(u64, MemoryRenderBuffer)>; 6],
-    status_revision: u64,
+    pub(crate) status_revision: u64,
     pub sound: crate::system::audio::Snapshot,
     pub player: Option<crate::system::media::Player>,
     player_layer: LayerCache,
-    media_revision: u64,
+    pub(crate) media_revision: u64,
+    pub(crate) notice_drag: Option<(u32, u64, f32)>,
     pub system_status: crate::system::Status,
     pub notifications: crate::notifications::Snapshot,
     pub notifications_open: bool,
+    launch_error: Option<launch_error::LaunchError>,
     statusbar_cache: LayerCache,
     navigation_handle: LayerCache,
+    pub(crate) navigation_pressed: Option<SystemKey>,
+    pub(crate) navigation_hover: Option<SystemKey>,
     pub shade_scroll: f32,
     shade_scroll_motion: Spring,
     shade_scroll_target: f32,
@@ -87,14 +95,17 @@ pub struct Shell {
     wallpaper: Option<WallpaperEntry>,
     topbar_cache: Vec<Piece>,
     dock_cache: Vec<Piece>,
-    decor_cache: HashMap<Window, Vec<DecorEntry>>,
+    decor_cache: HashMap<Window, DecorEntry>,
     /// Cached full-screen content layer of the launcher overlay, keyed by what
     /// it shows; the open/close transform is applied by the GPU.
     launcher_layer: LayerCache,
+    drawer: android::Drawer,
     launcher_scrollbar: LayerCache,
     app_tiles: HashMap<String, Vec<Piece>>,
     /// Cached quick-settings sheet content (settled state only).
     qs_layer: LayerCache,
+    shade_levels: LayerCache,
+    pub volume_preview: Option<u8>,
     shade_backdrop: LayerCache,
     shade_surface: LayerCache,
     notice_layer: LayerCache,
@@ -158,9 +169,14 @@ pub struct Shell {
     swatches_light: Option<[(Color, Color, Color); 9]>,
 }
 
+mod android;
+use android::text as ui;
 mod app_identity;
 mod app_menu;
+mod switcher;
+pub(crate) use switcher::{SwitchItem, SwitchLayout};
 mod brightness;
+mod catalog;
 mod cursor;
 mod decoration;
 mod decoration_controls;
@@ -173,11 +189,12 @@ mod dock_motion;
 mod feedback;
 mod launcher;
 mod search;
-pub use search::SearchItem;
+pub use search::{Scope, SearchItem};
 mod launcher_scroll;
 mod layout;
 mod model;
 mod pinning;
+mod search_paint;
 pub use app_menu::AppMenu;
 mod connections;
 mod motion;
@@ -212,9 +229,13 @@ mod home;
 pub use home::{home_layout, HomeHit};
 
 pub(crate) mod android_shade;
+mod shade_controls;
 pub use android_shade::{shade_brightness_hit, shade_brightness_value, shade_page_button};
+pub use shade_controls::{shade_header_button, shade_volume_hit, shade_volume_value, LevelHit};
 mod navigation;
 pub use navigation::*;
+mod system_bar;
+pub use system_bar::*;
 
 mod overview;
 pub use overview::recent_action_rects;
@@ -226,6 +247,7 @@ mod previews;
 
 mod statusbar;
 pub use statusbar::*;
+mod launch_error;
 mod media;
 mod notifications;
 pub use notifications::NotificationHit;

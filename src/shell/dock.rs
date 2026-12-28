@@ -24,6 +24,7 @@ impl Shell {
             .i32(rect.w.round() as i32)
             .bool(self.home_taskbar)
             .bool(self.home_active)
+            .u32(self.calendar.now.day)
             .i32(self.hover_dock.map_or(-1, |i| i as i32));
         for item in items {
             match item {
@@ -62,7 +63,7 @@ impl Shell {
             let key = PressKey::Dock(i);
             let scale = self.press_scale(key);
 
-            if tablet_mode() {
+            if tablet_mode() && !android_mode() {
                 s.circle(
                     cx,
                     cy,
@@ -72,6 +73,30 @@ impl Shell {
             }
             let artwork_scale = if tablet_mode() { 0.82 } else { 1.0 };
             match item {
+                DockItem::Launcher if android_mode() => {
+                    let r = icon_size * scale / 2.;
+                    s.circle(cx, cy, r, theme.primary);
+                    for i in -1..=1 {
+                        for j in -1..=1 {
+                            s.circle(
+                                cx + i as f32 * r * 0.36,
+                                cy + j as f32 * r * 0.36,
+                                r * 0.095,
+                                theme.on_primary,
+                            );
+                        }
+                    }
+                }
+                DockItem::Launch(app) if android_mode() => {
+                    self.adaptive_icon(
+                        &mut s,
+                        fonts,
+                        theme,
+                        &app.icon,
+                        (cx, cy),
+                        icon_size * scale,
+                    );
+                }
                 DockItem::Launcher => {
                     s.circle(cx, cy, icon_size / 2.0 * scale, theme.primary_container);
                     fonts.draw_icon_centered(
@@ -106,41 +131,46 @@ impl Shell {
                     let icon = config::icon_for_key(k);
                     let active = focused == Some(window);
                     let (fill, on) = app_colors(theme, k);
-                    if self.app_icons.get(k).is_none() {
-                        s.circle(cx, cy, icon_size / 2.0 * scale, fill);
-                    }
-                    if active {
-                        let w = icon_size * scale;
-                        let h = icon_size * scale;
-                        s.fill_round_rect(
-                            cx - w / 2.0,
-                            cy - h / 2.0,
-                            w,
-                            h,
-                            if tablet_mode() {
-                                w / 2.0
-                            } else {
-                                design.shape.large
-                            },
-                            theme.primary_container,
-                        );
-                    }
-                    if !self
-                        .app_icon(k)
-                        .paint(&mut s, (cx, cy), icon_size * scale * artwork_scale)
-                    {
-                        fonts.draw_icon_centered(
+                    if android_mode() {
+                        self.adaptive_icon(&mut s, fonts, theme, k, (cx, cy), icon_size * scale);
+                    } else {
+                        if self.app_icons.get(k).is_none() {
+                            s.circle(cx, cy, icon_size / 2.0 * scale, fill);
+                        }
+                        if active {
+                            let w = icon_size * scale;
+                            let h = icon_size * scale;
+                            s.fill_round_rect(
+                                cx - w / 2.0,
+                                cy - h / 2.0,
+                                w,
+                                h,
+                                if tablet_mode() {
+                                    w / 2.0
+                                } else {
+                                    design.shape.large
+                                },
+                                theme.primary_container,
+                            );
+                        }
+                        if !self.app_icon(k).paint(
                             &mut s,
-                            cx,
-                            cy,
-                            icon,
-                            design.dock.glyph_size * scale * unit,
-                            if active {
-                                theme.on_primary_container
-                            } else {
-                                on
-                            },
-                        );
+                            (cx, cy),
+                            icon_size * scale * artwork_scale,
+                        ) {
+                            fonts.draw_icon_centered(
+                                &mut s,
+                                cx,
+                                cy,
+                                icon,
+                                design.dock.glyph_size * scale * unit,
+                                if active {
+                                    theme.on_primary_container
+                                } else {
+                                    on
+                                },
+                            );
+                        }
                     }
                     // Indicator dot for running apps.
                     s.fill_round_rect(

@@ -73,6 +73,7 @@ pub enum Interaction {
         window: Window,
         start_pointer: Point<f64, Logical>,
         start_location: Point<i32, Logical>,
+        dragging: bool,
     },
     Resize {
         button: u32,
@@ -84,13 +85,20 @@ pub enum Interaction {
     /// Dragging the brightness slider in the top-bar popup.
     Brightness,
     ShadeBrightness,
+    ShadeVolume {
+        sink: String,
+        mute: Option<bool>,
+    },
 }
 
 impl Interaction {
     pub fn button(&self) -> Option<u32> {
         match self {
             Self::Move { button, .. } | Self::Resize { button, .. } => Some(*button),
-            Self::Brightness | Self::ShadeBrightness | Self::SplitDivider => Some(0x110),
+            Self::Brightness
+            | Self::ShadeBrightness
+            | Self::ShadeVolume { .. }
+            | Self::SplitDivider => Some(0x110),
             Self::None => None,
         }
     }
@@ -102,6 +110,7 @@ impl Interaction {
             Interaction::None
             | Interaction::Brightness
             | Interaction::ShadeBrightness
+            | Interaction::ShadeVolume { .. }
             | Interaction::SplitDivider => None,
         }
     }
@@ -137,8 +146,11 @@ pub struct State {
     retired_dmabuf_globals: Vec<DmabufGlobal>,
     pub windows: WindowManager,
     pub overview: overview::Overview,
+    pub(crate) switcher: Option<crate::input::switcher::Switcher>,
+    pub catalog: Option<crate::app::catalog::Catalog>,
     pub services: crate::system::Services,
     pub notifications: crate::notifications::Notifications,
+    pub launches: crate::input::Launches,
     pub shortcut_drag: Option<crate::input::ShortcutDrag>,
     pub split: Option<split::Split>,
     pub display: DisplayModel,
@@ -203,6 +215,7 @@ mod metadata;
 mod mode_transition;
 mod output;
 mod popups;
+mod window_drag;
 mod window_modes;
 use metadata::default_meta;
 mod protocol;

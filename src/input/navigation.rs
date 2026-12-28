@@ -2,7 +2,10 @@
 use super::*;
 /// Return false on the workspace so applications still receive Back and Escape.
 pub(super) fn back(state: &mut State) -> bool {
-    if state.shell.app_menu.is_some() {
+    if matches!(state.interaction, Interaction::ShadeVolume { .. }) {
+        state.finish_interaction(BTN_LEFT);
+        state.shell.consume_menu_release = true;
+    } else if state.shell.app_menu.is_some() {
         state.shell.close_app_menu();
     } else if state.shell.power_open {
         state.shell.set_power_open(false);
@@ -12,11 +15,15 @@ pub(super) fn back(state: &mut State) -> bool {
         state.finish_interaction(BTN_LEFT);
         state.shell.set_brightness_open(false);
     } else if state.overview.open {
-        if state.overview.pending_split.take().is_none() {
+        if !state.overview.cancel_split_choice() {
             state.overview.close(state.shell.reduce_motion);
         }
     } else if state.shell.launcher_open {
-        close_launcher(state);
+        if state.shell.launcher_query.is_empty() && state.shell.grid_visible() {
+            close_launcher(state);
+        } else {
+            state.shell.clear_launcher_query();
+        }
     } else if state.shell.quick_settings_open {
         if state.shell.notifications_open
             || state.shell.connection_page.is_some()
@@ -100,7 +107,7 @@ pub(super) fn connect(state: &mut State, index: usize) {
 pub(super) fn connection_settings(state: &mut State) {
     if state.shell.connection_page == Some(QuickAction::Sound) {
         state.shell.set_quick_settings_open(false);
-        crate::app::settings::open(true);
+        crate::app::settings::open(state, true);
         return;
     }
     let wifi = state.shell.connection_page == Some(QuickAction::Wifi);
@@ -112,7 +119,14 @@ pub(super) fn connection_settings(state: &mut State) {
     let available = program_available(program);
     state.shell.set_quick_settings_open(false);
     if available {
-        spawn_program(&[program.into()]);
+        state.launches.spawn_program(
+            &[program.into()],
+            if wifi {
+                "Wi-Fi settings"
+            } else {
+                "Bluetooth settings"
+            },
+        );
     } else if wifi && program_available("nmtui") {
         let entry = config::AppEntry {
             name: "Network connections".into(),
@@ -120,9 +134,14 @@ pub(super) fn connection_settings(state: &mut State) {
             icon: "wifi".into(),
             terminal: true,
             actions: Default::default(),
+            search_terms: Default::default(),
+            desktop_id: None,
             desktop_file: None,
         };
-        spawn_program(&entry.command_in_terminal(&state.shell.terminal));
+        state.launches.spawn_program(
+            &entry.command_in_terminal(&state.shell.terminal),
+            &entry.name,
+        );
     } else {
         state.services.status.error = Some(
             if wifi {
@@ -169,6 +188,38 @@ pub(super) fn status_action(state: &mut State, action: shell::StatusAction) {
                 || state.shell.connection_page.is_some()
                 || state.shell.appearance_page;
             open_shade(state, open);
+        }
+    }
+}
+
+/// A Back button has no physical key release. Dispatch a paired Escape to
+/// the focused client only after the shell has declined the action.
+pub(super) fn system(state: &mut State, key: shell::SystemKey, time: u32) {
+    match key {
+        shell::SystemKey::Home => perform(state, shell::NavAction::Home),
+        shell::SystemKey::Recents => perform(state, shell::NavAction::Overview),
+        shell::SystemKey::Back => {
+            if back(state) {
+                return;
+            }
+            let keyboard = state.keyboard.clone();
+            let escape = smithay::input::keyboard::Keycode::from(9u32);
+            let mods = keyboard.modifier_state();
+            if keyboard.current_focus().is_none()
+                || keyboard.pressed_keys().contains(&escape)
+                || mods.ctrl
+                || mods.alt
+                || mods.logo
+                || mods.shift
+            {
+                return;
+            }
+            for event in [KeyState::Pressed, KeyState::Released] {
+                let serial = state.next_serial();
+                keyboard.input::<(), _>(state, escape, event, serial, time, |_, _, _| {
+                    FilterResult::Forward
+                });
+            }
         }
     }
 }

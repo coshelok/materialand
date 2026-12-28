@@ -7,10 +7,12 @@ impl Shell {
         self.home.pressed = None;
         self.press.clear();
         self.press_top = None;
+        self.navigation_pressed = None;
         self.press_dock = None;
         self.press_tile = None;
         self.press_chip = None;
         self.press_launch = None;
+        self.press_search = None;
         self.press_power = None;
         self.calendar.pressed = None;
     }

@@ -202,19 +202,32 @@ impl Shell {
             String::new()
         };
         let page_width = if page.is_empty() { 0. } else { 96. };
+        let logo = if android_mode() && rect.w > 270. {
+            self.adaptive_icon(
+                &mut surface,
+                fonts,
+                theme,
+                &menu.app.icon,
+                (design.shadow.padding + 34., design.shadow.padding + 28.),
+                36.,
+            );
+            42.
+        } else {
+            0.
+        };
         let title = fit_text(
             fonts,
             material::title(),
             if menu.error {
-                "Could not save changes"
+                ui("Could not save changes", "Не удалось сохранить")
             } else {
                 &menu.app.name
             },
-            (rect.w - 2.0 * design.app_menu.title_x - page_width).max(1.),
+            (rect.w - 2.0 * design.app_menu.title_x - page_width - logo).max(1.),
         );
         fonts.draw_text_role(
             &mut surface,
-            design.shadow.padding + design.app_menu.title_x,
+            design.shadow.padding + design.app_menu.title_x + logo,
             design.shadow.padding + design.app_menu.title_y,
             material::title(),
             &title,
@@ -249,7 +262,7 @@ impl Shell {
                 0 if self.is_pinned(&menu.app) => (
                     "remove",
                     if tablet_mode() || smart_dock() {
-                        "Unpin from taskbar"
+                        ui("Unpin from taskbar", "Открепить от панели")
                     } else {
                         "Unpin from dock"
                     },
@@ -257,13 +270,15 @@ impl Shell {
                 0 => (
                     "add",
                     if tablet_mode() || smart_dock() {
-                        "Pin to taskbar"
+                        ui("Pin to taskbar", "Закрепить на панели")
                     } else {
                         "Pin to dock"
                     },
                 ),
-                1 if self.is_on_home(&menu.app) => ("home", "Remove from home"),
-                1 => ("home", "Add to home screen"),
+                1 if self.is_on_home(&menu.app) => {
+                    ("home", ui("Remove from home", "Убрать с главного экрана"))
+                }
+                1 => ("home", ui("Add to home screen", "На главный экран")),
                 n => {
                     if let Some(action) = menu.app.actions.get(n - 2) {
                         ("launch", action.name.as_str())
@@ -272,7 +287,7 @@ impl Shell {
                         (
                             "web_asset",
                             if title.is_empty() {
-                                "Untitled window"
+                                ui("Untitled window", "Окно без названия")
                             } else {
                                 title.as_str()
                             },

@@ -38,7 +38,7 @@ impl Shell {
 
         // Content layer: laid out at its final geometry, cached across frames.
         let layer_key = self.launcher_layer_key(win_w, win_h, theme);
-        if !self.launcher_layer.select(layer_key) {
+        if (!android_mode() || mask.is_some()) && !self.launcher_layer.select(layer_key) {
             let mut layer = Surface::new(
                 (card.w + 2.0 * pad).ceil() as u32,
                 (card.h + 2.0 * pad).ceil() as u32,
@@ -58,41 +58,44 @@ impl Shell {
         let sx = (anim.w / card.w).clamp(0.01, design.motion.overshoot_limit);
         let sy = (anim.h / card.h).clamp(0.01, design.motion.overshoot_limit);
 
+        let layout = self.result_layout(win_w, win_h);
+        let viewport = layout.viewport;
+        let filtered = self.search_results();
+        let scroll = self.launcher_scroll();
+        let visible = layout.visible(scroll, filtered.len());
+        let selected = if layout.grid {
+            self.launcher_selection
+        } else {
+            Some(self.selected_result(win_w, win_h))
+        };
+        self.search_rows.retain(|slot, _| {
+            visible.contains(slot)
+                && (!layout.grid || Some(*slot) == selected || Some(*slot) == self.hover_result)
+        });
+
         if let Some(mask) = mask {
             // Radial reveal: the circular clip is applied on the CPU, so the
             // card and the press pieces are composited into one surface first.
             let cached = self.launcher_layer.as_ref().expect("just cached");
             let mut content = cached.surface.duplicate();
-            let viewport = launcher_viewport(win_w, win_h);
             let mut grid = Surface::new(viewport.w.ceil() as u32, viewport.h.ceil() as u32);
-            let mut origin = launcher_grid_origin(win_w, win_h);
-            origin.1 -= self.launcher_scroll();
-            for (slot, idx) in self.search_results().iter().copied().enumerate() {
-                let (x, y) = launcher_tile_pos(origin, slot, launcher_columns(card.w));
-                if y >= viewport.bottom() {
-                    break;
-                }
-                if y + design.launcher.tile_size <= viewport.y {
-                    continue;
-                }
-                if self.launcher_selection == Some(slot) {
-                    grid.fill_round_rect(
-                        x - viewport.x,
-                        y - viewport.y,
-                        design.launcher.tile_size,
-                        design.launcher.tile_size,
-                        design.shape.large,
-                        Theme::with_alpha(theme.primary, 0.16),
-                    );
-                }
+            for slot in visible {
+                let r = layout.rect(slot, scroll);
+                let mut tile = Surface::new(r.w.ceil() as u32, r.h.ceil() as u32);
                 self.draw_result(
-                    &mut grid,
+                    &mut tile,
                     fonts,
                     theme,
-                    idx,
-                    x - viewport.x,
-                    y - viewport.y,
-                    1.0,
+                    filtered[slot],
+                    self.highlight(slot, selected),
+                    layout,
+                    1.,
+                );
+                grid.blit(
+                    &tile,
+                    SkTransform::from_translate(r.x - viewport.x, r.y - viewport.y),
+                    1.,
+                    None,
                 );
             }
             content.blit(
@@ -142,7 +145,9 @@ impl Shell {
                 design.launcher.scrim_alpha * crate::motion::smooth_opacity(p),
             ));
         }
-        {
+        if android_mode() {
+            self.drawer_surfaces(&mut pieces, theme, fonts, card, anim, layer_key);
+        } else {
             let layer = self.launcher_layer.as_ref().expect("just cached");
             let layer_w = layer.surface.width() as f32;
             let layer_h = layer.surface.pixmap.height() as f32;
@@ -160,26 +165,19 @@ impl Shell {
                 content_alpha,
             ));
         }
-        let viewport = launcher_viewport(win_w, win_h);
-        let cols = launcher_columns(card.w);
-        let mut origin = launcher_grid_origin(win_w, win_h);
-        origin.1 -= self.launcher_scroll();
-        let filtered = self.search_results();
-        for (slot, idx) in filtered.iter().copied().enumerate() {
-            let (x, y) = launcher_tile_pos(origin, slot, cols);
-            if y >= viewport.bottom() {
-                break;
-            }
-            if y + design.launcher.tile_size <= viewport.y {
+        for slot in visible {
+            let tile = layout.rect(slot, scroll);
+            if tile.bottom() <= viewport.y {
                 continue;
             }
-            let buffer = self.result_tile(fonts, theme, idx, slot);
-            let tile = RectF {
-                x,
-                y,
-                w: design.launcher.tile_size,
-                h: design.launcher.tile_size,
-            };
+            let buffer = self.result_tile(
+                fonts,
+                theme,
+                filtered[slot],
+                slot,
+                self.highlight(slot, selected),
+                layout,
+            );
             if let Some(layer) = LayerFrame::clipped(
                 buffer,
                 tile,
@@ -209,8 +207,8 @@ impl Shell {
                 content_alpha,
             ));
         }
-        let max = launcher_scroll_max(win_w, win_h, filtered.len());
-        if max > 0.0 {
+        let max = layout.scroll_max(filtered.len());
+        if max > 0.0 && self.alphabet_rect(win_w, win_h).is_none() {
             let thumb = (viewport.h * viewport.h / (viewport.h + max))
                 .max(design.launcher.scrollbar_min_height)
                 .min(viewport.h);
@@ -257,7 +255,7 @@ impl Shell {
                 content_alpha,
             ));
         }
-        if tablet_mode() && design.launcher.fullscreen {
+        if !android_mode() && tablet_mode() && design.launcher.fullscreen {
             let scrim_count = usize::from(p > 0.001);
             for (piece, _) in pieces.iter_mut().skip(scrim_count) {
                 piece.rounded = Some(RoundedClip {
@@ -269,11 +267,18 @@ impl Shell {
         OverlayFrame { pieces }
     }
     pub(super) fn launcher_layer_key(&self, win_w: f32, win_h: f32, theme: &Theme) -> u64 {
-        // A shell owns one immutable desktop-entry catalogue for its lifetime.
         KeyHash::new()
             .i32(win_w.round() as i32)
             .i32(win_h.round() as i32)
             .u64(theme.cache_key())
+            .u64(self.scope() as u64)
+            .u64(match self.press_search {
+                Some(LauncherHit::Scope(scope)) => scope as u64 + 1,
+                Some(LauncherHit::Clear) => 5,
+                Some(LauncherHit::Dismiss) => 6,
+                Some(LauncherHit::Settings) => 7,
+                _ => 0,
+            })
             .str(&self.launcher_query)
             .bool(self.search_results().is_empty())
             .finish()
@@ -294,6 +299,11 @@ impl Shell {
         let ox = card.x - pad;
         let oy = card.y - pad;
         let fullscreen = tablet_mode() && design.launcher.fullscreen;
+        if android_mode() {
+            layer.clear(theme.surface_container_low);
+            self.paint_search_header(layer, fonts, theme, (win_w, win_h), (ox, oy));
+            return;
+        }
         if !fullscreen {
             layer.shadow_round_rect(
                 pad,
@@ -324,90 +334,7 @@ impl Shell {
             );
         }
 
-        // Search pill.
-        let sp = search_rect(win_w, win_h);
-        let spx = sp.x - ox;
-        let spy = sp.y - oy;
-        layer.fill_round_rect(
-            spx,
-            spy,
-            sp.w,
-            sp.h,
-            sp.h / 2.0,
-            theme.surface_container_high,
-        );
-        fonts.draw_icon_centered(
-            layer,
-            spx + design.launcher.search_icon_x,
-            spy + sp.h / 2.0,
-            "search",
-            design.launcher.search_icon_size,
-            theme.on_surface_variant,
-        );
-        let query = if self.launcher_query.is_empty() {
-            "Search apps, windows and settings"
-        } else {
-            &self.launcher_query
-        };
-        let search_style = if tablet_mode() {
-            TextStyle {
-                size: 20.0,
-                line_height: 28.0,
-                ..TextStyle::body_large()
-            }
-        } else {
-            TextStyle::body_large()
-        };
-        let query = fit_text(
-            fonts,
-            search_style,
-            query,
-            (sp.w - design.launcher.search_label_x - design.launcher.search_icon_x).max(1.0),
-        );
-        fonts.draw_text_role(
-            layer,
-            spx + design.launcher.search_label_x,
-            spy + sp.h / 2.0 - search_style.line_height / 2.0,
-            search_style,
-            &query,
-            if self.launcher_query.is_empty() {
-                theme.on_surface_variant
-            } else {
-                theme.on_surface
-            },
-        );
-
-        let section_x = if fullscreen {
-            launcher_viewport(win_w, win_h).x - ox
-        } else {
-            spx + design.launcher.section_label_x
-        };
-        fonts.draw_text_role(
-            layer,
-            section_x,
-            spy + sp.h + design.launcher.section_label_y,
-            material::title(),
-            if self.launcher_query.is_empty() {
-                "All apps"
-            } else {
-                "Search results"
-            },
-            theme.on_surface_variant,
-        );
-        let filtered = self.search_results();
-        if filtered.is_empty() {
-            let msg = "No results";
-            let msg_style = TextStyle::body_large();
-            let mw = fonts.text_width_styled(msg_style, msg);
-            fonts.draw_text_role(
-                layer,
-                card.x - ox + card.w / 2.0 - mw / 2.0,
-                card.y - oy + design.launcher.empty_label_y,
-                msg_style,
-                msg,
-                theme.on_surface_variant,
-            );
-        }
+        self.paint_search_header(layer, fonts, theme, (win_w, win_h), (ox, oy));
     }
     pub(super) fn launcher_press_surfaces(
         &self,
@@ -421,13 +348,10 @@ impl Shell {
         if self.press.is_empty() {
             return out;
         }
-        let card = launcher_card(win_w, win_h);
-        let cols = launcher_columns(card.w);
-        let mut origin = launcher_grid_origin(win_w, win_h);
-        origin.1 -= self.launcher_scroll();
-        let viewport = launcher_viewport(win_w, win_h);
+        let layout = self.result_layout(win_w, win_h);
+        let viewport = layout.viewport;
         let filtered = self.search_results();
-        for (slot, &idx) in filtered.iter().enumerate() {
+        for slot in layout.visible(self.launcher_scroll(), filtered.len()) {
             let key = PressKey::Launcher(slot);
             let Some(anim) = self.press.get(&key) else {
                 continue;
@@ -436,37 +360,25 @@ impl Shell {
             if !anim.pressed && !ripple_active && anim.scale.settled() {
                 continue;
             }
-            let (tx, ty) = launcher_tile_pos(origin, slot, cols);
-            if ty >= viewport.bottom() {
-                break;
-            }
-            if ty + design.launcher.tile_size <= viewport.y {
-                continue;
-            }
-            let mut s = Surface::new(
-                design.launcher.tile_size as u32,
-                design.launcher.tile_size as u32,
-            );
-            // Erase the resting tile underneath before drawing the squeezed one.
+            let rect = layout.rect(slot, self.launcher_scroll());
+            let (tx, ty) = (rect.x, rect.y);
+            let mut s = Surface::new(rect.w.ceil() as u32, rect.h.ceil() as u32);
             s.clear(theme.surface_container_low);
-            let scale = anim.scale.value();
-            self.draw_result(&mut s, fonts, theme, idx, 0.0, 0.0, scale);
-            let clip = round_rect_path(
-                0.0,
-                0.0,
-                design.launcher.tile_size,
-                design.launcher.tile_size,
-                design.shape.large,
+            self.draw_result(
+                &mut s,
+                fonts,
+                theme,
+                filtered[slot],
+                search_paint::Highlight::Selected,
+                layout,
+                anim.scale.value(),
             );
+            let clip = round_rect_path(0., 0., rect.w, rect.h, design.shape.large);
             self.draw_ripple(&mut s, key, &clip, theme.on_surface);
             let left = (viewport.x - tx).max(0.0).ceil();
             let top = (viewport.y - ty).max(0.0).ceil();
-            let right = (viewport.right() - tx)
-                .min(design.launcher.tile_size)
-                .floor();
-            let bottom = (viewport.bottom() - ty)
-                .min(design.launcher.tile_size)
-                .floor();
+            let right = (viewport.right() - tx).min(rect.w).floor();
+            let bottom = (viewport.bottom() - ty).min(rect.h).floor();
             if right <= left || bottom <= top {
                 continue;
             }

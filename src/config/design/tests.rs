@@ -407,9 +407,9 @@ fn migration_keeps_an_exact_backup_and_runs_only_once() {
     let old = "# personal preferences\nschema_version = 1\n[navigation]\nmode = 'tablet'\n[dock]\ngap = 14\n";
     fixture.write(old);
     let first = load_or_create(&fixture.path()).unwrap();
-    assert_eq!(first.navigation.mode, "smart_dock");
+    assert_eq!(first.navigation.mode, "android");
     assert_eq!(first.dock.gap, 14.0);
-    let backup = fixture.path().with_file_name("config.toml.pre-smart-dock");
+    let backup = fixture.path().with_file_name("config.toml.pre-android");
     assert_eq!(fs::read_to_string(&backup).unwrap(), old);
     let next = "schema_version = 2\n[navigation]\nmode = 'tablet'\n";
     fixture.write(next);
@@ -477,4 +477,44 @@ fn smart_dock_tiles_are_an_ordered_nonempty_subset() {
         parse_document(&doc).unwrap().smart_dock.tiles,
         [QuickAction::Wifi, QuickAction::Sound]
     );
+}
+
+#[test]
+fn android_is_default_and_only_upgrades_the_generated_smart_dock_layout() {
+    let fixture = Fixture::new();
+    let mut defaults = load_or_create(&fixture.path()).unwrap();
+    assert_eq!(defaults.navigation.mode, "android");
+    assert_eq!(defaults.schema_version, 3);
+    defaults.apply_visual_profile();
+    assert!(defaults.launcher.fullscreen && defaults.shade.fullscreen);
+    assert!(defaults.dock.margin >= 48.);
+    let previous = "schema_version = 2\n[navigation]\nmode = 'smart_dock' # old layout\nvisual_profile = 'pixel_tablet_2025'\n[appearance]\nreduce_motion = true\n";
+    fixture.write(previous);
+    let next = load_or_create(&fixture.path()).unwrap();
+    assert_eq!(next.navigation.mode, "android");
+    assert!(next.appearance.reduce_motion);
+    assert_eq!(
+        fs::read_to_string(fixture.path().with_file_name("config.toml.pre-android")).unwrap(),
+        previous
+    );
+    let saved = fs::read_to_string(fixture.path()).unwrap();
+    assert!(saved.contains("# old layout"));
+    assert_eq!(load_or_create(&fixture.path()).unwrap(), next);
+    for legacy in [
+        "schema_version = 2\n[navigation]\nmode = 'smart_dock'\n".to_string(),
+        previous.replace("pixel_tablet_2025", "custom"),
+        previous.replace("schema_version = 2", "schema_version = 3"),
+    ] {
+        fixture.write(&legacy);
+        assert_eq!(
+            load_or_create(&fixture.path()).unwrap().navigation.mode,
+            "smart_dock"
+        );
+        assert_eq!(fs::read_to_string(fixture.path()).unwrap(), legacy);
+    }
+    for key in ["navigation", "wallpaper", "clock", "language"] {
+        let mut bad = super::document::startup_defaults();
+        bad["android"][key] = toml_edit::value("invalid");
+        assert!(parse_document(&bad).is_err());
+    }
 }

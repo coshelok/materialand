@@ -20,6 +20,22 @@ pub fn on_pointer_motion(state: &mut State, location: Point<f64, Logical>, time:
             .clamp(0.0, f64::from((state.display.size.h - 1).max(0))),
     ));
     state.cursor = location;
+    if let Some(switcher) = &mut state.switcher {
+        switcher.hover = switcher.hit(state.display.size, location);
+        return;
+    }
+    if state.shell.launcher_open && state.shell.press_search == Some(LauncherHit::Alphabet) {
+        let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
+        let local = state
+            .shell
+            .launcher_placement(w, h, state.shell.launcher_progress())
+            .unmap(location);
+        state.shell.follow_alphabet(w, h, local);
+        return;
+    }
+    if super::gestures::direct::motion(state, time) {
+        return;
+    }
     super::decorations::update_hover(state);
     if super::shortcut_drag::motion(state, location) {
         return;
@@ -59,19 +75,8 @@ pub fn on_pointer_motion(state: &mut State, location: Point<f64, Logical>, time:
         None
     });
     match state.interaction.clone() {
-        Interaction::Move {
-            button: _,
-            window,
-            start_pointer,
-            start_location,
-        } => {
-            let delta = (location - start_pointer).to_i32_round();
-            state.windows.space.map_element(
-                window.clone(),
-                state.reachable_window_location(&window, start_location + delta),
-                false,
-            );
-            state.windows.space.refresh();
+        Interaction::Move { .. } => {
+            state.drag_window(location);
             return;
         }
         Interaction::Resize {
@@ -105,6 +110,13 @@ pub fn on_pointer_motion(state: &mut State, location: Point<f64, Logical>, time:
             }
             return;
         }
+        Interaction::ShadeVolume { mute, .. } => {
+            if mute.is_none() && state.shell.volume_preview.is_some() {
+                state.shell.volume_preview =
+                    Some(shell::shade_volume_value(w, h, location.x as f32));
+            }
+            return;
+        }
         Interaction::ShadeBrightness => {
             let local = state
                 .shell
@@ -133,7 +145,7 @@ pub fn on_pointer_motion(state: &mut State, location: Point<f64, Logical>, time:
     }
     refresh_focus(state, time);
 }
-fn refresh_focus(state: &mut State, time: u32) {
+pub(super) fn refresh_focus(state: &mut State, time: u32) {
     let focus = match target(state, state.cursor) {
         Target::Window(WindowHit::Client {
             surface, origin, ..
@@ -150,20 +162,74 @@ fn refresh_focus(state: &mut State, time: u32) {
     pointer.frame(state);
 }
 pub fn on_pointer_button<B: InputBackend, E: PointerButtonEvent<B>>(state: &mut State, event: &E) {
-    let button = event.button_code();
-    let pressed = event.state() == ButtonState::Pressed;
+    pointer_button(
+        state,
+        event.button_code(),
+        event.state() == ButtonState::Pressed,
+        event.time_msec(),
+    );
+}
+
+fn release_volume(state: &mut State) {
+    use crate::system::audio::Adjustment;
+    let Interaction::ShadeVolume { sink, mute } = &state.interaction else {
+        return;
+    };
+    if !shell::android_mode()
+        || !state.shell.quick_settings_open
+        || state.shell.connection_page.is_some()
+        || state.shell.appearance_page
+        || (state.shell.notifications_open && !shell::shade_split(state.display.size.w as f32))
+        || state.shell.power_open
+        || state.shell.calendar.open
+    {
+        return;
+    }
+    let change = if let Some(value) = *mute {
+        if !matches!(
+            target(state, state.cursor),
+            Target::Shell(super::target::Control::Volume(shell::LevelHit::Mute))
+        ) {
+            return;
+        }
+        Adjustment::Mute(value)
+    } else if let Some(value) = state.shell.volume_preview {
+        Adjustment::Level(value)
+    } else {
+        return;
+    };
+    if state
+        .services
+        .audio
+        .adjust(sink, change, &mut state.shell.sound)
+    {
+        state.shell.invalidate_sound_page();
+    }
+}
+
+pub(crate) fn pointer_button(state: &mut State, button: u32, pressed: bool, time: u32) {
+    if super::switcher::button(state, button, pressed) {
+        if state.switcher.is_none() && !pressed {
+            refresh_focus(state, time);
+        }
+        return;
+    }
     if pressed {
         state.super_tap.cancel();
         super::stop_touchpad_scroll(state);
         super::cancel_swipe(state);
     }
-    let time = event.time_msec();
     if !pressed {
+        if button == BTN_LEFT {
+            release_volume(state);
+        }
         state.finish_interaction(button);
         state.last_interactive_press = None;
         if state.swallowed_buttons.remove(&button) {
             if button == BTN_LEFT {
-                finish_compositor_press(state, state.cursor);
+                if !super::gestures::direct::end(state, time) {
+                    finish_compositor_press(state, state.cursor);
+                }
                 refresh_focus(state, time);
             }
             return;
@@ -187,11 +253,13 @@ pub fn on_pointer_button<B: InputBackend, E: PointerButtonEvent<B>>(state: &mut 
         return;
     }
     if !matches!(state.interaction, Interaction::None) {
+        state.shell.decoration_controls.cancel_title();
         state.swallowed_buttons.insert(button);
         return;
     }
     // An active client grab owns additional button presses as well as motion.
     if state.pointer.is_grabbed() {
+        state.shell.decoration_controls.cancel_title();
         state.forwarded_buttons.insert(button);
         let event = ButtonEvent {
             serial: state.next_serial(),
@@ -205,6 +273,9 @@ pub fn on_pointer_button<B: InputBackend, E: PointerButtonEvent<B>>(state: &mut 
         if let Some(surface) = pointer.current_focus() {
             state.record_activation_input(event.serial, &surface);
         }
+        return;
+    }
+    if super::gestures::direct::begin(state, button) {
         return;
     }
     const BTN_SIDE: u32 = 0x113;
@@ -259,7 +330,21 @@ pub fn on_pointer_button<B: InputBackend, E: PointerButtonEvent<B>>(state: &mut 
     super::target::dismiss_outside(state, state.cursor);
     let serial = state.next_serial();
     state.last_interactive_press = None;
-    match target(state, state.cursor) {
+    let target = target(state, state.cursor);
+    let title = match &target {
+        Target::Window(WindowHit::Decoration {
+            window,
+            hit: DecorHit::Move,
+            ..
+        }) if button == BTN_LEFT => Some(window),
+        _ => None,
+    };
+    let double =
+        state
+            .shell
+            .decoration_controls
+            .title_press(title, time, (state.cursor.x, state.cursor.y));
+    match target {
         Target::Window(WindowHit::Client {
             window,
             surface,
@@ -297,33 +382,24 @@ pub fn on_pointer_button<B: InputBackend, E: PointerButtonEvent<B>>(state: &mut 
             state.swallowed_buttons.insert(button);
             state.shell.cancel_window_open(&window);
         }
-        Target::Window(WindowHit::Decoration { window, geometry }) => {
+        Target::Window(WindowHit::Decoration {
+            window,
+            geometry,
+            hit,
+        }) => {
             state.swallowed_buttons.insert(button);
             if button != BTN_LEFT {
                 return;
             }
             state.windows.space.raise_element(&window, false);
             state.focus_window(Some(window.clone()), serial);
-            let hit = shell::decor_hit(&shell::decor_layout(geometry), state.cursor);
             if let Some(control) = shell::DecorButton::from_hit(hit) {
                 state.shell.decoration_controls.begin(window, control);
                 return;
             }
             match hit {
-                DecorHit::Move => {
-                    state.end_split_if_contains(&window);
-                    let geometry = state
-                        .windows
-                        .space
-                        .element_geometry(&window)
-                        .unwrap_or(geometry);
-                    state.interaction = Interaction::Move {
-                        button: BTN_LEFT,
-                        window,
-                        start_pointer: state.cursor,
-                        start_location: geometry.loc,
-                    }
-                }
+                DecorHit::Move if double => state.toggle_maximize(&window),
+                DecorHit::Move => state.begin_move(window, BTN_LEFT),
                 DecorHit::Resize(edges) => {
                     state.begin_resize(window, edges, geometry, BTN_LEFT);
                 }

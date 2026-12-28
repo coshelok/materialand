@@ -7,14 +7,19 @@
 | Input | Action |
 | --- | --- |
 | Tap `Super` (Win), or `Super+H` | Show home and minimize open windows |
-| Taskbar app-menu button or `Super+P` | Open the launcher; type to search apps, windows and settings, Enter to launch, Escape to close |
+| Taskbar app-menu button or `Super+P` | Open the [launcher](#search) and start typing |
 | Three-finger swipe up | Open the launcher; close the shade when it is open |
 | Three-finger swipe down | Open the shade; close the launcher when it is open |
 | Three-finger swipe left or right | Switch to the previous task on release |
 | Escape, keyboard Back or mouse Back | Go back one step in the shell. Applications receive the key or button when no panel is open |
 | Four-finger swipe up | Open recent apps |
 | Four-finger swipe down | Close recent apps |
+| `Alt+Tab` / `Alt+Shift+Tab` | Switch windows in recent-use order / reverse order |
 | `Super+Tab` / `Super+S` | Toggle recent apps / system shade |
+| `Super+↑` | Maximize the focused window |
+| `Super+↓` | Leave fullscreen or split, restore a maximized window, or minimize a floating one |
+| `Super+←` / `Super+→` | Choose a side for the focused window or focus that side in an existing pair |
+| `Super+Shift+←` / `Super+Shift+→` | Move the divider by 5% of the work area |
 | `Super+BackSpace` | Leave split screen and restore both windows |
 | `Super+Enter` | Open a terminal |
 | `Super+D` | Open Appearance with the system palette, or switch the local light/dark theme |
@@ -36,11 +41,43 @@ closing recent apps.
 
 ## Search
 
-Typing in the launcher searches app names, open-window titles and Settings
-pages. Results are ordered by exact, prefix and substring matches. Arrow keys
-move through them; Enter launches an app, restores and focuses a window, or
-opens the matching Settings page. Backspace deletes the last character; Escape
-or Back closes the launcher.
+Press **Super+P** to browse the app grid. **Windows** shows open and
+minimized windows in recent-use order. **Settings** lists the available
+pages. Start typing from the grid to search all three categories, or open
+Windows or Settings first to search just that category.
+
+Try `звук` for Sound or `dark theme` for Color mode. A query can combine
+words from the name and keywords in any order. Exact and prefix matches
+come first, followed by word starts, substrings, multi-word matches and
+metadata. Enter on a window restores that specific window.
+
+| Input | Result |
+| --- | --- |
+| `Tab` / `Shift+Tab` | Switch category and keep the query |
+| Arrow keys / `Page Up` / `Page Down` | Move the selection by item, row or page |
+| `Home` / `End` | Select the first or last item |
+| `Enter` | Open the selected result |
+| `Menu` / `Shift+F10` | Open an app's pin, shortcut, action and window menu |
+| `Backspace` / `Ctrl+Backspace` | Remove the last grapheme or word |
+| Clear button / `Ctrl+U` | Return to the app grid |
+| `Esc` / Back | Dismiss a context menu, return to the grid, then close the launcher |
+
+### Installed applications
+
+MateriaLand watches the XDG application directories for installs, removals
+and edits. Pins and Home shortcuts survive a missing entry and return when
+the same desktop ID reappears. If the pins file cannot be read, fix it
+and restart before changing pins.
+
+The session uses `LC_ALL`, then `LC_MESSAGES`, then `LANG` for app and action
+names. Translated apps remain searchable by their original names. The
+launcher also searches generic names, keywords, desktop IDs and executable
+names. Command arguments stay out of search. Shell labels remain in English.
+
+If a program cannot start, look for a five-second message or open the
+notification shade to see the reason. Quiet mode suppresses the popup.
+A nonzero exit or signal in the first two seconds is reported as an early
+exit. A successful handoff to an existing app and later exits stay silent.
 
 ## Gesture ownership
 
@@ -62,11 +99,43 @@ Touchpad tapping, tap-and-drag and drag lock are enabled by default in direct se
 
 Launcher and shade lists follow two-finger motion directly, then coast on release. Touch the pad again or click to stop; reduced motion disables coasting. A scroll remains attached to its original list, including the two shade columns. Home pages turn once per horizontal two-finger gesture. Native applications retain their own scrolling and inertia. These controls act at the pointer; the touchpad is not mapped to absolute screen coordinates. Nested sessions use the host's tapping/device settings and depend on which gesture events it forwards.
 
+## Switch windows
+
+Hold **Alt** and tap **Tab** to see the last few windows, including
+minimized ones. The first step selects the previous window. From Home it
+selects the most recently active one. Keep holding Alt and use Tab,
+Shift+Tab, the arrow keys or the scroll wheel. The header shows the full
+selection's title and position in the list. A small dash marks a minimized
+window. Its preview shows the last frame the app submitted.
+
+Release **Alt**, press **Enter** or click a card to switch. **Esc** or
+a click outside cancels. Selecting a preview never types Tab into the
+application. In a nested session the host may reserve Alt+Tab. Use
+**Super+Tab** for recent apps or **Super+P → Windows** to search by title.
+
 ## Recent apps and split screen
+
+For a keyboard split, open two windows and press **Super+←** to put the
+current window on the left. The overview suggests another window. Press
+**Enter** to accept, or use the arrows to pick a different partner. A
+minimized window stays minimized until selected. Use **Super+→** while
+choosing to reverse the arrangement. **Esc** first cancels the side choice,
+then closes recent apps. You can also start from a highlighted recent app.
+
+Once paired, **Super+←** and **Super+→** move focus between the panes.
+Add **Shift** to move the divider. Each app's minimum and maximum sizes
+limit how far it can move. A fixed-size dialog may be unable to share
+the screen. Pick another partner or cancel.
 
 On wide, sufficiently tall outputs, recent apps use a two-row tablet grid; compact outputs use a carousel. Scroll or use arrow keys, click a preview to restore it, and use its close button or drag it upward to close it. The card continues upward after release; once it leaves the screen, the app receives a normal close request and neighboring cards slide into the gap. A short drag returns smoothly. Applications may still ask to save work; a card returns if its app ignores or cancels closing. Click the split icon under one preview, then click another preview or its split icon to complete the pair. Click the first icon again to cancel. If the apps need more room, the first selection stays active so you can choose another app. Drag the divider or either adjacent inner window edge to resize both panes; right-click the divider or maximize either app to leave split screen.
 
 ## App shortcuts and windows
+
+Double-click a Materialand titlebar to maximize or restore its window.
+Drag the titlebar out of a maximized or split layout to float the window
+under the pointer. To resize a floating window, aim just outside a side
+or corner until the cursor changes. Apps that draw their own titlebar
+handle their own buttons and double-clicks.
 
 Right-click an app in the launcher, taskbar or home grid. The first two rows
 manage its taskbar pin and home shortcut. The following rows show the actions
@@ -93,4 +162,4 @@ stay disabled. The player is not queried while the shade is closed.
 
 ## App icons
 
-App icons come from the `Icon` field of installed `.desktop` entries, including absolute paths and installed icon themes. Home, launcher, dock, server-side titlebars and recent apps share these images; missing or unreadable icons retain their Material fallback. PNG and SVG decode directly at startup and are cached, so scrolling and animations do not reload image files. Legacy image formats use GdkPixbuf.
+App icons come from the `Icon` field of installed `.desktop` entries, including absolute paths and installed icon themes. Home, launcher, dock, server-side titlebars and recent apps share these images; missing or unreadable icons retain their Material fallback. Artwork loads in the background. A themed icon can appear while decoding. PNG and SVG decode directly and legacy formats use GdkPixbuf. An icon theme change outside the watched application folders may require a restart.

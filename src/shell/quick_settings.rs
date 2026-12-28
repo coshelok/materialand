@@ -196,7 +196,8 @@ impl Shell {
                 theme.shadow,
             );
         }
-        if !dual_column || self.connection_page.is_some() || self.appearance_page {
+        if android_mode() || !dual_column || self.connection_page.is_some() || self.appearance_page
+        {
             layer.fill_round_rect(
                 pad,
                 pad,
@@ -210,125 +211,130 @@ impl Shell {
                 theme.surface_container_low,
             );
         }
-        let clock_style = if tablet_mode()
-            && !self.notifications_open
-            && self.connection_page.is_none()
-            && !self.appearance_page
-        {
-            TextStyle {
-                size: design.shade.clock_size,
-                line_height: design.shade.clock_line_height,
-                ..TextStyle::headline_small()
-            }
+        if android_mode() {
+            self.paint_control_header(layer, fonts, theme, rect, dual_column);
         } else {
-            TextStyle::headline_small()
-        };
-        let heading = fit_text(
-            fonts,
-            clock_style,
-            if self.appearance_page {
-                "Style"
-            } else if self.notifications_open {
-                "Notifications"
-            } else if tablet_mode() && self.connection_page.is_none() {
-                &self.clock
-            } else if self.connection_page == Some(QuickAction::Wifi) {
-                "Wi-Fi"
-            } else if self.connection_page == Some(QuickAction::Bluetooth) {
-                "Bluetooth"
-            } else if self.connection_page == Some(QuickAction::Sound) {
-                "Audio output"
+            let clock_style = if tablet_mode()
+                && !self.notifications_open
+                && self.connection_page.is_none()
+                && !self.appearance_page
+            {
+                TextStyle {
+                    size: design.shade.clock_size,
+                    line_height: design.shade.clock_line_height,
+                    ..TextStyle::headline_small()
+                }
             } else {
-                "Quick settings"
-            },
-            rect.w - 2.0 * design.quick_settings.padding - 3.0 * design.shade.header_button_width,
-        );
-        fonts.draw_text_role(
-            layer,
-            pad + design.quick_settings.padding,
-            pad + design.quick_settings.title_y,
-            clock_style,
-            &heading,
-            theme.on_surface,
-        );
-        let date = self.calendar.now.date_text();
-        let subtitle_y = self.appearance_status_rect(rect, dual_column).y - rect.y;
-        let subtitle = self
-            .appearance_error
-            .as_deref()
-            .unwrap_or(if self.appearance_page {
-                "Wallpaper & style"
-            } else if self.notifications_open {
-                "App updates"
-            } else if self.connection_page == Some(QuickAction::Sound) {
-                "Choose the default playback device"
-            } else if tablet_mode() && self.connection_page.is_none() {
-                &date
-            } else {
-                "Connections, appearance & display"
-            });
-        let subtitle = fit_text(
-            fonts,
-            TextStyle::body_small(),
-            subtitle,
-            rect.w
-                - 2.0 * design.quick_settings.padding
-                - if self.appearance_error.is_some() {
-                    64.0
+                TextStyle::headline_small()
+            };
+            let heading = fit_text(
+                fonts,
+                clock_style,
+                if self.appearance_page {
+                    "Style"
+                } else if self.notifications_open {
+                    "Notifications"
+                } else if tablet_mode() && self.connection_page.is_none() {
+                    &self.clock
+                } else if self.connection_page == Some(QuickAction::Wifi) {
+                    "Wi-Fi"
+                } else if self.connection_page == Some(QuickAction::Bluetooth) {
+                    "Bluetooth"
+                } else if self.connection_page == Some(QuickAction::Sound) {
+                    "Audio output"
                 } else {
-                    0.0
+                    "Quick settings"
                 },
-        );
-        fonts.draw_text_role(
-            layer,
-            pad + design.quick_settings.padding,
-            pad + subtitle_y,
-            TextStyle::body_small(),
-            &subtitle,
-            if self.appearance_error.is_some() {
-                theme.error
-            } else {
-                theme.on_surface_variant
-            },
-        );
-        if self.appearance_error.is_some() {
+                rect.w
+                    - 2.0 * design.quick_settings.padding
+                    - 3.0 * design.shade.header_button_width,
+            );
             fonts.draw_text_role(
                 layer,
-                pad + rect.w - design.quick_settings.padding - 48.0,
+                pad + design.quick_settings.padding,
+                pad + design.quick_settings.title_y,
+                clock_style,
+                &heading,
+                theme.on_surface,
+            );
+            let date = self.calendar.now.date_text();
+            let subtitle_y = self.appearance_status_rect(rect, dual_column).y - rect.y;
+            let subtitle = self
+                .appearance_error
+                .as_deref()
+                .unwrap_or(if self.appearance_page {
+                    "Wallpaper & style"
+                } else if self.notifications_open {
+                    "App updates"
+                } else if self.connection_page == Some(QuickAction::Sound) {
+                    "Choose the default playback device"
+                } else if tablet_mode() && self.connection_page.is_none() {
+                    &date
+                } else {
+                    "Connections, appearance & display"
+                });
+            let subtitle = fit_text(
+                fonts,
+                TextStyle::body_small(),
+                subtitle,
+                rect.w
+                    - 2.0 * design.quick_settings.padding
+                    - if self.appearance_error.is_some() {
+                        64.0
+                    } else {
+                        0.0
+                    },
+            );
+            fonts.draw_text_role(
+                layer,
+                pad + design.quick_settings.padding,
                 pad + subtitle_y,
                 TextStyle::body_small(),
-                "Retry",
-                theme.primary,
+                &subtitle,
+                if self.appearance_error.is_some() {
+                    theme.error
+                } else {
+                    theme.on_surface_variant
+                },
             );
-        }
+            if self.appearance_error.is_some() {
+                fonts.draw_text_role(
+                    layer,
+                    pad + rect.w - design.quick_settings.padding - 48.0,
+                    pad + subtitle_y,
+                    TextStyle::body_small(),
+                    "Retry",
+                    theme.primary,
+                );
+            }
 
-        if self.notifications_open || self.connection_page.is_some() || self.appearance_page {
+            if self.notifications_open || self.connection_page.is_some() || self.appearance_page {
+                fonts.draw_icon_centered(
+                    layer,
+                    pad + rect.w - 2.5 * design.shade.header_button_width,
+                    pad + 32.0,
+                    "arrow_back",
+                    config::design().statusbar.icon_size,
+                    theme.on_surface,
+                );
+            }
             fonts.draw_icon_centered(
                 layer,
-                pad + rect.w - 2.5 * design.shade.header_button_width,
+                pad + rect.w - 0.5 * design.shade.header_button_width,
                 pad + 32.0,
-                "arrow_back",
-                config::design().statusbar.icon_size,
+                "power_settings_new",
+                22.0,
+                theme.on_surface,
+            );
+            fonts.draw_icon_centered(
+                layer,
+                pad + rect.w - 1.5 * design.shade.header_button_width,
+                pad + 32.0,
+                "schedule",
+                22.0,
                 theme.on_surface,
             );
         }
-        fonts.draw_icon_centered(
-            layer,
-            pad + rect.w - 0.5 * design.shade.header_button_width,
-            pad + 32.0,
-            "power_settings_new",
-            22.0,
-            theme.on_surface,
-        );
-        fonts.draw_icon_centered(
-            layer,
-            pad + rect.w - 1.5 * design.shade.header_button_width,
-            pad + 32.0,
-            "schedule",
-            22.0,
-            theme.on_surface,
-        );
-
         if separate_tiles {
             return;
         }
@@ -340,7 +346,7 @@ impl Shell {
             self.paint_connections(layer, fonts, theme, rect, pad);
             return;
         }
-        if tablet_mode() && !self.appearance_page {
+        if tablet_mode() && !android_mode() && !self.appearance_page {
             self.paint_shade_brightness(layer, fonts, theme, rect, pad, brightness);
         }
         let mut body = Surface::new(layer.pixmap.width(), layer.pixmap.height());
@@ -401,59 +407,71 @@ impl Shell {
                 let button = shade_style_button(rect);
                 let x = button.x - rect.x + pad;
                 let y = button.y - rect.y + pad - self.shade_scroll;
-                body.fill_round_rect(
-                    x,
-                    y,
-                    button.w,
-                    button.h,
-                    button.h / 2.0,
-                    theme.surface_container_high,
-                );
-                fonts.draw_icon_centered(
-                    &mut body,
-                    x + 28.0,
-                    y + button.h / 2.0,
-                    "palette",
-                    22.0,
-                    theme.on_surface_variant,
-                );
-                let label = fit_text(
-                    fonts,
-                    TextStyle {
-                        size: 20.0,
-                        line_height: 28.0,
-                        ..TextStyle::title_small()
-                    },
-                    "Wallpaper & style",
-                    button.w - 96.0,
-                );
-                fonts.draw_text_role(
-                    &mut body,
-                    x + 56.0,
-                    y + (button.h - 28.0) / 2.0,
-                    TextStyle {
-                        size: 20.0,
-                        line_height: 28.0,
-                        ..TextStyle::title_small()
-                    },
-                    &label,
-                    theme.on_surface,
-                );
-                fonts.draw_icon_centered(
-                    &mut body,
-                    x + button.w - 24.0,
-                    y + button.h / 2.0,
-                    "chevron_right",
-                    22.0,
-                    theme.on_surface_variant,
-                );
+                if android_mode() {
+                    self.paint_control_tile(
+                        &mut body,
+                        fonts,
+                        theme,
+                        RectF { x, y, ..button },
+                        None,
+                        ui("Personalize", "Оформление"),
+                        "palette",
+                    );
+                } else {
+                    body.fill_round_rect(
+                        x,
+                        y,
+                        button.w,
+                        button.h,
+                        button.h / 2.0,
+                        theme.surface_container_high,
+                    );
+                    fonts.draw_icon_centered(
+                        &mut body,
+                        x + 28.0,
+                        y + button.h / 2.0,
+                        "palette",
+                        22.0,
+                        theme.on_surface_variant,
+                    );
+                    let label = fit_text(
+                        fonts,
+                        TextStyle {
+                            size: 20.0,
+                            line_height: 28.0,
+                            ..TextStyle::title_small()
+                        },
+                        "Wallpaper & style",
+                        button.w - 96.0,
+                    );
+                    fonts.draw_text_role(
+                        &mut body,
+                        x + 56.0,
+                        y + (button.h - 28.0) / 2.0,
+                        TextStyle {
+                            size: 20.0,
+                            line_height: 28.0,
+                            ..TextStyle::title_small()
+                        },
+                        &label,
+                        theme.on_surface,
+                    );
+                    fonts.draw_icon_centered(
+                        &mut body,
+                        x + button.w - 24.0,
+                        y + button.h / 2.0,
+                        "chevron_right",
+                        22.0,
+                        theme.on_surface_variant,
+                    );
+                }
             }
         } else {
             if tablet_mode() {
                 let description = fit_text(
                     fonts,
                     TextStyle::body_large(),
-                    "Colors from your wallpaper",
+                    ui("Colors from your wallpaper", "Цвета обоев"),
                     rect.w - 2.0 * design.quick_settings.padding,
                 );
                 fonts.draw_text_role(
@@ -580,7 +598,7 @@ impl Shell {
                 )
             })
             .unwrap_or_else(|| "Battery unavailable".into());
-        if tablet_mode() && !self.appearance_page {
+        if tablet_mode() && !android_mode() && !self.appearance_page {
             fonts.draw_text_role(
                 layer,
                 pad + design.quick_settings.padding,
@@ -611,10 +629,26 @@ impl Shell {
 
 pub(super) fn tiles() -> [(&'static str, &'static str, QuickAction); 6] {
     [
-        ("settings", "Settings", QuickAction::Settings),
-        ("nightlight", "Night light", QuickAction::NightLight),
-        if smart_dock() {
-            ("volume_up", "Sound", QuickAction::Sound)
+        if android_mode() {
+            (
+                "dark_mode",
+                ui("Dark theme", "Тёмная тема"),
+                QuickAction::DarkMode,
+            )
+        } else {
+            ("settings", "Settings", QuickAction::Settings)
+        },
+        (
+            "nightlight",
+            ui("Night light", "Ночной свет"),
+            QuickAction::NightLight,
+        ),
+        if smart_dock() || android_mode() {
+            (
+                "volume_up",
+                ui("Audio output", "Аудиовыход"),
+                QuickAction::Sound,
+            )
         } else {
             ("animation", "Reduce motion", QuickAction::ReduceMotion)
         },

@@ -1,13 +1,42 @@
-//! The empty drawer is app-only. Search results use typed targets, never title strings as commands.
+//! Typed launcher destinations. Only application entries can be pinned or dragged.
 use super::*;
 use crate::{app::settings::TARGETS, desktop::State};
 use std::rc::Rc;
+use unicode_segmentation::UnicodeSegmentation;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SearchItem {
     App(usize),
     Window(usize),
     Setting(usize),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Scope {
+    #[default]
+    All,
+    Apps,
+    Windows,
+    Settings,
+}
+
+impl Scope {
+    pub(super) fn label(self) -> (&'static str, &'static str) {
+        match self {
+            Self::All => (ui("All", "Все"), "search"),
+            Self::Apps => (ui("Apps", "Приложения"), "apps"),
+            Self::Windows => (ui("Windows", "Окна"), "web_asset"),
+            Self::Settings => (ui("Settings", "Настройки"), "tune"),
+        }
+    }
+}
+
+#[derive(PartialEq)]
+pub(super) struct SearchWindow {
+    window: Window,
+    pub(super) title: String,
+    pub(super) app: String,
+    pub(super) icon: String,
 }
 
 impl State {
@@ -24,104 +53,228 @@ impl State {
         let mut windows = items
             .iter()
             .filter_map(|item| {
-                let DockItem::Focus { window, .. } = item else {
+                let DockItem::Focus {
+                    window, key, app, ..
+                } = item
+                else {
                     return None;
                 };
                 let meta = self.window_meta(window);
-                let name = if meta.title.trim().is_empty() {
-                    meta.app_id
-                } else {
-                    meta.title
-                };
-                Some((window.clone(), name))
+                let name = app
+                    .as_ref()
+                    .map(|app| app.name.clone())
+                    .unwrap_or(meta.app_id);
+                Some(SearchWindow {
+                    window: window.clone(),
+                    title: if meta.title.trim().is_empty() {
+                        name.clone()
+                    } else {
+                        meta.title
+                    },
+                    app: name,
+                    icon: key.clone(),
+                })
             })
             .collect::<Vec<_>>();
-        windows.sort_by_cached_key(|(win, _)| {
-            std::cmp::Reverse(self.windows.recent.iter().rposition(|w| w == win))
+        windows.sort_by_cached_key(|entry| {
+            std::cmp::Reverse(self.windows.recent.iter().rposition(|w| w == &entry.window))
         });
         self.shell.search_source = Some(Rc::downgrade(items));
         if self.shell.search_windows == windows {
             return false;
         }
-        self.shell.search_windows = windows;
-        if self.shell.launcher_query.is_empty() {
+        if !matches!(self.shell.scope(), Scope::All | Scope::Windows) {
+            self.shell.search_windows = windows;
             return false;
         }
-        self.shell.launcher_selection = None;
-        self.shell.filtered.take();
-        self.shell.press_launch = None;
-        self.shell
-            .press
-            .retain(|key, _| !matches!(key, PressKey::Launcher(_)));
+        // A player or terminal can change its title while the user is
+        // navigating. Follow the selected window across changes in MRU order.
+        let selected = self.shell.selected_item().and_then(|item| match item {
+            SearchItem::Window(i) => {
+                let old = &self.shell.search_windows.get(i)?.window;
+                windows
+                    .iter()
+                    .position(|w| &w.window == old)
+                    .map(SearchItem::Window)
+            }
+            other => Some(other),
+        });
+        self.shell.search_windows = windows;
+        self.shell.refresh_results(selected);
+        self.shell.cancel_result_press();
         true
     }
 }
 
-fn rank(name: &str, q: &str) -> Option<u8> {
-    let name = name.to_lowercase();
-    if name == q {
-        Some(0)
-    } else if name.starts_with(q) {
-        Some(1)
-    } else if name.contains(q) {
-        Some(2)
-    } else {
-        None
+// Keep exact/prefix matches ahead of word starts, substrings and metadata.
+// A multi-word query can use different fields and needn't be in label order.
+fn rank(name: &str, query: &str, aliases: impl IntoIterator<Item = impl AsRef<str>>) -> Option<u8> {
+    if query.is_empty() {
+        return Some(0);
     }
+    let name = name.to_lowercase();
+    if name == query {
+        return Some(0);
+    }
+    if name.starts_with(query) {
+        return Some(1);
+    }
+    if name
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|word| word.starts_with(query))
+    {
+        return Some(2);
+    }
+    if name.contains(query) {
+        return Some(3);
+    }
+    if query.split_whitespace().all(|word| name.contains(word)) {
+        return Some(4);
+    }
+    if query.chars().count() < 2 {
+        return None;
+    }
+    let aliases: Vec<_> = aliases
+        .into_iter()
+        .map(|s| s.as_ref().to_lowercase())
+        .collect();
+    query
+        .split_whitespace()
+        .all(|word| {
+            name.contains(word)
+                || aliases.iter().any(|s| {
+                    s.split(|c: char| !c.is_alphanumeric())
+                        .any(|term| term.starts_with(word))
+                        || s.starts_with(word)
+                })
+        })
+        .then_some(5)
 }
 
 impl Shell {
+    pub(super) fn selected_item(&self) -> Option<SearchItem> {
+        let slot = self.launcher_selection?;
+        self.search_results().get(slot).copied()
+    }
+
+    /// Keep explicit keyboard selection only while the same destination
+    /// still matches. Pointer presses belong to the old layout.
+    pub(super) fn refresh_results(&mut self, selected: Option<SearchItem>) {
+        self.filtered.take();
+        self.launcher_selection = selected.and_then(|item| {
+            self.search_results()
+                .iter()
+                .position(|candidate| *candidate == item)
+        });
+    }
+
+    pub fn scope(&self) -> Scope {
+        if self.search_scope == Scope::All && self.launcher_query.trim().is_empty() {
+            Scope::Apps
+        } else {
+            self.search_scope
+        }
+    }
+
+    pub(super) fn scopes(&self) -> &'static [Scope] {
+        let scopes = &[Scope::All, Scope::Apps, Scope::Windows, Scope::Settings];
+        &scopes[usize::from(self.launcher_query.trim().is_empty())..]
+    }
+
+    pub fn set_scope(&mut self, scope: Scope) {
+        self.search_scope = if scope == Scope::Apps && self.launcher_query.trim().is_empty() {
+            Scope::All
+        } else {
+            scope
+        };
+        self.filtered.take();
+        self.reset_launcher_scroll();
+    }
+
+    pub fn cycle_scope(&mut self, reverse: bool) {
+        let scopes = self.scopes();
+        let index = scopes.iter().position(|&s| s == self.scope()).unwrap_or(0);
+        let step = if reverse { scopes.len() - 1 } else { 1 };
+        self.set_scope(scopes[(index + step) % scopes.len()]);
+    }
+
+    pub fn clear_launcher_query(&mut self) {
+        self.launcher_query.clear();
+        self.set_scope(Scope::All);
+    }
+
+    pub fn launcher_push(&mut self, c: char) {
+        if !c.is_control() && self.launcher_query.chars().count() < 128 {
+            self.launcher_query.push(c);
+            self.set_scope(self.search_scope);
+        }
+    }
+
+    pub fn launcher_backspace(&mut self, word: bool) {
+        let text = &self.launcher_query;
+        let new_len = if word {
+            text.trim_end()
+                .rfind(char::is_whitespace)
+                .map(|i| text[..i].trim_end().len())
+        } else {
+            text.grapheme_indices(true).next_back().map(|(i, _)| i)
+        };
+        self.launcher_query.truncate(new_len.unwrap_or(0));
+        self.set_scope(self.search_scope);
+    }
+
+    pub fn selected_result(&self, w: f32, h: f32) -> usize {
+        self.launcher_selection.unwrap_or_else(|| {
+            self.result_layout(w, h)
+                .first_visible(self.launcher_scroll(), self.search_results().len())
+        })
+    }
+
     pub fn select_result(&mut self, w: f32, h: f32, delta: isize) {
         let Some(last) = self.search_results().len().checked_sub(1) else {
             return;
         };
         let slot = self
-            .launcher_selection
-            .unwrap_or(0)
+            .selected_result(w, h)
             .saturating_add_signed(delta)
             .min(last);
-        let viewport = launcher_viewport(w, h);
-        let (_, top) = launcher_tile_pos(
-            launcher_grid_origin(w, h),
-            slot,
-            launcher_columns(launcher_card(w, h).w),
-        );
-        let bottom = top + config::design().launcher.tile_size;
-        let target = self
-            .launcher_scroll_target
-            .max(bottom - viewport.bottom())
-            .min(top - viewport.y);
-        self.scroll_launcher(w, h, target - self.launcher_scroll_target);
+        self.cancel_result_press();
         self.launcher_selection = Some(slot);
+        self.clamp_launcher_scroll(w, h);
     }
 
     pub fn search_results(&self) -> Rc<[SearchItem]> {
         self.filtered
             .get_or_init(|| {
                 let query = self.launcher_query.trim().to_lowercase();
-                if query.is_empty() {
+                let scope = self.scope();
+                if self.grid_visible() {
                     return (0..self.apps.len()).map(SearchItem::App).collect();
                 }
-                let q = query.as_str();
                 let mut out = Vec::new();
-                for (i, a) in self.apps.iter().enumerate() {
-                    if let Some(score) = rank(&a.name, q) {
-                        out.push((score, SearchItem::App(i)));
+                if matches!(scope, Scope::All | Scope::Apps) {
+                    for (i, a) in self.apps.iter().enumerate() {
+                        if let Some(score) = rank(&a.name, &query, a.search_terms.iter()) {
+                            out.push((score, SearchItem::App(i)));
+                        }
                     }
                 }
-                for (i, (_, name)) in self.search_windows.iter().enumerate() {
-                    if let Some(score) = rank(name, q) {
-                        out.push((score, SearchItem::Window(i)));
+                if matches!(scope, Scope::All | Scope::Windows) {
+                    for (i, entry) in self.search_windows.iter().enumerate() {
+                        if let Some(score) = rank(&entry.title, &query, [&entry.app]) {
+                            out.push((score, SearchItem::Window(i)));
+                        }
                     }
                 }
-                for (i, (_, label, keywords)) in TARGETS.iter().enumerate() {
-                    if let Some(score) = rank(label, q).or_else(|| {
-                        (q.chars().count() > 1
-                            && keywords.split_whitespace().any(|term| term.starts_with(q))
-                            || q.contains(' ') && keywords.contains(q))
-                        .then_some(3)
-                    }) {
-                        out.push((score, SearchItem::Setting(i)));
+                if matches!(scope, Scope::All | Scope::Settings) {
+                    for (i, (_, label, keywords)) in TARGETS.iter().enumerate() {
+                        if let Some(score) = rank(
+                            android::setting_label(i),
+                            &query,
+                            keywords.split_whitespace().chain(std::iter::once(*label)),
+                        ) {
+                            out.push((score, SearchItem::Setting(i)));
+                        }
                     }
                 }
                 out.sort_by_key(|(score, _)| *score);
@@ -136,122 +289,8 @@ impl Shell {
         };
         self.apps.get(i)
     }
-    pub fn result_window(&self, i: usize) -> Option<Window> {
-        self.search_windows.get(i).map(|(win, _)| win.clone())
-    }
-    fn result_label(&self, item: SearchItem) -> (&str, &str, &str) {
-        match item {
-            SearchItem::App(i) => (&self.apps[i].name, "", ""),
-            SearchItem::Window(i) => (&self.search_windows[i].1, "web_asset", "Window"),
-            SearchItem::Setting(i) => (TARGETS[i].1, "tune", "Settings"),
-        }
-    }
 
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn draw_result(
-        &self,
-        s: &mut Surface,
-        fonts: &mut Fonts,
-        theme: &Theme,
-        item: SearchItem,
-        x: f32,
-        y: f32,
-        scale: f32,
-    ) {
-        if let SearchItem::App(i) = item {
-            self.draw_launcher_tile(s, fonts, theme, &self.apps[i], x, y, scale);
-            return;
-        }
-        let (title, glyph, kind) = self.result_label(item);
-        let side = config::design().launcher.tile_size;
-        let center = (x + side / 2., y + side * 0.28);
-        s.circle(
-            center.0,
-            center.1,
-            side * 0.21 * scale,
-            theme.secondary_container,
-        );
-        fonts.draw_icon_centered(
-            s,
-            center.0,
-            center.1,
-            glyph,
-            side * 0.24 * scale,
-            theme.on_secondary_container,
-        );
-        let label = fit_text(fonts, material::body(), title, (side - 6.).max(1.));
-        fonts.draw_text_centered(
-            s,
-            (center.0, y + side * 0.65),
-            material::body(),
-            &label,
-            theme.on_surface,
-        );
-        fonts.draw_text_centered(
-            s,
-            (center.0, y + side * 0.84),
-            material::label(),
-            kind,
-            theme.primary,
-        );
-    }
-    pub(super) fn result_tile(
-        &mut self,
-        fonts: &mut Fonts,
-        theme: &Theme,
-        item: SearchItem,
-        slot: usize,
-    ) -> MemoryRenderBuffer {
-        let selected = self.launcher_selection == Some(slot);
-        if !selected {
-            if let SearchItem::App(i) = item {
-                let app = self.apps[i].clone();
-                return self.app_tile(fonts, theme, &app, 1., false);
-            }
-        }
-        let (label, glyph, _) = self.result_label(item);
-        let key = KeyHash::new()
-            .u64(theme.cache_key())
-            .str(label)
-            .str(glyph)
-            .bool(selected)
-            .u64(slot as u64)
-            .finish();
-        let id = if selected {
-            "search:selected".to_string()
-        } else {
-            format!("search:{slot}")
-        };
-        if let Some(piece) = self
-            .app_tiles
-            .get(&id)
-            .and_then(|pieces| pieces.first())
-            .filter(|p| p.key == key)
-        {
-            return piece.buffer.clone();
-        }
-        let size = config::design().launcher.tile_size.ceil() as u32;
-        let mut surface = Surface::new(size, size);
-        if selected {
-            surface.fill_round_rect(
-                0.,
-                0.,
-                size as f32,
-                size as f32,
-                config::design().shape.large,
-                Theme::with_alpha(theme.primary, 0.16),
-            );
-        }
-        self.draw_result(&mut surface, fonts, theme, item, 0., 0., 1.);
-        let buffer = surface.to_memory_buffer();
-        self.app_tiles.insert(
-            id,
-            vec![Piece {
-                key,
-                surface,
-                buffer: buffer.clone(),
-            }],
-        );
-        buffer
+    pub fn result_window(&self, i: usize) -> Option<Window> {
+        self.search_windows.get(i).map(|entry| entry.window.clone())
     }
 }

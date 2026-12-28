@@ -6,6 +6,7 @@ pub enum Mode {
     Nested,
     Probe,
     Help,
+    Version,
     Settings(&'static str),
     PrintConfig,
     CheckConfig,
@@ -28,6 +29,7 @@ pub fn parse(args: impl IntoIterator<Item = String>, nested_env: bool) -> Result
                 Mode::Settings(target)
             }
             "--check" => Mode::Probe,
+            "--version" | "-V" => Mode::Version,
             "--help" | "-h" => Mode::Help,
             "--print-default-config" => Mode::PrintConfig,
             "--check-config" => Mode::CheckConfig,
@@ -35,7 +37,7 @@ pub fn parse(args: impl IntoIterator<Item = String>, nested_env: bool) -> Result
             "--compact-config" => Mode::CompactConfig,
             _ => return Err(format!("unknown option: {arg}").into()),
         };
-        if next == Mode::Help {
+        if matches!(next, Mode::Help | Mode::Version) {
             return Ok(next);
         }
         if selected.is_some_and(|previous| previous != next) {
@@ -63,7 +65,8 @@ Usage: materialand [MODE]
   --compact-config        remove redundant defaults, keeping a backup
   --check-config          validate the design file without starting a session
   --print-default-config  print the complete built-in design as TOML
-  --help                  show this help
+  --version, -V           print the installed version
+  --help, -h              show this help
 
 Without options: DRM/KMS session for SDDM or a local TTY.
 Design: $XDG_CONFIG_HOME/materialand/config.toml, otherwise ~/.config/materialand/config.toml.
@@ -77,6 +80,12 @@ Session options: MATERIALAND_DRM_DEVICE, MATERIALAND_XKB_LAYOUT, MATERIALAND_XKB
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn version_needs_no_session() {
+        for arg in ["--version", "-V"] {
+            assert_eq!(parse([arg.into()], true).unwrap(), Mode::Version);
+        }
+    }
     #[test]
     fn settings_links_only_resolve_known_destinations() {
         for (page, label) in [

@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 #[serde(deny_unknown_fields)]
 pub struct Design {
     pub schema_version: u32,
+    pub android: Android,
     pub appearance: Appearance,
     pub shape: Shape,
     pub state: State,
@@ -42,6 +43,15 @@ pub struct Design {
     pub overview: Overview,
     pub split: Split,
     pub drag: Drag,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Android {
+    pub navigation: String,
+    pub clock: String,
+    pub wallpaper: String,
+    pub language: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -495,6 +505,8 @@ pub struct SmartDock {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum QuickAction {
+    #[serde(skip)] // Fixed Android tile.
+    DarkMode,
     Sound,
     Settings,
     NightLight,

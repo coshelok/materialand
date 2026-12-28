@@ -2,6 +2,25 @@
 use super::*;
 
 impl State {
+    pub fn expand_window(&mut self, window: &Window) {
+        if !self.window_props(window).fullscreen {
+            self.set_maximized(window, true);
+        }
+    }
+
+    pub fn restore_or_minimize(&mut self, window: &Window) {
+        let props = self.window_props(window);
+        if props.fullscreen {
+            self.set_fullscreen(window, false);
+        } else if self.split_member(window) {
+            self.end_split();
+        } else if props.maximized {
+            self.set_maximized(window, false);
+        } else {
+            self.minimize_window(window);
+        }
+    }
+
     pub(super) fn set_maximized(&mut self, window: &Window, maximized: bool) {
         self.props_mut(window).tablet_managed = false;
         let design = crate::config::design();
@@ -170,6 +189,15 @@ impl State {
         let props = self.window_props(window);
         if props.minimized == minimized {
             return;
+        }
+        if minimized {
+            if self.interaction.window() == Some(window) {
+                if let Some(button) = self.interaction.button() {
+                    self.finish_interaction(button);
+                }
+            }
+            self.windows.pending_resize.remove(window);
+            self.shell.decoration_controls.remove(window);
         }
         let loc = if minimized {
             self.windows

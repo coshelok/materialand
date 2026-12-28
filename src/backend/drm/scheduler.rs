@@ -81,7 +81,7 @@ impl App {
             });
         }
     }
-    pub(super) fn request_redraw(&mut self) {
+    pub(crate) fn request_redraw(&mut self) {
         self.dirty = true;
         if !self.pending() {
             self.schedule(Duration::ZERO);

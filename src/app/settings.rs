@@ -74,25 +74,28 @@ pub const TARGETS: &[(&str, &str, &str)] = &[
     ("history", "History limit", "история уведомлений"),
 ];
 
-pub fn open_target(id: &str) {
-    if let Ok(exe) = std::env::current_exe() {
-        crate::input::spawn_program(&[
-            exe.to_string_lossy().into_owned(),
-            format!("--settings={id}"),
-        ]);
-    }
+pub fn open_target(state: &State, id: &str) {
+    open_with(state, format!("--settings={id}"));
 }
-pub fn open(sound: bool) {
-    if let Ok(exe) = std::env::current_exe() {
-        crate::input::spawn_program(&[
-            exe.to_string_lossy().into_owned(),
-            if sound {
-                "--sound-settings"
-            } else {
-                "--settings"
-            }
-            .into(),
-        ]);
+pub fn open(state: &State, sound: bool) {
+    open_with(
+        state,
+        if sound {
+            "--sound-settings"
+        } else {
+            "--settings"
+        }
+        .into(),
+    );
+}
+fn open_with(state: &State, option: String) {
+    match std::env::current_exe() {
+        Ok(exe) => {
+            state
+                .launches
+                .spawn_program(&[exe.to_string_lossy().into_owned(), option], "Settings");
+        }
+        Err(error) => state.launches.failed("Settings", error),
     }
 }
 pub fn launch(page: &str) -> Result<()> {
@@ -177,7 +180,8 @@ impl Server {
         while let Ok(req) = self.requests.try_recv() {
             let result = if let Some(design) = req.design {
                 let old = crate::shell::bottom_inset();
-                let old_mode = config::design().navigation.mode.clone();
+                let old_design = config::design();
+                let old_mode = &old_design.navigation.mode;
                 config::install_design(design);
                 state.theme_spec = crate::theme::ThemeSpec::from_config().0;
                 state.shell.spec = state.theme_spec;
@@ -188,7 +192,16 @@ impl Server {
                     state.theme_spec.light()
                 };
                 state.shell.set_reduce_motion(prefs.reduce_motion);
-                if old_mode != config::design().navigation.mode
+                if old_mode != &config::design().navigation.mode
+                    || old_design.android.language != config::design().android.language
+                {
+                    let apps = crate::shell::Shell::session_apps(state.shell.apps.clone());
+                    state
+                        .shell
+                        .replace_apps(apps, state.shell.terminal_app.clone());
+                    state.shortcut_drag = None;
+                }
+                if old_mode != &config::design().navigation.mode
                     || old != crate::shell::bottom_inset()
                 {
                     state.reflow_work_area();

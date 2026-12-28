@@ -50,15 +50,23 @@ pub(super) fn activate(state: &mut State, row: usize) {
         1 => state.shell.activate_home_menu(),
         _ => {
             let item = row - 2;
-            let command = menu.app.action_command(item, &state.shell.terminal);
+            let command = menu
+                .app
+                .action_command(item, &state.shell.terminal)
+                .map(|args| {
+                    (
+                        args,
+                        format!("{} · {}", menu.app.name, menu.app.actions[item].name),
+                    )
+                });
             let window = item
                 .checked_sub(menu.app.actions.len())
                 .and_then(|i| menu.windows.get(i))
                 .map(|(window, _)| window.clone());
             close_launcher(state);
             state.overview.close(state.shell.reduce_motion);
-            if let Some(command) = command {
-                spawn_program(&command);
+            if let Some((command, label)) = command {
+                state.launches.spawn_program(&command, &label);
             } else if let Some(window) = window {
                 if state.windows.order.contains(&window) && state.window_has_content(&window) {
                     super::home::focus_task(state, window, None);

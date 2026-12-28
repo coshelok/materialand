@@ -86,7 +86,10 @@ fn pick(state: &State) -> Option<Owner> {
             .shell
             .launcher_placement(w, h, state.shell.launcher_progress())
             .unmap(state.cursor);
-        return shell::launcher_viewport(w, h)
+        return state
+            .shell
+            .result_layout(w, h)
+            .viewport
             .contains(pos)
             .then_some(Owner::Launcher);
     }

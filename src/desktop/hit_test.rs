@@ -11,6 +11,7 @@ pub enum WindowHit {
     Decoration {
         window: Window,
         geometry: Rectangle<i32, Logical>,
+        hit: crate::shell::DecorHit,
     },
 }
 impl State {
@@ -96,10 +97,16 @@ impl State {
             if self.window_server_decor(window) {
                 if let Some(geometry) = self.windows.space.element_geometry(window) {
                     let frame = crate::shell::decor_layout(geometry);
-                    if frame.frame.contains(point) && !frame.content.contains(point) {
+                    let hit = crate::shell::frame_hit(
+                        &frame,
+                        point,
+                        self.window_props(window).maximized || self.split_member(window),
+                    );
+                    if hit != crate::shell::DecorHit::None {
                         return Some(WindowHit::Decoration {
                             window: window.clone(),
                             geometry,
+                            hit,
                         });
                     }
                 }

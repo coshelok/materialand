@@ -7,7 +7,8 @@ pub(super) fn split_exec(
     app_name: &str,
     icon: &str,
     desktop_file: Option<&Path>,
-) -> Vec<String> {
+    field_bytes_left: &mut usize,
+) -> Option<Vec<String>> {
     let mut raw: Vec<String> = Vec::new();
     let mut cur = String::new();
     let mut has_token = false;
@@ -45,8 +46,8 @@ pub(super) fn split_exec(
         }
     }
     if in_quotes {
-        tracing::warn!(exec, "ignoring desktop entry with unclosed Exec quote");
-        return Vec::new();
+        tracing::warn!("ignoring desktop entry with unclosed Exec quote");
+        return None;
     }
     if has_token {
         raw.push(cur);
@@ -60,6 +61,7 @@ pub(super) fn split_exec(
         }
         if arg == "%i" {
             if !icon.is_empty() {
+                *field_bytes_left = field_bytes_left.checked_sub("--icon".len() + icon.len())?;
                 args.push("--icon".to_string());
                 args.push(icon.to_string());
             }
@@ -75,10 +77,15 @@ pub(super) fn split_exec(
             }
             match it.next() {
                 Some('%') => expanded.push('%'),
-                Some('c') => expanded.push_str(app_name),
+                Some('c') => {
+                    *field_bytes_left = field_bytes_left.checked_sub(app_name.len())?;
+                    expanded.push_str(app_name);
+                }
                 Some('k') => {
                     if let Some(path) = desktop_file {
-                        expanded.push_str(&path.to_string_lossy());
+                        let path = path.to_string_lossy();
+                        *field_bytes_left = field_bytes_left.checked_sub(path.len())?;
+                        expanded.push_str(&path);
                     }
                 }
                 // These codes are valid only as standalone arguments. If a
@@ -97,5 +104,5 @@ pub(super) fn split_exec(
             args.push(expanded);
         }
     }
-    args
+    (!args.is_empty()).then_some(args)
 }

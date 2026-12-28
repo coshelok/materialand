@@ -5,11 +5,18 @@ use crate::{
     shell::{self, RectF, WindowPose},
 };
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State as XdgState;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    Left,
+    Right,
+}
+
 pub struct Split {
     pub left: Window,
     pub right: Window,
     pub dragging: bool,
     drag_offset: f32,
+    layout_dirty: bool,
     originals: [Rectangle<i32, Logical>; 2],
     frames: [RectF; 2],
     ratio: Spring,
@@ -46,34 +53,48 @@ fn rounded_frame(r: RectF) -> Rectangle<i32, Logical> {
             .into(),
     )
 }
+/// Widths in frame coordinates, including borders. Compute both constraints
+/// in pixels before division so an exactly fitting pair remains possible.
+fn ratio_limits(width: f32, gap: f32, left: (f32, f32), right: (f32, f32)) -> Option<(f32, f32)> {
+    let low = (left.0 + gap / 2.).max(width - right.1 - gap / 2.);
+    let high = (width - right.0 - gap / 2.).min(left.1 + gap / 2.);
+    (width > 0. && low <= high).then_some((low / width, high / width))
+}
+
 impl State {
-    pub fn start_split(&mut self, left: Window, right: Window) -> bool {
+    fn split_limits(&self, left: &Window, right: &Window) -> Option<(f32, f32)> {
+        let area = self.available_area();
+        let d = &config::design().split;
+        let widths = |window: &Window| {
+            let client = super::placement::content_area(area, self.window_server_decor(window));
+            let min = self.constrained_size(window, (1, 1).into());
+            let max = self.constrained_size(window, client.size);
+            let extra = (area.size.w - client.size.w) as f32;
+            (min.h <= client.size.h && max.h >= client.size.h).then_some((
+                (min.w as f32).max(d.minimum_width) + extra,
+                max.w as f32 + extra,
+            ))
+        };
+        ratio_limits(
+            area.size.w as f32,
+            d.divider_width,
+            widths(left)?,
+            widths(right)?,
+        )
+    }
+
+    pub fn start_split(&mut self, first: Window, partner: Window, side: Side) -> bool {
+        let (left, right) = match side {
+            Side::Left => (first, partner.clone()),
+            Side::Right => (partner.clone(), first),
+        };
         if left == right || !self.window_has_content(&left) || !self.window_has_content(&right) {
             return false;
         }
-        let area = self.available_area();
-        let gap = config::design().split.divider_width;
-        let min = |state: &Self, w: &Window| {
-            state
-                .constrained_size(w, (1, 1).into())
-                .w
-                .max(config::design().split.minimum_width as i32) as f32
-                + if state.window_server_decor(w) {
-                    2.0 * config::design().window.border
-                } else {
-                    0.0
-                }
-        };
-        let lower = (min(self, &left) + gap / 2.0) / area.size.w as f32;
-        let upper = 1.0 - (min(self, &right) + gap / 2.0) / area.size.w as f32;
-        let height_fits = [&left, &right].into_iter().all(|window| {
-            let content = super::placement::content_area(area, self.window_server_decor(window));
-            self.constrained_size(window, (1, 1).into()).h <= content.size.h
-        });
-        if lower > upper || !height_fits {
-            self.overview.notice = Some("These apps need more space to split".into());
+        let Some((lower, upper)) = self.split_limits(&left, &right) else {
+            self.overview.notice = Some("These windows can't share the available space".into());
             return false;
-        }
+        };
         self.end_split();
         let originals = [
             self.normal_restore_geometry(&left),
@@ -110,6 +131,7 @@ impl State {
             self.shell.cancel_window_open(window);
             self.shell.clear_window_geometry(window);
             self.windows.pending_mode.remove(window);
+            self.windows.pending_resize.remove(window);
         }
         let mut entrance = Spring::spatial(0.0);
         entrance.set_target(1.0);
@@ -121,6 +143,7 @@ impl State {
             right: right.clone(),
             dragging: false,
             drag_offset: 0.0,
+            layout_dirty: false,
             originals,
             frames,
             ratio: Spring::spatial(0.5f32.clamp(lower, upper)),
@@ -132,11 +155,14 @@ impl State {
         self.windows.space.raise_element(&left, false);
         self.windows.space.raise_element(&right, false);
         let serial = self.next_serial();
-        self.focus_window(Some(right), serial);
+        self.focus_window(Some(partner), serial);
         self.overview.close(self.shell.reduce_motion);
         true
     }
     pub fn split_area_for(&self, window: &Window) -> Option<Rectangle<i32, Logical>> {
+        self.pane_area(window, self.split.as_ref()?.ratio.target())
+    }
+    fn pane_area(&self, window: &Window, ratio: f32) -> Option<Rectangle<i32, Logical>> {
         let split = self.split.as_ref()?;
         let index = if &split.left == window {
             0
@@ -147,7 +173,7 @@ impl State {
         };
         let r = pane_frames(
             self.available_area(),
-            split.ratio.value().clamp(split.lower, split.upper),
+            ratio.clamp(split.lower, split.upper),
             config::design().split.divider_width,
         )[index];
         Some(super::placement::content_area(
@@ -164,7 +190,19 @@ impl State {
         } else {
             return None;
         };
-        let area = self.split_area_for(window)?;
+        let area = self.pane_area(window, split.ratio.value())?;
+        if split.entrance.settled()
+            && split.ratio.settled()
+            && window
+                .toplevel()
+                .is_some_and(|top| top.current_state().size == Some(area.size))
+        {
+            // A client using size increments may be a few pixels smaller
+            // than configured. Rendering and input must agree on its frame.
+            if let Some(frame) = self.window_frame_rect(window) {
+                return Some(frame);
+            }
+        }
         let target = if self.window_server_decor(window) {
             shell::decor_layout(area).frame
         } else {
@@ -218,9 +256,25 @@ impl State {
                 ((x - offset - area.loc.x as f32) / area.size.w as f32)
                     .clamp(split.lower, split.upper),
             );
-            if self.shell.reduce_motion {
+            split.layout_dirty = true;
+            if self.shell.reduce_motion || split.dragging {
                 split.ratio.finish();
             }
+        }
+    }
+    /// Key repeats accumulate against the destination, even if the previous
+    /// animation has just started. Respect the clients' minimum widths.
+    pub fn nudge_split(&mut self, direction: Side) {
+        let Some(split) = &mut self.split else { return };
+        let step = match direction {
+            Side::Left => -0.05,
+            Side::Right => 0.05,
+        };
+        let target = (split.ratio.target() + step).clamp(split.lower, split.upper);
+        split.ratio.set_target(target);
+        split.layout_dirty = true;
+        if self.shell.reduce_motion {
+            split.ratio.finish();
         }
     }
     pub fn begin_split_drag(&mut self) {
@@ -230,6 +284,9 @@ impl State {
         let area = self.available_area();
         if let Some(split) = &mut self.split {
             split.dragging = true;
+            split
+                .ratio
+                .snap(split.ratio.value().clamp(split.lower, split.upper));
             let center = area.loc.x as f32
                 + area.size.w as f32 * split.ratio.value().clamp(split.lower, split.upper);
             split.drag_offset = self.cursor.x as f32 - center;
@@ -245,6 +302,16 @@ impl State {
         self.split
             .as_ref()
             .is_some_and(|s| &s.left == window || &s.right == window)
+    }
+    pub(super) fn split_restore_size(&self, window: &Window) -> Option<Size<i32, Logical>> {
+        let split = self.split.as_ref()?;
+        if window == &split.left {
+            Some(split.originals[0].size)
+        } else if window == &split.right {
+            Some(split.originals[1].size)
+        } else {
+            None
+        }
     }
     pub fn split_inner_edge(&self, window: &Window, edges: ResizeEdges) -> bool {
         self.split.as_ref().is_some_and(|s| {
@@ -278,37 +345,40 @@ impl State {
         let Some(split) = &self.split else {
             return;
         };
-        let left = split.left.clone();
-        let right = split.right.clone();
-        let area = self.available_area();
-        let d = &config::design().split;
-        let min = |window: &Window| {
-            self.constrained_size(window, (1, 1).into())
-                .w
-                .max(d.minimum_width as i32) as f32
-                + if self.window_server_decor(window) {
-                    2.0 * config::design().window.border
-                } else {
-                    0.0
-                }
-        };
-        let lower = (min(&left) + d.divider_width / 2.0) / area.size.w as f32;
-        let upper = 1.0 - (min(&right) + d.divider_width / 2.0) / area.size.w as f32;
-        let height_fits = [&left, &right].into_iter().all(|window| {
-            let content = super::placement::content_area(area, self.window_server_decor(window));
-            self.constrained_size(window, (1, 1).into()).h <= content.size.h
-        });
-        if lower > upper || !height_fits {
+        let Some((lower, upper)) = self.split_limits(&split.left, &split.right) else {
             self.end_split();
             return;
-        }
-        if let Some(split) = &mut self.split {
-            split.lower = lower;
-            split.upper = upper;
-            split.ratio.snap(split.ratio.value().clamp(lower, upper));
-        }
+        };
+        let split = self.split.as_mut().unwrap();
+        split.lower = lower;
+        split.upper = upper;
+        split.ratio.snap(split.ratio.target().clamp(lower, upper));
         self.configure_split();
     }
+
+    /// New constraints can arrive with any root commit. Keep a cooperative
+    /// terminal's grid-rounded buffer native. If a client has *accepted* a
+    /// configure yet exceeds its slot, release the pair instead of trapping
+    /// input under an indefinite transition mask.
+    pub(super) fn split_commit(&mut self, window: &Window) {
+        let Some(split) = &self.split else { return };
+        let Some(area) = self.split_area_for(window) else {
+            return;
+        };
+        if self.split_limits(&split.left, &split.right) != Some((split.lower, split.upper)) {
+            self.reflow_split();
+            return;
+        }
+        let size = window.geometry().size;
+        if (size.w > area.size.w || size.h > area.size.h)
+            && window
+                .toplevel()
+                .is_some_and(|top| top.current_state().size == Some(area.size))
+        {
+            self.end_split();
+        }
+    }
+
     pub fn tick_split(&mut self, dt: f32) -> bool {
         let active = if let Some(split) = &mut self.split {
             if self.shell.reduce_motion {
@@ -319,15 +389,18 @@ impl State {
         } else {
             false
         };
-        if self.split.is_some() {
+        // Configure the destination once per input batch, independently of
+        // the number of animation frames the presentation spring needs.
+        if self.split.as_ref().is_some_and(|s| s.layout_dirty) {
             self.configure_split();
         }
         active
     }
     pub fn configure_split(&mut self) {
-        let Some(split) = &self.split else {
+        let Some(split) = &mut self.split else {
             return;
         };
+        split.layout_dirty = false;
         let windows = [split.left.clone(), split.right.clone()];
         let dragging = split.dragging;
         for window in windows {
@@ -379,6 +452,9 @@ impl State {
         }
     }
     pub fn end_split(&mut self) {
+        self.release_split(None);
+    }
+    pub(super) fn release_split(&mut self, unmapped: Option<&Window>) {
         let contours = self
             .split
             .as_ref()
@@ -386,6 +462,9 @@ impl State {
         let Some(split) = self.split.take() else {
             return;
         };
+        if matches!(self.interaction, Interaction::SplitDivider) {
+            self.interaction = Interaction::None;
+        }
         for (i, window) in [split.left, split.right].into_iter().enumerate() {
             if !self.windows.props.contains_key(&window) {
                 continue;
@@ -405,6 +484,10 @@ impl State {
                     s.size = Some(split.originals[i].size);
                     s.bounds = Some(bounds);
                 });
+                if unmapped == Some(&window) {
+                    // A null-buffer unmap is not a request to remap the app.
+                    continue;
+                }
                 let serial = top.send_configure();
                 self.queue_mode_placement(
                     &window,
@@ -420,6 +503,21 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn split_limits_respect_either_clients_maximum_and_exact_fits() {
+        let wide = (300., 2000.);
+        assert_eq!(
+            ratio_limits(1012., 12., (500., 500.), wide),
+            Some((0.5, 0.5))
+        );
+        assert_eq!(
+            ratio_limits(1012., 12., wide, (500., 500.)),
+            Some((0.5, 0.5))
+        );
+        assert!(ratio_limits(1012., 12., (540., 800.), (480., 800.)).is_none());
+        assert!(ratio_limits(1012., 12., (300., 410.), (300., 580.)).is_none());
+        assert!(ratio_limits(0., 12., wide, wide).is_none());
+    }
     #[test]
     fn fractional_resize_keeps_both_outer_edges_fixed_and_the_gap_open() {
         for width in [1023, 1280, 1921, 2560] {

@@ -6,7 +6,7 @@ use super::{
     windows::{window_group, WindowElement},
 };
 use crate::{
-    desktop::State,
+    desktop::{split::Side, State},
     shell::{RectF, WindowPose},
 };
 use smithay::{
@@ -47,8 +47,15 @@ pub(super) fn paint(
         .shell
         .retain_overview_cards(&items.iter().map(|i| i.window.clone()).collect::<Vec<_>>());
     let label = state.overview.notice.clone().unwrap_or_else(|| {
-        if state.overview.pending_split.is_some() {
-            "Choose a second app".into()
+        if let Some(choice) = &state.overview.pending_split {
+            if items.len() < 2 {
+                "Open another window to split the screen".into()
+            } else {
+                match choice.side {
+                    Side::Left => "Choose a window for the right side".into(),
+                    Side::Right => "Choose a window for the left side".into(),
+                }
+            }
         } else if !state.overview.has_cards() {
             "No recent apps".into()
         } else {
@@ -76,14 +83,19 @@ pub(super) fn paint(
         let mut card = state.overview.card(w, h, i);
         card.y -= offset;
         let meta = state.window_meta(&item.window);
-        let selected = state.overview.pending_split.as_ref() == Some(&item.window);
+        let side = state
+            .overview
+            .pending_split
+            .as_ref()
+            .filter(|c| c.window == item.window)
+            .map(|c| c.side);
         let buffer = state.shell.overview_card(
             &item.window,
             &theme,
             &mut state.fonts,
             &meta,
             card_size,
-            selected,
+            side,
             i == state.overview.selected,
         );
         let geom = item.window.geometry();

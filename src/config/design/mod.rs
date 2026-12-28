@@ -33,7 +33,9 @@ pub fn design() -> Arc<Design> {
                 }
                 #[cfg(not(test))]
                 {
-                    Design::default()
+                    let mut layout = Design::default();
+                    layout.apply_visual_profile();
+                    layout
                 }
             }))
         })
@@ -74,10 +76,93 @@ pub fn initialize_design() {
 }
 
 impl Design {
+    #[cfg(test)]
+    pub(crate) fn smart_dock_fixture() -> Self {
+        let mut layout = Self::default();
+        layout.navigation.mode = "smart_dock".into();
+        layout
+    }
+
     /// A complete tablet stylesheet; legacy full config files otherwise freeze
     /// every metric at the version that originally generated them. Custom keeps
     /// those individual overrides. Neither path rewrites the user's file.
     fn apply_visual_profile(&mut self) {
+        if self.navigation.mode == "android" {
+            // System bars share a single safe area with maximized clients.
+            self.statusbar.height = 36.;
+            self.statusbar.padding = 26.;
+            self.statusbar.font_size = 16.;
+            self.statusbar.clock_width = 56.;
+            self.statusbar.battery_width = 66.;
+            self.statusbar.item_width = 30.;
+            self.statusbar.icon_size = 19.;
+            self.dock.height = 84.;
+            self.dock.margin = if self.android.navigation == "buttons" {
+                60.
+            } else {
+                34.
+            };
+            self.dock.padding = 16.;
+            self.dock.icon_size = 60.;
+            self.dock.glyph_size = 32.;
+            self.dock.gap = 16.;
+            self.home.max_width = 1584.;
+            self.home.max_rows = 3;
+            self.home.max_columns = 8;
+            self.home.top_gap = 24.;
+            self.home.margin_x = 64.;
+            self.home.cell_height = 136.;
+            self.home.footer_height = 120.;
+            self.home.bottom_gap = 18.;
+            self.home.cell_width = 150.;
+            self.home.search_width = 620.;
+            self.home.search_height = 64.;
+            self.launcher.fullscreen = true;
+            self.launcher.width = 1620.;
+            self.launcher.tile_size = 128.;
+            self.launcher.grid_gap = 20.;
+            self.launcher.search_height = 64.;
+            self.launcher.search_inset_y = 22.;
+            self.launcher.search_inset_x = 16.;
+            self.launcher.search_label_x = 64.;
+            self.launcher.search_icon_x = 33.;
+            self.launcher.search_icon_size = 26.;
+            self.launcher.grid_header_height = 96.;
+            self.launcher.grid_padding = 54.;
+            self.launcher.bottom_padding = if self.android.navigation == "buttons" {
+                68.
+            } else {
+                38.
+            };
+            self.launcher.shadow_spread = 0.;
+            self.launcher.shadow_extra_padding = 0.;
+            self.launcher.max_columns = 9;
+            self.apps.icon_center_y = 40.;
+            self.apps.medallion_radius = 34.;
+            self.apps.label_y = 82.;
+            self.apps.glyph_size = 36.;
+            self.shade.fullscreen = true;
+            self.shade.width = 1464.;
+            self.shade.height = 722.;
+            self.shade.margin = 32.;
+            self.shade.wide_threshold = 900.;
+            self.shade.header_button_width = 56.;
+            self.shade.clock_size = 48.;
+            self.shade.clock_line_height = 54.;
+            self.shade.brightness_y = 112.;
+            self.shade.brightness_height = 58.;
+            self.shade.brightness_icon_x = 29.;
+            self.shade.header_height = 264.;
+            self.shade.tile_label_x = 88.;
+            self.quick_settings.padding = 24.;
+            self.quick_settings.title_y = 15.;
+            self.quick_settings.subtitle_y = 74.;
+            self.quick_settings.icon_x = 44.;
+            self.quick_settings.icon_size = 28.;
+            self.quick_settings.tile_height = 134.;
+            self.quick_settings.tile_gap = 16.;
+            return;
+        }
         if self.navigation.mode == "smart_dock" {
             self.dock.height = self.smart_dock.height;
             self.dock.margin = 0.0;
@@ -128,24 +213,35 @@ fn load_or_create(path: &Path) -> io::Result<Design> {
         let mut user = original
             .parse::<toml_edit::DocumentMut>()
             .map_err(invalid)?;
-        if user
+        let version = user
             .get("schema_version")
             .and_then(|v| v.as_integer())
-            .unwrap_or(1)
-            == 1
-        {
-            let backup = path.with_file_name("config.toml.pre-smart-dock");
+            .unwrap_or(1);
+        // Upgrade the old generated profile once. Honor an explicit compact
+        // layout override, a custom profile and any subsequent layout choice.
+        let generated = user
+            .get("navigation")
+            .and_then(|table| table.get("visual_profile"))
+            .and_then(|item| item.as_str())
+            == Some("pixel_tablet_2025");
+        let adopt_android = (version == 1 && design.navigation.mode == "tablet")
+            || (version < 3 && generated && design.navigation.mode == "smart_dock");
+        if version == 1 || adopt_android {
+            let backup = path.with_file_name("config.toml.pre-android");
             if !backup.exists() {
                 super::storage::atomic_write(&backup, &original)?;
             }
             document::migrate_palette(&mut user);
-            user["schema_version"] = toml_edit::value(2);
-            if design.navigation.mode == "tablet" {
-                user["navigation"]["mode"] = toml_edit::value("smart_dock");
-                design.navigation.mode = "smart_dock".into();
+            document::replace_value(&mut user["schema_version"], toml_edit::value(3));
+            if adopt_android {
+                document::replace_value(
+                    &mut user["navigation"]["mode"],
+                    toml_edit::value("android"),
+                );
+                design.navigation.mode = "android".into();
             }
             atomic_write(path, &user.to_string())?;
-            design.schema_version = 2;
+            design.schema_version = 3;
         }
     }
     if !path.exists() {

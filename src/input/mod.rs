@@ -18,9 +18,12 @@ use crate::{
 const BTN_LEFT: u32 = 0x110;
 
 mod keyboard;
+mod window_keys;
 pub(crate) use keyboard::*;
 mod decorations;
 mod pointer;
+pub(crate) mod switcher;
+pub(crate) use decorations::cursor as cursor_image;
 pub(crate) use decorations::update_hover as update_decoration_hover;
 pub(crate) use pointer::*;
 mod grab;

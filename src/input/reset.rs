@@ -3,6 +3,7 @@ use super::*;
 // Shell entry must release a client's pointer grab without re-entering the
 // keyboard filter that may have requested the overlay.
 pub(crate) fn prepare_shell_overlay(state: &mut State) {
+    state.switcher = None;
     super::cancel_swipe(state);
     state.clear_activation_input();
     super::touchpad_scroll::interrupt(state);
@@ -47,6 +48,7 @@ pub(crate) fn prepare_shell_overlay(state: &mut State) {
     state.shell.cancel_presses();
 }
 pub fn cancel(state: &mut State) {
+    state.switcher = None;
     state.clear_activation_input();
     state.super_tap = Default::default();
     super::stop_touchpad_scroll(state);
@@ -63,8 +65,13 @@ pub fn cancel(state: &mut State) {
     keyboard.unset_grab(state);
     for code in keyboard.pressed_keys() {
         let serial = state.next_serial();
+        let swallowed = state.swallowed_keys.remove(&code);
         keyboard.input::<(), _>(state, code, KeyState::Released, serial, time, |_, _, _| {
-            FilterResult::Forward
+            if swallowed {
+                FilterResult::Intercept(())
+            } else {
+                FilterResult::Forward
+            }
         });
     }
     let pointer = state.pointer.clone();

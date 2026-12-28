@@ -11,7 +11,9 @@ use smithay::reexports::{
 use std::{fs::File, io::Write, os::fd::AsFd, os::unix::net::UnixStream, sync::Arc};
 use wayland_client::{
     delegate_noop,
-    protocol::{wl_buffer, wl_compositor, wl_registry, wl_shm, wl_shm_pool, wl_surface},
+    protocol::{
+        wl_buffer, wl_compositor, wl_keyboard, wl_registry, wl_shm, wl_shm_pool, wl_surface,
+    },
     Connection, Dispatch, QueueHandle,
 };
 #[derive(Default)]
@@ -23,6 +25,8 @@ struct Client {
     activation: Option<xdg_activation_v1::XdgActivationV1>,
     seat: Option<wayland_client::protocol::wl_seat::WlSeat>,
     tokens: Vec<String>,
+    keyboard_focus: Option<usize>,
+    key_events: Vec<(Option<usize>, u32, bool)>,
 }
 struct ClientWindow {
     surface: wl_surface::WlSurface,
@@ -173,6 +177,29 @@ delegate_noop!(Client: ignore wl_surface::WlSurface);
 delegate_noop!(Client: ignore wl_buffer::WlBuffer);
 delegate_noop!(Client: ignore xdg_activation_v1::XdgActivationV1);
 delegate_noop!(Client: ignore wayland_client::protocol::wl_seat::WlSeat);
+impl Dispatch<wl_keyboard::WlKeyboard, ()> for Client {
+    fn event(
+        client: &mut Self,
+        _: &wl_keyboard::WlKeyboard,
+        event: wl_keyboard::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            wl_keyboard::Event::Enter { surface, .. } => {
+                client.keyboard_focus = client.windows.iter().position(|w| w.surface == surface);
+            }
+            wl_keyboard::Event::Leave { .. } => client.keyboard_focus = None,
+            wl_keyboard::Event::Key { key, state, .. } => client.key_events.push((
+                client.keyboard_focus,
+                key,
+                state == wayland_client::WEnum::Value(wl_keyboard::KeyState::Pressed),
+            )),
+            _ => {}
+        }
+    }
+}
 impl Dispatch<xdg_activation_token_v1::XdgActivationTokenV1, ()> for Client {
     fn event(
         state: &mut Self,
@@ -197,6 +224,23 @@ struct Harness {
     server_client: smithay::reexports::wayland_server::Client,
 }
 impl Harness {
+    fn key(&mut self, code: u32, pressed: bool) {
+        use smithay::backend::input::KeyState;
+        crate::input::keyboard_event(
+            &mut self.state,
+            code.into(),
+            if pressed {
+                KeyState::Pressed
+            } else {
+                KeyState::Released
+            },
+            20,
+        );
+    }
+    fn tap(&mut self, code: u32) {
+        self.key(code, true);
+        self.key(code, false);
+    }
     fn activation_token(&mut self, serial: Serial, source: usize) -> String {
         let request = self
             .client
@@ -569,7 +613,10 @@ fn real_clients_survive_overview_minimize_split_resize_and_pair_member_close() {
         action: overview::OverviewAction::Split,
     };
     h.state.overview_action(split_hit(first));
-    assert_eq!(h.state.overview.pending_split.as_ref(), Some(&a));
+    assert_eq!(
+        h.state.overview.pending_split.as_ref().map(|c| &c.window),
+        Some(&a)
+    );
     // Tapping the same icon cancels selection; a second app completes the pair.
     h.state.overview_action(split_hit(first));
     assert!(h.state.overview.pending_split.is_none());
@@ -582,7 +629,10 @@ fn real_clients_survive_overview_minimize_split_resize_and_pair_member_close() {
     h.pump();
     h.state.overview_action(split_hit(second));
     assert!(h.state.split.is_none());
-    assert_eq!(h.state.overview.pending_split.as_ref(), Some(&a));
+    assert_eq!(
+        h.state.overview.pending_split.as_ref().map(|c| &c.window),
+        Some(&a)
+    );
     assert!(h.state.overview.notice.is_some());
     h.state.set_output_mode(original_mode);
     h.pump();
@@ -691,7 +741,7 @@ fn overview_close_sends_a_real_close_and_maximizing_exits_split() {
     let original = b.geometry().size;
     h.state.set_maximized(&b, true);
     h.pump();
-    h.state.start_split(a.clone(), b.clone());
+    h.state.start_split(a.clone(), b.clone(), split::Side::Left);
     h.pump();
     h.state.set_maximized(&a, true);
     h.pump();
@@ -855,7 +905,9 @@ fn split_with_delayed_buffers_preserves_aspect_and_consumes_transformed_hits() {
     let right = h.window("Split right", 180);
     h.client.windows[0].defer_configures = true;
     h.client.windows[1].defer_configures = true;
-    assert!(h.state.start_split(left.clone(), right.clone()));
+    assert!(h
+        .state
+        .start_split(left.clone(), right.clone(), split::Side::Left));
     h.pump();
     for window in [&left, &right] {
         let source = h.state.window_frame_rect(window).unwrap();
@@ -893,6 +945,8 @@ fn pinned_app_restores_last_used_window_after_home() {
         exec: "editor".into(),
         icon: "editor".into(),
         actions: Default::default(),
+        search_terms: Default::default(),
+        desktop_id: None,
         desktop_file: Some("/applications/editor.desktop".into()),
         terminal: false,
     };
@@ -977,6 +1031,8 @@ fn app_menu_restores_the_selected_window_and_never_redirects_a_stale_row() {
         name: "Editor".into(),
         exec: "editor".into(),
         icon: "editor".into(),
+        search_terms: Default::default(),
+        desktop_id: None,
         desktop_file: Some("/applications/editor.desktop".into()),
         terminal: false,
         actions: Default::default(),
@@ -1039,6 +1095,20 @@ fn launcher_search_restores_a_minimized_window_by_title() {
             h: 40.,
         },
     );
+    let size = h.state.display.size;
+    let (w, height) = (size.w as f32, size.h as f32);
+    h.state.shell.set_scope(shell::Scope::Windows);
+    h.state.shell.select_result(w, height, 1);
+    h.client.windows[1].top.set_title("Other (playing)".into());
+    h.client.windows[1].surface.commit();
+    h.pump();
+    assert!(h.state.sync_search_windows(&input::dock_items(&h.state)));
+    assert_eq!(h.state.shell.launcher_selection, Some(1));
+    let shell::SearchItem::Window(index) = h.state.shell.search_results()[1] else {
+        panic!("expected the minimized window");
+    };
+    assert_eq!(h.state.shell.result_window(index).as_ref(), Some(&draft));
+    h.state.shell.clear_launcher_query();
     for c in "draft".chars() {
         h.state.shell.launcher_push(c);
     }
@@ -1047,21 +1117,273 @@ fn launcher_search_restores_a_minimized_window_by_title() {
         Some(shell::SearchItem::Window(_))
     ));
     assert!(h.state.shell.result_app(0).is_none());
-    let size = h.state.display.size;
-    let (w, height) = (size.w as f32, size.h as f32);
-    let (x, y) = shell::launcher_tile_pos(
-        shell::launcher_grid_origin(w, height),
-        0,
-        shell::launcher_columns(shell::launcher_card(w, height).w),
+    let row = h.state.shell.result_layout(w, height).rect(0, 0.);
+    let point = (f64::from(row.right() - 30.), f64::from(row.y + row.h / 2.)).into();
+    assert_eq!(
+        h.state.shell.launcher_hit(w, height, point),
+        shell::LauncherHit::Tile(0)
     );
-    let offset = crate::config::design().launcher.tile_size / 2.;
     h.state.shell.press_launch = Some(0);
-    input::finish_compositor_press(
-        &mut h.state,
-        ((x + offset) as f64, (y + offset) as f64).into(),
-    );
+    input::finish_compositor_press(&mut h.state, point);
     assert!(!h.state.shell.launcher_open);
     assert_eq!(h.state.windows.focused.as_ref(), Some(&draft));
     assert!(!h.state.window_props(&draft).minimized);
     assert!(!h.state.window_props(&current).minimized);
 }
+
+#[test]
+#[ignore = "requires Wayland socket sendmsg permitted by the execution environment"]
+fn titlebar_drag_waits_for_restore_and_resizes_from_the_outer_shadow() {
+    use crate::{input, shell};
+    use smithay::input::pointer::{CursorIcon, CursorImageStatus};
+    use smithay::reexports::wayland_protocols::xdg::decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode;
+    let mut h = Harness::new();
+    let window = h.window("Editor", 180);
+    h.state
+        .request_mode(window.toplevel().unwrap().clone(), Mode::ServerSide);
+    h.pump();
+    assert!(h.state.window_props(&window).maximized);
+    let geom = |state: &State| state.windows.space.element_geometry(&window).unwrap();
+    let title = |state: &State| {
+        let header = shell::decor_layout(geom(state)).titlebar;
+        Point::from((
+            f64::from(header.x + header.w * 0.5),
+            f64::from(header.y + header.h * 0.5),
+        ))
+    };
+    let click = |state: &mut State, time| {
+        input::pointer_button(state, 0x110, true, time);
+        input::pointer_button(state, 0x110, false, time + 10);
+    };
+    let full = geom(&h.state);
+    let grip = title(&h.state);
+    input::on_pointer_motion(&mut h.state, grip, 1);
+    input::pointer_button(&mut h.state, 0x110, true, 10);
+    input::on_pointer_motion(&mut h.state, grip + Point::from((2., 1.)), 20);
+    assert_eq!(geom(&h.state), full);
+    assert!(h.state.window_props(&window).maximized);
+    h.client.windows[0].defer_configures = true;
+    input::on_pointer_motion(&mut h.state, grip + Point::from((35., 80.)), 30);
+    h.pump();
+    assert!(!h.state.window_props(&window).maximized);
+    assert_eq!(
+        geom(&h.state),
+        full,
+        "old buffer remains at the old location"
+    );
+    let new_grip = grip + Point::from((100., 160.));
+    input::on_pointer_motion(&mut h.state, new_grip, 40);
+    let latest = *h.client.windows[0].pending_configures.last().unwrap();
+    h.client.windows[0].defer_configures = false;
+    h.client
+        .commit_configure(0, latest.0, latest.1, &h.queue.handle());
+    h.pump();
+    assert_eq!(title(&h.state), new_grip);
+    input::pointer_button(&mut h.state, 0x110, false, 60);
+    assert!(matches!(h.state.interaction, Interaction::None));
+    let normal = geom(&h.state);
+    click(&mut h.state, 100);
+    assert!(
+        !h.state.window_props(&window).maximized,
+        "a drag breaks the double click"
+    );
+    click(&mut h.state, 260);
+    h.pump();
+    assert!(h.state.window_props(&window).maximized);
+    assert_eq!(geom(&h.state), full);
+    input::on_pointer_motion(&mut h.state, grip, 500);
+    click(&mut h.state, 600);
+    click(&mut h.state, 800);
+    h.pump();
+    assert_eq!(geom(&h.state), normal);
+    let edge = (f64::from(normal.loc.x - 4), f64::from(normal.loc.y + 100)).into();
+    input::on_pointer_motion(&mut h.state, edge, 870);
+    assert!(matches!(
+        input::cursor_image(&h.state),
+        CursorImageStatus::Named(CursorIcon::EwResize)
+    ));
+    input::pointer_button(&mut h.state, 0x110, true, 900);
+    input::on_pointer_motion(&mut h.state, edge - Point::from((56., 0.)), 920);
+    input::pointer_button(&mut h.state, 0x110, false, 940);
+    h.pump();
+    assert_eq!(geom(&h.state).size.w, normal.size.w + 56);
+    assert_eq!(geom(&h.state).loc.x, normal.loc.x - 56);
+    assert!(h.state.swallowed_buttons.is_empty());
+    assert!(h.state.forwarded_buttons.is_empty());
+
+    let latest_grip = title(&h.state);
+    input::on_pointer_motion(&mut h.state, latest_grip, 1000);
+    input::pointer_button(&mut h.state, 0x110, true, 1020);
+    input::on_pointer_motion(&mut h.state, latest_grip + Point::from((10., 20.)), 1040);
+    h.state.minimize_window(&window);
+    input::on_pointer_motion(&mut h.state, latest_grip + Point::from((50., 50.)), 1060);
+    input::pointer_button(&mut h.state, 0x110, false, 1080);
+    assert!(h.state.windows.space.element_location(&window).is_none());
+    assert!(h.state.window_props(&window).minimized);
+    assert!(h.state.swallowed_buttons.is_empty());
+}
+
+#[test]
+#[ignore = "requires Wayland socket sendmsg permitted by the execution environment"]
+fn switcher_keeps_focus_until_alt_release_and_preserves_wire_key_pairs() {
+    let mut h = Harness::new();
+    let _keyboard = h
+        .client
+        .seat
+        .as_ref()
+        .unwrap()
+        .get_keyboard(&h.queue.handle(), ());
+    let a = h.window("Notes", 64);
+    let b = h.window("Editor", 128);
+    let c = h.window("Terminal", 200);
+    h.state.minimize_window(&b);
+    h.pump();
+    assert_eq!(h.client.keyboard_focus, Some(2));
+
+    // Alt-Tab, another step and reverse. Only the original client sees Alt.
+    h.key(64, true);
+    h.tap(23);
+    let picker = h.state.switcher.as_ref().unwrap();
+    assert_eq!(picker.windows, [c.clone(), b.clone(), a.clone()]);
+    assert_eq!(picker.selected, 1);
+    h.tap(23);
+    assert_eq!(h.state.switcher.as_ref().unwrap().selected, 2);
+    h.key(50, true);
+    h.tap(23);
+    h.key(50, false);
+    assert_eq!(h.state.switcher.as_ref().unwrap().selected, 1);
+    h.pump();
+    assert_eq!(h.client.keyboard_focus, Some(2));
+    assert!(h.state.window_props(&b).minimized);
+    h.key(64, false);
+    h.pump();
+    assert_eq!(h.state.windows.focused.as_ref(), Some(&b));
+    assert_eq!(h.client.keyboard_focus, Some(1));
+    assert!(!h.state.window_props(&b).minimized);
+    assert_eq!(
+        h.client.key_events,
+        [
+            (Some(2), 56, true),
+            (Some(2), 42, true),
+            (Some(2), 42, false),
+            (Some(2), 56, false)
+        ]
+    );
+
+    // Reverse wrap from the front. Escape keeps the former MRU order.
+    h.client.key_events.clear();
+    h.key(64, true);
+    h.key(50, true);
+    h.tap(23);
+    h.key(50, false);
+    let picker = h.state.switcher.as_ref().unwrap();
+    assert_eq!(picker.windows[picker.selected], a);
+    h.tap(9);
+    h.key(64, false);
+    h.pump();
+    assert!(h.state.switcher.is_none());
+    assert_eq!(h.client.keyboard_focus, Some(1));
+    assert!(h
+        .client
+        .key_events
+        .iter()
+        .all(|(index, key, _)| *index == Some(1) && matches!(key, 42 | 56)));
+
+    // Seat pause while Tab is physically down. Late releases must be inert.
+    h.client.key_events.clear();
+    h.key(64, true);
+    h.key(23, true);
+    crate::input::cancel(&mut h.state);
+    h.key(64, false);
+    h.key(23, false);
+    h.pump();
+    assert!(h.state.switcher.is_none());
+    assert!(h.state.swallowed_keys.is_empty());
+    assert!(h.state.keyboard.pressed_keys().is_empty());
+    assert_eq!(
+        h.client.key_events,
+        [(Some(1), 56, true), (Some(1), 56, false)]
+    );
+
+    // From Home the first chord returns to the most recently active task.
+    crate::input::show_home(&mut h.state);
+    h.key(64, true);
+    h.key(23, true);
+    assert_eq!(h.state.switcher.as_ref().unwrap().selected, 0);
+    h.key(64, false);
+    h.key(23, false);
+    h.pump();
+    assert_eq!(h.client.keyboard_focus, Some(1));
+    assert_eq!(h.state.windows.focused.as_ref(), Some(&b));
+    assert!(!h.state.window_props(&b).minimized);
+    assert!(h.state.window_props(&a).minimized && h.state.window_props(&c).minimized);
+}
+
+#[test]
+#[ignore = "requires Wayland socket sendmsg permitted by the execution environment"]
+fn switcher_pointer_and_window_removal_cannot_activate_a_different_card() {
+    use crate::input;
+    let mut h = Harness::new();
+    let a = h.window("Notes", 64);
+    let b = h.window("Editor", 128);
+    let c = h.window("Terminal", 200);
+    let point = |state: &State, index| {
+        let r = state
+            .switcher
+            .as_ref()
+            .unwrap()
+            .layout(state.display.size)
+            .card(index);
+        Point::from((f64::from(r.x + r.w * 0.5), f64::from(r.y + r.h * 0.5)))
+    };
+    h.key(64, true);
+    h.tap(23);
+    let p1 = point(&h.state, 1);
+    let p2 = point(&h.state, 2);
+    input::on_pointer_motion(&mut h.state, p1, 21);
+    input::pointer_button(&mut h.state, 0x110, true, 22);
+    input::on_pointer_motion(&mut h.state, p2, 23);
+    input::pointer_button(&mut h.state, 0x110, false, 24);
+    assert_eq!(h.state.windows.focused.as_ref(), Some(&c));
+    assert!(h.state.switcher.is_some());
+    input::pointer_button(&mut h.state, 0x110, true, 25);
+    input::pointer_button(&mut h.state, 0x110, false, 26);
+    assert_eq!(h.state.windows.focused.as_ref(), Some(&a));
+    assert!(h.state.switcher.is_none());
+    h.key(64, false);
+    assert!(!h.state.shell.consume_menu_release);
+    h.key(64, true);
+    h.tap(23);
+    let p = point(&h.state, 1);
+    input::on_pointer_motion(&mut h.state, p, 30);
+    input::pointer_button(&mut h.state, 0x110, true, 31);
+    h.state.request_close_window(&c);
+    h.pump();
+    assert!(h.state.switcher.is_none());
+    input::pointer_button(&mut h.state, 0x110, false, 32);
+    h.key(64, false);
+    assert_eq!(h.state.windows.focused.as_ref(), Some(&a));
+    assert!(h.state.swallowed_buttons.is_empty());
+    assert!(!h.state.shell.consume_menu_release);
+
+    h.key(64, true);
+    h.tap(23);
+    input::on_pointer_motion(&mut h.state, (100., 100.).into(), 40);
+    input::pointer_button(&mut h.state, 0x110, true, 41);
+    input::pointer_button(&mut h.state, 0x110, false, 42);
+    h.key(64, false);
+    assert!(h.state.switcher.is_none());
+    assert_eq!(h.state.windows.focused.as_ref(), Some(&a));
+    assert!(h.state.forwarded_buttons.is_empty());
+    h.key(64, true);
+    h.tap(23);
+    h.tap(36);
+    h.key(64, false);
+    assert_eq!(h.state.windows.focused.as_ref(), Some(&b));
+}
+
+mod switcher_render;
+
+mod window_keys;
+
+mod android;
