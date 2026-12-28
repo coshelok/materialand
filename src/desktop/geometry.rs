@@ -62,7 +62,7 @@ impl State {
     pub fn available_area(&self) -> Rectangle<i32, Logical> {
         let design = crate::config::design();
         let top = crate::shell::top_inset() as i32;
-        let bottom = crate::shell::bottom_inset() as i32
+        let bottom = crate::shell::window_bottom_inset(self.display.size.w as f32) as i32
             + if crate::shell::smart_dock() {
                 0
             } else {
@@ -129,7 +129,7 @@ impl State {
             + design.window.spawn_gap) as i32;
         let (sw, sh) = (self.display.size.w, self.display.size.h);
         let Size { w: ww, h: wh, .. } = self.initial_window_size();
-        let bottom = crate::shell::bottom_inset() as i32;
+        let bottom = crate::shell::window_bottom_inset(self.display.size.w as f32) as i32;
         let max_x = (sw - ww - design.window.edge_margin as i32).max(base_x);
         let max_y = (sh - wh - bottom - design.window.edge_margin as i32).max(base_y);
         Point::from((

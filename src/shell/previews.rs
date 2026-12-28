@@ -668,8 +668,9 @@ fn paint_preview_bars(
 ) {
     let (buffer, _) = shell.render_statusbar(theme, fonts, w as f32);
     let (handle, loc) = shell.render_navigation_handle(theme, w as f32, h as f32);
+    let bounds = shell.navigation_buffer_rect(w as f32, h as f32);
     canvas.blit(
-        &raster(handle, 144, 6),
+        &raster(handle, bounds.w.ceil() as u32, bounds.h.ceil() as u32),
         SkTransform::from_translate(loc.x as f32, loc.y as f32),
         1.0,
         None,

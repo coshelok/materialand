@@ -19,7 +19,7 @@ the default and keep the older layouts selectable for existing setups.
 - [x] A02. Design a new Home, original theme-aware wallpaper, glanceable
   clock, search, app artwork, favorites and status areas. Give a clean
   installation useful starting content from real available applications.
-- [ ] A03. Implement Back, Home, Recents, direct pointer gestures and
+- [x] A03. Implement Back, Home, Recents, direct pointer gestures and
   keyboard equivalents. Honor grabs, cancellation and reduced motion.
 - [ ] A04. Rebuild All apps around browsing and instant search, with a
   clear way to launch, return to a task, pin and place a shortcut.
@@ -41,6 +41,15 @@ cache. Reviewed the Russian digital clock and shortcut layout on synthetic
 1920 × 1080 frames. Local design tests (12), shell tests (92) and the new
 Android migration, placement and catalog regressions passed. The preceding
 window checkpoint fa7454b passed both GitHub jobs. No device claim.
+
+A03 checkpoint. A pointer drag can now pull a panel from the system
+strip, reverse it or let it settle. Bare Home typing opens search. On
+wide monitors, app windows share the last row with the navigation keys.
+Crossing layers used to consume the release that commits a shortcut drag.
+The drag now retains ownership and Escape can cancel it. A focused local
+input run passed 57 tests including matching releases, gesture mode,
+compact navigation, drawer-to-Home and dock drops. Added an ignored
+real-client keyboard test to the GitHub integration suite.
 
 The earlier window and launcher checkpoints below describe the foundation.
 They do not count as verification of this new shell.

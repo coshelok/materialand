@@ -15,6 +15,11 @@ pub fn open_launcher(state: &mut State, origin: shell::RectF) {
     state.shell.set_launcher_origin(origin);
     state.shell.set_launcher_open(true);
     state.sync_search_windows(&dock_items(state));
+    if shell::android_mode() {
+        // Typing on Home feeds the first character immediately. Do not
+        // synchronously rasterize an unused empty query before that.
+        return;
+    }
     // Rasterise the overlay's cached layer now, so its open animation runs at
     // full speed instead of stalling on the first frame.
     let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);

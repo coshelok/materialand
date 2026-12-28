@@ -58,6 +58,8 @@ impl Shell {
             launch_error: None,
             statusbar_cache: LayerCache::default(),
             navigation_handle: LayerCache::default(),
+            navigation_pressed: None,
+            navigation_hover: None,
             shade_scroll: 0.0,
             shade_scroll_motion: Spring::effects(0.0),
             shade_scroll_target: 0.0,

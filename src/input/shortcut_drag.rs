@@ -10,6 +10,10 @@ pub(super) fn candidate(state: &mut State, control: Control, pos: Point<f64, Log
     let app = match control {
         Control::Home(shell::HomeHit::App(i)) => state.shell.home.apps.get(i).cloned(),
         Control::Launcher(LauncherHit::Tile(slot)) => state.shell.result_app(slot).cloned(),
+        Control::Dock(index) if shell::android_mode() => dock_items(state)
+            .get(index)
+            .and_then(|item| item.application())
+            .cloned(),
         _ => None,
     };
     state.shortcut_drag = app.map(|app| ShortcutDrag {
@@ -25,7 +29,11 @@ pub(super) fn motion(state: &mut State, pos: Point<f64, Logical>) -> bool {
     };
     // A changed query, scroll or window list can revoke the press before
     // the pointer crosses the drag threshold.
-    if !drag.active && state.shell.press_launch.is_none() && state.shell.home.pressed.is_none() {
+    if !drag.active
+        && state.shell.press_launch.is_none()
+        && state.shell.home.pressed.is_none()
+        && state.shell.press_dock.is_none()
+    {
         return false;
     }
     if !drag.active
@@ -34,6 +42,15 @@ pub(super) fn motion(state: &mut State, pos: Point<f64, Logical>) -> bool {
     {
         if state.shell.launcher_open || state.windows.space.elements().next().is_some() {
             show_home(state);
+            // The held button still belongs to this drag across the layer
+            // change. It must reach release() even when Home settles late.
+            state.shell.consume_menu_release = false;
+            state.shell.sync_home_context(
+                state.display.size.w as f32,
+                state.display.size.h as f32,
+                true,
+                false,
+            );
         }
         state.shell.shortcut_error = None;
         state.shell.dragged_identity = Some(drag.app.identity());
@@ -70,7 +87,7 @@ pub(super) fn release(state: &mut State, pos: Point<f64, Logical>) -> bool {
             h: size,
         },
     );
-    let result = if !shell::tablet_mode()
+    let result = if (!shell::tablet_mode() || shell::android_mode())
         && state
             .shell
             .dock_rect(w, h, dock_item_count(state))

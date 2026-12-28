@@ -1232,3 +1232,6 @@ fn launcher_scope_and_clear_need_matching_releases_even_during_animation() {
     assert!(state.shell.launcher_open && state.shell.grid_visible());
     assert!(state.shell.launcher_query.is_empty());
 }
+
+#[path = "android_tests.rs"]
+mod android;

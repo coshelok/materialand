@@ -1,8 +1,10 @@
 //! Context-owned three-finger drawer/shade and four-finger recents gestures.
 use super::*;
+pub(super) mod direct;
 #[derive(Default)]
 pub(crate) struct LauncherSwipe {
     device: Option<String>,
+    direct: Option<direct::Drag>,
     x: f64,
     y: f64,
     fingers: u32,
@@ -172,6 +174,7 @@ impl PanelDrag {
 
 /// Interruptions restore the starting state; they never leave a held half-panel.
 pub(crate) fn cancel_swipe(state: &mut State) {
+    state.shell.navigation_pressed = None;
     if let Some(drag) = std::mem::take(&mut state.launcher_swipe).drag {
         if drag.owns(state) {
             drag.release(state, drag.started_open, 0.0);
@@ -196,7 +199,10 @@ pub(crate) fn swipe_update(state: &mut State, device: &str, dx: f64, dy: f64, ti
     if !matches!(state.interaction, Interaction::None)
         || state.pointer.is_grabbed()
         || !state.forwarded_buttons.is_empty()
-        || !state.swallowed_buttons.is_empty()
+        || !(state.swallowed_buttons.is_empty()
+            || (swipe.direct.is_some()
+                && state.swallowed_buttons.len() == 1
+                && state.swallowed_buttons.contains(&BTN_LEFT)))
     {
         if let Some(drag) = swipe.drag.filter(|d| d.owns(state)) {
             drag.release(state, drag.started_open, 0.0);

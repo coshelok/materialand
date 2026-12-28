@@ -63,6 +63,8 @@ pub struct Shell {
     launch_error: Option<launch_error::LaunchError>,
     statusbar_cache: LayerCache,
     navigation_handle: LayerCache,
+    pub(crate) navigation_pressed: Option<SystemKey>,
+    pub(crate) navigation_hover: Option<SystemKey>,
     pub shade_scroll: f32,
     shade_scroll_motion: Spring,
     shade_scroll_target: f32,
@@ -226,6 +228,8 @@ pub(crate) mod android_shade;
 pub use android_shade::{shade_brightness_hit, shade_brightness_value, shade_page_button};
 mod navigation;
 pub use navigation::*;
+mod system_bar;
+pub use system_bar::*;
 
 mod overview;
 pub use overview::recent_action_rects;

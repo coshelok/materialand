@@ -11,6 +11,7 @@ pub(super) enum Control {
     AppearanceRetry,
     AppearancePage,
     Status(shell::StatusAction),
+    System(shell::SystemKey),
     Notification(shell::NotificationHit),
     Media(crate::system::media::Command),
     Overview(crate::desktop::overview::OverviewHit),
@@ -68,7 +69,11 @@ pub(super) fn target(state: &State, pos: Point<f64, Logical>) -> Target {
         if let Some(action) = shell::system_area_hit(w, h, pos) {
             return Target::Shell(Control::Status(action));
         }
-        if shell::tablet_mode() && shell::navigation_handle_hit(w, h).contains(pos) {
+        if shell::android_mode() {
+            if let Some(key) = state.shell.system_key(w, h, pos) {
+                return Target::Shell(Control::System(key));
+            }
+        } else if shell::tablet_mode() && shell::navigation_handle_hit(w, h).contains(pos) {
             return Target::Shell(Control::Top(TopAction::Home));
         }
     }

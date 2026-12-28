@@ -15,6 +15,7 @@ pub(crate) fn keyboard_event(state: &mut State, code: Keycode, key_state: KeySta
         return;
     }
     let was_switching = state.switcher.is_some();
+    let interrupted = pressed && super::gestures::direct::active(state);
     if pressed {
         super::stop_touchpad_scroll(state);
         super::cancel_swipe(state);
@@ -27,6 +28,10 @@ pub(crate) fn keyboard_event(state: &mut State, code: Keycode, key_state: KeySta
         serial,
         time,
         |state, mods, handle| {
+            if interrupted && matches!(handle.modified_sym(), Keysym::Escape | Keysym::XF86_Back) {
+                state.swallowed_keys.insert(code);
+                return FilterResult::Intercept(());
+            }
             let result = on_key(state, mods, handle, pressed, code);
             forwarded = matches!(result, FilterResult::Forward);
             result
@@ -88,6 +93,13 @@ pub(super) fn on_key(
         return FilterResult::Forward;
     }
 
+    if sym == Keysym::Escape && state.shortcut_drag.as_ref().is_some_and(|drag| drag.active) {
+        super::shortcut_drag::cancel(state);
+        state.shell.cancel_presses();
+        state.shell.consume_menu_release = true;
+        state.swallowed_keys.insert(code);
+        return FilterResult::Intercept(());
+    }
     let raw = handle.raw_latin_sym_or_raw_current_sym().unwrap_or(sym);
     if super::switcher::key(state, mods, sym, raw) {
         state.swallowed_keys.insert(code);
@@ -264,6 +276,29 @@ pub(super) fn on_key(
     if state.shell.quick_settings_open || state.shell.power_open || state.shell.brightness_open {
         state.swallowed_keys.insert(code);
         return FilterResult::Intercept(());
+    }
+    if shell::android_mode()
+        && !mods.ctrl
+        && !mods.alt
+        && !mods.logo
+        && matches!(state.interaction, Interaction::None)
+        && state.windows.space.elements().next().is_none()
+        && state.swallowed_buttons.is_empty()
+        && state.forwarded_buttons.is_empty()
+        && state.shell.launcher_progress() < 0.001
+        && state.shell.quick_settings_progress() < 0.001
+        && !state.overview.visible()
+    {
+        if let Some(c) = char::from_u32(smithay::input::keyboard::xkb::keysym_to_utf32(sym))
+            .filter(|c| !c.is_control() && !c.is_whitespace())
+        {
+            let origin =
+                shell::home_layout(state.display.size.w as f32, state.display.size.h as f32).search;
+            open_launcher(state, origin);
+            state.shell.launcher_push(c);
+            state.swallowed_keys.insert(code);
+            return FilterResult::Intercept(());
+        }
     }
     FilterResult::Forward
 }

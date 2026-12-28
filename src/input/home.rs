@@ -19,6 +19,13 @@ pub fn show_home(state: &mut State) {
     for window in windows {
         state.minimize_window(&window);
     }
+    if shell::android_mode() {
+        state.shell.turn_home_page(
+            state.display.size.w as f32,
+            state.display.size.h as f32,
+            i32::MIN,
+        );
+    }
     state.shell.reveal_home();
 }
 pub(super) fn launch_or_focus(

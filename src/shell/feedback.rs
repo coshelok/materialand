@@ -7,6 +7,7 @@ impl Shell {
         self.home.pressed = None;
         self.press.clear();
         self.press_top = None;
+        self.navigation_pressed = None;
         self.press_dock = None;
         self.press_tile = None;
         self.press_chip = None;

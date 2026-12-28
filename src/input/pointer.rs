@@ -24,6 +24,9 @@ pub fn on_pointer_motion(state: &mut State, location: Point<f64, Logical>, time:
         switcher.hover = switcher.hit(state.display.size, location);
         return;
     }
+    if super::gestures::direct::motion(state, time) {
+        return;
+    }
     super::decorations::update_hover(state);
     if super::shortcut_drag::motion(state, location) {
         return;
@@ -168,7 +171,9 @@ pub(crate) fn pointer_button(state: &mut State, button: u32, pressed: bool, time
         state.last_interactive_press = None;
         if state.swallowed_buttons.remove(&button) {
             if button == BTN_LEFT {
-                finish_compositor_press(state, state.cursor);
+                if !super::gestures::direct::end(state, time) {
+                    finish_compositor_press(state, state.cursor);
+                }
                 refresh_focus(state, time);
             }
             return;
@@ -212,6 +217,9 @@ pub(crate) fn pointer_button(state: &mut State, button: u32, pressed: bool, time
         if let Some(surface) = pointer.current_focus() {
             state.record_activation_input(event.serial, &surface);
         }
+        return;
+    }
+    if super::gestures::direct::begin(state, button) {
         return;
     }
     const BTN_SIDE: u32 = 0x113;

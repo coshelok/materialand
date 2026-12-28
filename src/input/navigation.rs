@@ -188,3 +188,35 @@ pub(super) fn status_action(state: &mut State, action: shell::StatusAction) {
         }
     }
 }
+
+/// A Back button has no physical key release. Dispatch a paired Escape to
+/// the focused client only after the shell has declined the action.
+pub(super) fn system(state: &mut State, key: shell::SystemKey, time: u32) {
+    match key {
+        shell::SystemKey::Home => perform(state, shell::NavAction::Home),
+        shell::SystemKey::Recents => perform(state, shell::NavAction::Overview),
+        shell::SystemKey::Back => {
+            if back(state) {
+                return;
+            }
+            let keyboard = state.keyboard.clone();
+            let escape = smithay::input::keyboard::Keycode::from(9u32);
+            let mods = keyboard.modifier_state();
+            if keyboard.current_focus().is_none()
+                || keyboard.pressed_keys().contains(&escape)
+                || mods.ctrl
+                || mods.alt
+                || mods.logo
+                || mods.shift
+            {
+                return;
+            }
+            for event in [KeyState::Pressed, KeyState::Released] {
+                let serial = state.next_serial();
+                keyboard.input::<(), _>(state, escape, event, serial, time, |_, _, _| {
+                    FilterResult::Forward
+                });
+            }
+        }
+    }
+}
