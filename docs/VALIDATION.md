@@ -1,5 +1,48 @@
 # Validation
 
+## Launcher and application discovery
+
+On 2026-12-28 the implementation passed formatting, all-targets check,
+strict Clippy and 297 default tests, with 27 ignored. A local opt-in run
+passed two offscreen EGL tests. The other 16 tests stopped at the sandbox
+restrictions on Wayland socket transfers and private D-Bus startup.
+[GitHub Actions](https://github.com/coshelok/materialand/actions/runs/52218261889/job/161477875857)
+passed all 18 integration tests, including minimized-window selection via a
+search row. The release executable and a staged install reported 0.8.0,
+matching Cargo. The staged executable created and validated a fresh
+configuration outside the source directory without a display.
+
+Run focused checks from the repository root with
+
+```sh
+cargo test --locked catalog
+cargo test --locked config::apps
+cargo test --locked launcher
+cargo test --locked launch
+cargo test --locked launcher_search_restores_a_minimized_window_by_title -- --ignored
+```
+
+The catalog test uses actual filesystem events in a temporary directory.
+It covers creating a missing root, installing a nested entry, adding
+artwork, atomic replacement and removal. Separate tests simulate a refresh
+with a press in flight and check that user pins and Home cells survive a
+reinstall. The installed-icon preview loaded artwork for 30 of 32 sampled
+entries on this machine. That sample is local and is excluded from the repo.
+
+The [fixture previews](images/README.md#smart-dock-launcher) exercise a
+1920 × 1080 layout in light and dark palettes. The default test checks
+pixels on the active category, fourth column, selected row, next row and
+empty state. This is a focused regression check. It cannot establish
+hardware performance, font coverage or visual parity with another desktop.
+
+For interactive validation, use a temporary XDG data and config directory.
+Install and remove a test entry while holding a result. Release over the
+old slot and check that no different app starts. Reinstall with the same
+desktop ID, verify the saved pin and Home cell, then try `Tab`, `Shift+F10`,
+`End`, resize, and select by keyboard. Launch a test entry pointing to a
+missing program. Check the popup, quiet mode and the dismissible record
+in the shade. Repeat with a real seat to assess touchpad and frame timing.
+
 ## Smart Dock navigation and settings, 2026-12-12
 
 The GTK client used the nested session's settings socket with an isolated

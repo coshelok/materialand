@@ -7,7 +7,7 @@
 | Input | Action |
 | --- | --- |
 | Tap `Super` (Win), or `Super+H` | Show home and minimize open windows |
-| Taskbar app-menu button or `Super+P` | Open the launcher; type to search apps, windows and settings, Enter to launch, Escape to close |
+| Taskbar app-menu button or `Super+P` | Open the [launcher](#search) and start typing |
 | Three-finger swipe up | Open the launcher; close the shade when it is open |
 | Three-finger swipe down | Open the shade; close the launcher when it is open |
 | Three-finger swipe left or right | Switch to the previous task on release |
@@ -36,11 +36,43 @@ closing recent apps.
 
 ## Search
 
-Typing in the launcher searches app names, open-window titles and Settings
-pages. Results are ordered by exact, prefix and substring matches. Arrow keys
-move through them; Enter launches an app, restores and focuses a window, or
-opens the matching Settings page. Backspace deletes the last character; Escape
-or Back closes the launcher.
+Press **Super+P** to browse the app grid. **Windows** shows open and
+minimized windows in recent-use order. **Settings** lists the available
+pages. Start typing from the grid to search all three categories, or open
+Windows or Settings first to search just that category.
+
+Try `звук` for Sound or `dark theme` for Color mode. A query can combine
+words from the name and keywords in any order. Exact and prefix matches
+come first, followed by word starts, substrings, multi-word matches and
+metadata. Enter on a window restores that specific window.
+
+| Input | Result |
+| --- | --- |
+| `Tab` / `Shift+Tab` | Switch category and keep the query |
+| Arrow keys / `Page Up` / `Page Down` | Move the selection by item, row or page |
+| `Home` / `End` | Select the first or last item |
+| `Enter` | Open the selected result |
+| `Menu` / `Shift+F10` | Open an app's pin, shortcut, action and window menu |
+| `Backspace` / `Ctrl+Backspace` | Remove the last grapheme or word |
+| Clear button / `Ctrl+U` | Return to the app grid |
+| `Esc` / Back | Dismiss a context menu, return to the grid, then close the launcher |
+
+### Installed applications
+
+MateriaLand watches the XDG application directories for installs, removals
+and edits. Pins and Home shortcuts survive a missing entry and return when
+the same desktop ID reappears. If the pins file cannot be read, fix it
+and restart before changing pins.
+
+The session uses `LC_ALL`, then `LC_MESSAGES`, then `LANG` for app and action
+names. Translated apps remain searchable by their original names. The
+launcher also searches generic names, keywords, desktop IDs and executable
+names. Command arguments stay out of search. Shell labels remain in English.
+
+If a program cannot start, look for a five-second message or open the
+notification shade to see the reason. Quiet mode suppresses the popup.
+A nonzero exit or signal in the first two seconds is reported as an early
+exit. A successful handoff to an existing app and later exits stay silent.
 
 ## Gesture ownership
 
@@ -93,4 +125,4 @@ stay disabled. The player is not queried while the shade is closed.
 
 ## App icons
 
-App icons come from the `Icon` field of installed `.desktop` entries, including absolute paths and installed icon themes. Home, launcher, dock, server-side titlebars and recent apps share these images; missing or unreadable icons retain their Material fallback. PNG and SVG decode directly at startup and are cached, so scrolling and animations do not reload image files. Legacy image formats use GdkPixbuf.
+App icons come from the `Icon` field of installed `.desktop` entries, including absolute paths and installed icon themes. Home, launcher, dock, server-side titlebars and recent apps share these images; missing or unreadable icons retain their Material fallback. Artwork loads in the background. A themed icon can appear while decoding. PNG and SVG decode directly and legacy formats use GdkPixbuf. An icon theme change outside the watched application folders may require a restart.

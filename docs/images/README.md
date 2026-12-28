@@ -5,6 +5,21 @@ described as synthetic previews rather than live Wayland screenshots or evidence
 of hardware compatibility. The Settings captures noted below come from a nested
 session and are not hardware evidence either.
 
+## Smart Dock launcher
+
+`launcher-grid-light.png` and `launcher-search-dark.png` are crops of
+the settled 640 × 620 launcher on a 1920 × 1080 layout. The visual test
+composites native-size buffers over a plain backdrop with synthetic entries
+and bundled fallback glyphs. It checks both palettes and the empty state.
+Generate all six previews locally with
+
+```sh
+MATERIALAND_SAVE_PREVIEWS=1 cargo test --locked launcher_full_hd_visual_regression
+```
+
+The PNGs are written to `target/visual-audit/`. Only the two files named
+above are used in the overview.
+
 ## Current README captures
 
 `smart-dock-home.png` is a synthetic Smart Dock preview. `smart-dock-settings.png`

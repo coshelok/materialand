@@ -8,6 +8,7 @@ Install Rust, `pkg-config` and development libraries for DRM, EGL, GBM, GLES, li
 
 ```sh
 cargo build --release --locked
+./target/release/materialand --version
 ./target/release/materialand --check-config
 ```
 

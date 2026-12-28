@@ -6,6 +6,46 @@ task. Original request: collect every audit finding likely to frustrate an
 ordinary user or lead to an issue, then start fixing them. Fixes are authorized;
 publishing GitHub issues, commits, messages, and releases was not requested.
 
+## Launcher and application discovery — 2026-12-28
+
+The current branch targets the application workflow after 0.8.0. No new
+release has been tagged. See [controls](USAGE.md#search) and
+[verification](VALIDATION.md#launcher-and-application-discovery).
+
+- U23/U24. The old startup-only scan read just the top-level English entries.
+  XDG precedence now covers nested desktop IDs, localized names and actions,
+  session visibility, hidden overrides and metadata aliases. The worker watches
+  application directories and publishes complete catalogs. Tests exercise a
+  missing root, installation, icon replacement, rename, removal and reinstall.
+  Icon themes and symlink targets outside the watched trees need a rescan.
+- U21/U22. Initial icon decoding moved off the compositor thread. File, PNG
+  and retained pixel limits produce fallbacks. Only visible search rows are
+  cached. Initial desktop metadata discovery is still synchronous. Startup
+  timings and whole-session memory budgets remain open.
+- U27/U29. The app grid remains the default. Scoped window and Settings
+  browsing, ranked multi-term search, grapheme-aware deletion and shared
+  scrolling, picking and launch geometry now have regressions. Page and End
+  keys used to scroll without moving selection. Keyboard selection stays
+  visible through a resize. Shaping, bidi, IME and full UI translation are open.
+- U03/U16. Press ownership is cleared on catalog changes and search edits.
+  Closing retains the displayed results until the spring settles. Refresh
+  preserves stored Home cells and pins. Malformed pins block writes until
+  repair and restart. Full seat and interactive drag checks remain open.
+- U30. Exec errors and early nonzero exits now produce redacted local notices
+  and transient feedback. Quiet mode and stale launch origins have regressions.
+  A two-second exit check cannot diagnose failures inside an external launcher
+  that has already returned success.
+- U33/U39. Cargo supplies the CLI version. CI checks the staged binary and
+  release tag. The new Full HD test inspects selected pixels in both palettes.
+  Broader scene coverage and real device validation remain open.
+
+Local checks passed for formatting, cargo check, strict Clippy, 297 default
+tests, two offscreen EGL tests, release build and staged installation. The
+sandbox denied Wayland socket transfers and D-Bus binding. The [CI integration
+job](https://github.com/coshelok/materialand/actions/runs/52218261889/job/161477875857)
+passed all 18 opt-in tests on the implementation commit. The previews do not
+establish nested desktop, physical seat, audio or GPU performance behavior.
+
 ## Release 0.8.0 — 2026-12-12
 
 The Desktop Experience Update is tagged and published. [Release notes](RELEASE_NOTES.md)
@@ -21,9 +61,8 @@ sound descriptions; it could not test a physical seat. Physical touchpad
 gestures, audio switching, direct DRM startup and logout from a local TTY
 remain open.
 
-`Cargo.toml` and `Cargo.lock` now report version 0.8.0, but the binary still has
-no `--version` option; U33 remains partly open. Remote CI and visual regression
-are still not verified (U39).
+The 0.8.0 binary lacked a `--version` option. The launcher checkpoint
+above records the follow-up on U33 and U39.
 
 ## Smart Dock navigation and settings — 2026-12-12
 
@@ -221,32 +260,32 @@ are needed before further speculative visual changes.
 - [ ] **U20. Cannot connect to a new secured Wi-Fi network or a new Bluetooth device.**
   The current interface is limited to nmcli without password entry and paired
   Bluetooth devices. Complete flows for secrets, pairing, and cancellation are needed.
-- [ ] **U21. Startup is slow with a large app catalog or heavy icons.** Measure startup;
+- [~] **U21. Startup is slow with a large app catalog or heavy icons.** Measure startup;
   bound decoding and resource loading, show fallbacks, and avoid blocking the first
   usable frame.
-- [ ] **U22. Memory growth and stuttering at high resolutions.** Measure CPU/GPU caches,
+- [~] **U22. Memory growth and stuttering at high resolutions.** Measure CPU/GPU caches,
   repeated tile rasterization on press, hidden layers, and damage; set cache budgets.
   Do not claim performance gains without measurements.
 
 ## P2 — everyday usability and visual refinement
 
-- [ ] **U23. Newly installed apps do not appear until restart.** Refresh the catalog
+- [x] **U23. Newly installed apps do not appear until restart.** Refresh the catalog
   and icons when XDG application directories change.
-- [ ] **U24. Incorrect or extra menu entries; names are not in the user's language.**
+- [x] **U24. Incorrect or extra menu entries; names are not in the user's language.**
   Support localized Name, OnlyShowIn/NotShowIn, nested desktop IDs, and correct XDG
   precedence; preserve working Exec/TryExec/Hidden behavior.
 - [ ] **U25. Icons have inconsistent visual sizes and weights.** Define a shared
   optical area and padding, preserve original logos, and check real app catalogs.
 - [ ] **U26. Shade labels turn into ellipses.** Confirmed in 320 px previews.
   Use adaptive layouts and wrapping; test long Russian labels and text scaling.
-- [ ] **U27. Text, emoji, and complex scripts render incorrectly.** Add shaping,
+- [~] **U27. Text, emoji, and complex scripts render incorrectly.** Add shaping,
   bidi, fallback fonts, shell string localization, and correct Unicode search editing.
   Rendering currently operates on individual `char` values.
 - [ ] **U28. The main shade is overloaded with appearance settings.** Move detailed
   palette selection to a separate page; preserve accessibility and back navigation.
-- [ ] **U29. Home and launcher are too similar; large catalogs are awkward to use.**
+- [x] **U29. Home and launcher are too similar; large catalogs are awkward to use.**
   Preserve free Home cells; improve search/navigation/grouping without imposing a new UX.
-- [ ] **U30. An app fails to launch, but the user does not know why.** Child process
+- [x] **U30. An app fails to launch, but the user does not know why.** Child process
   stdout/stderr are currently suppressed. Provide a clear launch error and accessible
   diagnostics without exposing private data.
 - [x] **U31. Notifications cannot be opened or acted on.** The server currently
@@ -260,11 +299,10 @@ are needed before further speculative visual changes.
 - [x] **U32. Fonts and icons disappear after installation on another computer.** Add
   an installer and resource paths outside the checkout; test launching from an
   arbitrary working directory without the sources.
-- [~] **U33. The diagnostic version does not match the release.** Release commit
-  v0.5.0, Cargo v0.4.0. Use a single version source and a verifiable build/install process.
-  As of 2026-12-12 the release tag is 0.8.0 and `Cargo.toml`/`Cargo.lock` report
-  0.8.0; the binary still has no `--version` option, and the version is maintained
-  manually rather than derived from the release tag.
+- [x] **U33. The diagnostic version does not match the release.** `-V` and
+  `--version` use the Cargo version. CI checks the release executable and
+  staged installation against it and compares tag pushes with that version.
+  Exercise the tag condition at the next actual release.
 - [ ] **U34. Everything is tiny on HiDPI; a second monitor does not work.** Implement
   scaling and multiple outputs with consistent input/render/window coordinates;
   a separate work phase.
@@ -278,11 +316,11 @@ are needed before further speculative visual changes.
 - [ ] **U38. Screen sharing, recording, and some portal flows do not work.** Test file
   picking and activation on a private bus; implement the required portals and capture
   with clear user choice/permission; a separate phase.
-- [ ] **U39. Regressions are discovered only after users update.** Enable integration
+- [~] **U39. Regressions are discovered only after users update.** Enable integration
   Wayland/D-Bus/EGL tests in suitable CI jobs and visual regression checks at reference
   sizes/themes; maintain a separate manual GPU/VT/hotplug/real-app matrix. The CI
-  integration job now excludes all manual `write_*` generators; remote CI and visual
-  regression are still unverified.
+  integration job excludes manual `write_*` generators. The default suite
+  covers the Smart Dock launcher in light and dark themes.
 - [ ] **U40. Hardware/nested-mode limitations are unclear.** Make disabled/unavailable/
   error states consistent for brightness, Night light, radios, and gestures; show
   a brief reason and an available action without fake toggles.

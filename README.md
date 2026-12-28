@@ -1,7 +1,10 @@
 # MateriaLand
 
 An Android-inspired Wayland desktop for Linux, built with Rust and Smithay.
-Its default desktop follows Bliss OS Smart Dock, with Material colors from the system palette.
+Smart Dock keeps apps and system controls on one taskbar. Switch to the tablet
+layout for a full-screen drawer, gesture navigation and a floating dock.
+
+[![Rust checks and integration tests](https://github.com/coshelok/materialand/actions/workflows/ci.yml/badge.svg)](https://github.com/coshelok/materialand/actions/workflows/ci.yml)
 
 [What's new in 0.8.0](docs/RELEASE_NOTES.md) · [Install](docs/INSTALLATION.md) · [Controls](docs/USAGE.md) · [Configure](docs/CONFIGURATION.md)
 
@@ -9,12 +12,28 @@ Its default desktop follows Bliss OS Smart Dock, with Material colors from the s
 | --- | --- |
 | ![Smart Dock with the clock, desktop shortcuts and bottom taskbar](docs/images/smart-dock-home.png) | ![Appearance settings with system and local palettes](docs/images/smart-dock-settings.png) |
 
-Captured in nested Wayland sessions. [Customize Quick Settings tiles](docs/images/smart-dock-tiles.png).
+Home uses fixture data. Settings and [tile customization](docs/images/smart-dock-tiles.png)
+were captured in a nested Wayland session.
+
+## Find an app, a window or a setting
+
+Press **Super+P** and type `audio` or `звук`. Use **Tab** to narrow the results
+and **Enter** to open the selection. Choose **Windows** without typing to see
+open and minimized windows in recent-use order.
+
+| Browse apps | Search across categories |
+| --- | --- |
+| ![Smart Dock launcher with four columns of applications](docs/images/launcher-grid-light.png) | ![Dark launcher with Audio editor selected and a Sound settings result](docs/images/launcher-search-dark.png) |
+
+These [renderer previews](docs/images/README.md) use sample apps. The live
+catalog picks up installs and removals during the session and uses translated
+app names when available. [Launcher controls](docs/USAGE.md#search)
+
+## Everyday controls
 
 - Launch and pin apps on the left of the taskbar. Open notifications, radios and the calendar on the right.
 - Resizable apps open maximized above the taskbar. Fullscreen clients use the entire output.
 - Open **Settings** in the shade or app menu to configure the shell and PC devices. The system palette supplies light and dark colors through its local export.
-- Search apps, open windows and Settings pages from the launcher; selecting a window restores it.
 - Control MPRIS media, act on grouped notifications and enable quiet mode in the shade.
 - Reorder or hide Smart Dock tiles and tray items, and choose the default sound output.
 - Open an app's running windows and declared `.desktop` actions from its context menu.
@@ -36,6 +55,7 @@ Install Rust and the [native build dependencies](docs/INSTALLATION.md#build-and-
 
 ```sh
 cargo build --release --locked
+./target/release/materialand --version
 ./target/release/materialand --check-config
 ```
 
@@ -56,9 +76,8 @@ Experimental: native Wayland apps, one output at scale 1. XWayland and multi-mon
 layouts are not implemented. Hardware brightness, Night light, and touchpad gestures
 require a direct session and compatible hardware.
 
-The 0.8.0 release passed 271 default tests and separate opt-in Wayland/D-Bus and
-EGL tests. Physical touchpad gestures, audio switching, direct DRM startup and
-logout from a local TTY still need checks on the target laptop; see the
-[current work list](docs/TODO.md).
+The launcher changes above are in development after 0.8.0. Physical touchpad
+gestures, audio switching, direct DRM startup and logout from a local TTY still
+need checks on the target laptop. See the [current work list](docs/TODO.md).
 
 [Appearance & motion](docs/DESIGN.md) · [System controls](docs/SYSTEM_CONTROLS.md) · [Architecture](docs/ARCHITECTURE.md) · [Validation](docs/VALIDATION.md)

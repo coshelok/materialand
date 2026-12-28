@@ -95,6 +95,22 @@ and BlueZ, publishes revisioned snapshots and wakes the event loop through
 queries run only while the shade is visible. External radio commands still share
 the system worker, so one slow command can delay another action.
 
+`app::catalog` scans desktop metadata once for initial identities. The worker
+decodes artwork, coalesces inotify events for 180 ms and sends complete
+snapshots through a bounded channel. A missing root is watched through
+its closest existing ancestor. An incomplete watch set is retried after
+30 seconds. Both backends receive wakeups through a calloop ping.
+
+A changed catalog cancels stale pointer targets, keeps the query and
+rebinds pins and workspace entries by desktop ID. Artwork changes alone
+invalidate cached pixels without resetting input. Watchers cover application
+directories, excluding external icon themes and symlink targets outside
+those trees. Discovery accepts UTF-8 relative IDs up to 16 directories deep
+and individual symlinked files. It skips directory symlinks. Desktop entries
+and extra field expansions are each bounded to 1 MiB. Icon files have a
+16 MiB limit, PNG dimensions are capped at 4096 per side, and retained icon
+pixels are limited to 32 MiB per snapshot.
+
 `shell::search` builds typed app, window and Settings results. Window entries
 follow the focused-window history and are rebuilt from the current dock items;
 selecting one restores or focuses the actual window instead of matching a title
@@ -108,3 +124,16 @@ an action signal over the private session bus. Group collapse state and quiet
 mode stay in memory for the session; quiet mode retains incoming messages for
 Clear all. Media transport commands follow the player's advertised capabilities
 and never block rendering.
+
+
+`ResultLayout` maps each slot to its tile or list row, icon bounds and
+scroll range. Picking inverts the sheet transform. The search row cache
+retains only visible slots. A closing sheet drops input immediately and
+retains the results until motion settles.
+
+`input::process` spawns and reaps each child on a worker. Launch IDs let
+the compositor discard the correct pending animation on failure. The
+notification store owns the local diagnostic even if its session bus is
+unavailable. The diagnostic uses the display label and a fixed error
+description, exit code or signal. It excludes argv, the environment,
+child output and raw system error messages.
