@@ -1,5 +1,6 @@
 //! Android-style app identity strips and actions; live pixels are composed on the GPU.
 use super::*;
+use crate::desktop::split::Side;
 
 /// Footer-local rectangles shared by painting and transformed pointer routing.
 pub fn recent_action_rects(width: f32) -> [RectF; 2] {
@@ -31,7 +32,7 @@ impl Shell {
         fonts: &mut Fonts,
         meta: &WindowMeta,
         size: (f32, f32),
-        selected: bool,
+        side: Option<Side>,
         focused: bool,
     ) -> Surface {
         let d = &config::design().overview;
@@ -95,20 +96,12 @@ impl Shell {
         );
         let footer_y = d.app_header_height + h;
         for (index, button) in recent_action_rects(w).into_iter().enumerate() {
-            let active = index == 0 && selected;
-            let icon = if index == 1 {
-                "close"
-            } else if selected {
-                "check_circle"
-            } else {
-                "splitscreen"
-            };
-            let label = if index == 1 {
-                "Close"
-            } else if selected {
-                "Selected"
-            } else {
-                "Split"
+            let active = index == 0 && side.is_some();
+            let (icon, label) = match (index, side) {
+                (1, _) => ("close", "Close"),
+                (_, Some(Side::Left)) => ("arrow_back", "Left"),
+                (_, Some(Side::Right)) => ("arrow_forward", "Right"),
+                (_, None) => ("splitscreen", "Split"),
             };
             s.fill_round_rect(
                 button.x,
@@ -160,7 +153,7 @@ impl Shell {
         fonts: &mut Fonts,
         meta: &WindowMeta,
         size: (f32, f32),
-        selected: bool,
+        side: Option<Side>,
         focused: bool,
     ) -> MemoryRenderBuffer {
         let (w, h) = size;
@@ -171,7 +164,8 @@ impl Shell {
             .str(self.window_icon(meta).key)
             .u32(w.to_bits())
             .u32(h.to_bits())
-            .bool(selected)
+            .bool(side.is_some())
+            .bool(side == Some(Side::Right))
             .bool(focused)
             .finish();
         if let Some(piece) = self
@@ -181,7 +175,7 @@ impl Shell {
         {
             return piece.buffer.clone();
         }
-        let surface = self.paint_recent_card(theme, fonts, meta, size, selected, focused);
+        let surface = self.paint_recent_card(theme, fonts, meta, size, side, focused);
         let buffer = surface.to_memory_buffer();
         let cache = self.overview_cards.entry(window.clone()).or_default();
         cache.push(Piece {

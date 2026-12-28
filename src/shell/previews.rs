@@ -537,7 +537,7 @@ fn write_recent_preview(
                 app_id: title.to_lowercase(),
             },
             size,
-            false,
+            None,
             index == 0,
         );
         fonts.draw_text_centered(
@@ -764,7 +764,7 @@ fn write_installed_icons_preview() {
         let x = 20.0 + (index % 4) as f32 * 315.0;
         let y = 20.0 + (index / 4) as f32 * 390.0;
         shell.draw_launcher_tile(&mut identities, &mut fonts, &theme, app, x, y, 1.0);
-        let card = shell.paint_recent_card(&theme, &mut fonts, &meta, (280.0, 160.0), false, false);
+        let card = shell.paint_recent_card(&theme, &mut fonts, &meta, (280.0, 160.0), None, false);
         identities.blit(&card, SkTransform::from_translate(x, y + 130.0), 1.0, None);
     }
     identities

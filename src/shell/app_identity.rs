@@ -126,7 +126,7 @@ mod tests {
         assert_eq!(surface.pixmap.pixel(16, 8).unwrap().alpha(), 0);
         let mut fonts = Fonts::load().unwrap();
         let theme = ThemeSpec::default().light();
-        let card = shell.paint_recent_card(&theme, &mut fonts, &meta, (300.0, 200.0), false, false);
+        let card = shell.paint_recent_card(&theme, &mut fonts, &meta, (300.0, 200.0), None, false);
         let header = config::design().overview.app_header_height;
         let center = card
             .pixmap

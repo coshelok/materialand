@@ -16,6 +16,10 @@
 | Four-finger swipe down | Close recent apps |
 | `Alt+Tab` / `Alt+Shift+Tab` | Switch windows in recent-use order / reverse order |
 | `Super+Tab` / `Super+S` | Toggle recent apps / system shade |
+| `Super+↑` | Maximize the focused window |
+| `Super+↓` | Leave fullscreen or split, restore a maximized window, or minimize a floating one |
+| `Super+←` / `Super+→` | Choose a side for the focused window or focus that side in an existing pair |
+| `Super+Shift+←` / `Super+Shift+→` | Move the divider by 5% of the work area |
 | `Super+BackSpace` | Leave split screen and restore both windows |
 | `Super+Enter` | Open a terminal |
 | `Super+D` | Open Appearance with the system palette, or switch the local light/dark theme |
@@ -110,6 +114,18 @@ application. In a nested session the host may reserve Alt+Tab. Use
 **Super+Tab** for recent apps or **Super+P → Windows** to search by title.
 
 ## Recent apps and split screen
+
+For a keyboard split, open two windows and press **Super+←** to put the
+current window on the left. The overview suggests another window. Press
+**Enter** to accept, or use the arrows to pick a different partner. A
+minimized window stays minimized until selected. Use **Super+→** while
+choosing to reverse the arrangement. **Esc** first cancels the side choice,
+then closes recent apps. You can also start from a highlighted recent app.
+
+Once paired, **Super+←** and **Super+→** move focus between the panes.
+Add **Shift** to move the divider. Each app's minimum and maximum sizes
+limit how far it can move. A fixed-size dialog may be unable to share
+the screen. Pick another partner or cancel.
 
 On wide, sufficiently tall outputs, recent apps use a two-row tablet grid; compact outputs use a carousel. Scroll or use arrow keys, click a preview to restore it, and use its close button or drag it upward to close it. The card continues upward after release; once it leaves the screen, the app receives a normal close request and neighboring cards slide into the gap. A short drag returns smoothly. Applications may still ask to save work; a card returns if its app ignores or cancels closing. Click the split icon under one preview, then click another preview or its split icon to complete the pair. Click the first icon again to cancel. If the apps need more room, the first selection stays active so you can choose another app. Drag the divider or either adjacent inner window edge to resize both panes; right-click the divider or maximize either app to leave split screen.
 

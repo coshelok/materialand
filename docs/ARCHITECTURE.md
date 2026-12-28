@@ -62,6 +62,21 @@ disappears, the picker closes without jumping to a new target. Both
 seat suspension and nested focus loss cancel the chord and pair releases
 only with presses previously delivered to clients.
 
+### Split sizing
+
+The split choice keeps the first window and the requested side together.
+The partner gets focus whichever side it occupies. The divider range
+intersects both clients' minimum and maximum sizes inside the work area.
+Root commits can change those limits. If no pair fits, both windows return
+to normal placement.
+
+Pointer drags place the divider directly. Repeated keyboard nudges add to
+the spring's target. The compositor configures the destination once per
+input batch and animates the visible contour independently. A delayed
+buffer keeps its aspect ratio and cannot receive a click intended for its
+future bounds. After an acknowledged resize, a smaller cell-aligned buffer
+uses its actual geometry for both rendering and hit testing.
+
 ## Scene and outputs
 
 `Layers` accepts groups in back-to-front order. Each group is already front-to-back. Final assembly reverses groups, never the surface elements inside an individual window. Decorations sit behind the complete client surface tree within the same window group. Popup/subsurface order therefore survives composition of overlapping windows.

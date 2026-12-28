@@ -68,6 +68,10 @@ impl Spring {
         self.value as f32
     }
 
+    pub fn target(&self) -> f32 {
+        self.target
+    }
+
     /// True once the spring has effectively reached its target.
     pub fn settled(&self) -> bool {
         (self.value - f64::from(self.target)).abs() < 1e-3 && self.velocity.abs() < 1e-3

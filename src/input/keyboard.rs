@@ -93,6 +93,10 @@ pub(super) fn on_key(
         state.swallowed_keys.insert(code);
         return FilterResult::Intercept(());
     }
+    if super::window_keys::handle(state, mods, raw) {
+        state.swallowed_keys.insert(code);
+        return FilterResult::Intercept(());
+    }
     if mods.logo && raw == Keysym::BackSpace {
         state.swallowed_keys.insert(code);
         state.end_split();

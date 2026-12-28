@@ -18,6 +18,7 @@ use crate::{
 const BTN_LEFT: u32 = 0x110;
 
 mod keyboard;
+mod window_keys;
 pub(crate) use keyboard::*;
 mod decorations;
 mod pointer;

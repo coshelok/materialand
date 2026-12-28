@@ -27,6 +27,12 @@ The desktop-flow branch builds on the launcher work below. No new release.
   ones. Focus changes only on commit. Tests cover ordering, fitting, input
   ownership and disappearing windows. A physical keyboard, pointer, host
   intercepts and real applications still need an interactive pass.
+- U03/U10. Super and the arrow keys now select a side in recent apps,
+  focus either pane, nudge the divider, maximize, restore and minimize.
+  Split sizing takes both clients' limits into account. A pointer drag
+  moves the divider directly. Keyboard animation requests the destination
+  size once per input batch. A terminal accepting a smaller, grid-rounded
+  buffer can receive clicks again. A null-buffer unmap releases its partner.
 
 ## Launcher and application discovery — 2026-12-28
 

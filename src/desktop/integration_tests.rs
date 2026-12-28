@@ -613,7 +613,10 @@ fn real_clients_survive_overview_minimize_split_resize_and_pair_member_close() {
         action: overview::OverviewAction::Split,
     };
     h.state.overview_action(split_hit(first));
-    assert_eq!(h.state.overview.pending_split.as_ref(), Some(&a));
+    assert_eq!(
+        h.state.overview.pending_split.as_ref().map(|c| &c.window),
+        Some(&a)
+    );
     // Tapping the same icon cancels selection; a second app completes the pair.
     h.state.overview_action(split_hit(first));
     assert!(h.state.overview.pending_split.is_none());
@@ -626,7 +629,10 @@ fn real_clients_survive_overview_minimize_split_resize_and_pair_member_close() {
     h.pump();
     h.state.overview_action(split_hit(second));
     assert!(h.state.split.is_none());
-    assert_eq!(h.state.overview.pending_split.as_ref(), Some(&a));
+    assert_eq!(
+        h.state.overview.pending_split.as_ref().map(|c| &c.window),
+        Some(&a)
+    );
     assert!(h.state.overview.notice.is_some());
     h.state.set_output_mode(original_mode);
     h.pump();
@@ -735,7 +741,7 @@ fn overview_close_sends_a_real_close_and_maximizing_exits_split() {
     let original = b.geometry().size;
     h.state.set_maximized(&b, true);
     h.pump();
-    h.state.start_split(a.clone(), b.clone());
+    h.state.start_split(a.clone(), b.clone(), split::Side::Left);
     h.pump();
     h.state.set_maximized(&a, true);
     h.pump();
@@ -899,7 +905,9 @@ fn split_with_delayed_buffers_preserves_aspect_and_consumes_transformed_hits() {
     let right = h.window("Split right", 180);
     h.client.windows[0].defer_configures = true;
     h.client.windows[1].defer_configures = true;
-    assert!(h.state.start_split(left.clone(), right.clone()));
+    assert!(h
+        .state
+        .start_split(left.clone(), right.clone(), split::Side::Left));
     h.pump();
     for window in [&left, &right] {
         let source = h.state.window_frame_rect(window).unwrap();
@@ -1375,3 +1383,5 @@ fn switcher_pointer_and_window_removal_cannot_activate_a_different_card() {
 }
 
 mod switcher_render;
+
+mod window_keys;

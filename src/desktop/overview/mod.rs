@@ -5,7 +5,13 @@ use crate::{
     shell::{self, RectF, WindowPose},
 };
 mod card_motion;
+use super::split::Side;
 use card_motion::CardMotion;
+#[derive(Clone)]
+pub struct SplitChoice {
+    pub window: Window,
+    pub side: Side,
+}
 #[derive(Clone)]
 pub struct OverviewItem {
     pub window: Window,
@@ -39,7 +45,7 @@ pub struct Overview {
     pub open: bool,
     pub items: Vec<OverviewItem>,
     pub selected: usize,
-    pub pending_split: Option<Window>,
+    pub pending_split: Option<SplitChoice>,
     pub pressed: Option<OverviewHit>,
     pub background_pressed: bool,
     scroll_accum: f64,
@@ -269,6 +275,23 @@ impl Overview {
             self.position.finish();
             self.grid_page.finish();
         }
+    }
+    pub fn choose_side(&mut self, window: Window, side: Side, reduced: bool) {
+        let partner = self
+            .items
+            .iter()
+            .position(|item| item.window != window && !item.motion.dismissing());
+        self.pending_split = Some(SplitChoice { window, side });
+        self.notice = None;
+        if let Some(index) = partner {
+            self.selected = index;
+            self.navigate(0, reduced);
+        }
+    }
+
+    pub fn cancel_split_choice(&mut self) -> bool {
+        self.notice = None;
+        self.pending_split.take().is_some()
     }
     pub fn close(&mut self, reduced: bool) {
         if let Some(hit) = self.pressed {
@@ -515,32 +538,34 @@ impl State {
                 .map(|index| OverviewHit { index, action })
         });
         self.overview.relayout(self.shell.reduce_motion);
-        if self
-            .overview
-            .pending_split
-            .as_ref()
-            .is_some_and(|window| !self.windows.props.contains_key(window))
-        {
-            self.overview.pending_split = None;
+        if self.overview.pending_split.as_ref().is_some_and(|choice| {
+            !self
+                .overview
+                .items
+                .iter()
+                .any(|i| i.window == choice.window && !i.motion.dismissing())
+        }) {
+            self.overview.cancel_split_choice();
         }
     }
     pub fn overview_action(&mut self, hit: OverviewHit) {
         let Some(item) = self.overview.items.get(hit.index).cloned() else {
             return;
         };
-        if item.motion.dismissing() {
+        if item.motion.dismissing()
+            || !self.windows.order.contains(&item.window)
+            || !self.window_has_content(&item.window)
+        {
             return;
         }
         if hit.action != OverviewAction::Close {
             if let Some(first) = self.overview.pending_split.clone() {
-                if first != item.window {
-                    if self.start_split(first, item.window) {
-                        self.overview.pending_split = None;
-                        self.overview.notice = None;
+                if first.window != item.window {
+                    if self.start_split(first.window, item.window, first.side) {
+                        self.overview.cancel_split_choice();
                     }
                 } else if hit.action == OverviewAction::Split {
-                    self.overview.pending_split = None;
-                    self.overview.notice = None;
+                    self.overview.cancel_split_choice();
                 }
                 return;
             }
@@ -560,17 +585,21 @@ impl State {
                 self.overview.items[hit.index]
                     .motion
                     .dismiss(edge, self.shell.reduce_motion);
-                if self.overview.pending_split.as_ref() == Some(&item.window) {
-                    self.overview.pending_split = None;
-                    self.overview.notice = None;
+                if self
+                    .overview
+                    .pending_split
+                    .as_ref()
+                    .is_some_and(|c| c.window == item.window)
+                {
+                    self.overview.cancel_split_choice();
                 }
                 if self.shell.reduce_motion {
                     self.tick_overview(0.0);
                 }
             }
             OverviewAction::Split => {
-                self.overview.pending_split = Some(item.window);
-                self.overview.notice = None;
+                self.overview
+                    .choose_side(item.window, Side::Left, self.shell.reduce_motion);
             }
             OverviewAction::Select => {
                 if self.window_props(&item.window).minimized {

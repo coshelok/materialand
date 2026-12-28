@@ -12,7 +12,7 @@ pub(super) fn back(state: &mut State) -> bool {
         state.finish_interaction(BTN_LEFT);
         state.shell.set_brightness_open(false);
     } else if state.overview.open {
-        if state.overview.pending_split.take().is_none() {
+        if !state.overview.cancel_split_choice() {
             state.overview.close(state.shell.reduce_motion);
         }
     } else if state.shell.launcher_open {
