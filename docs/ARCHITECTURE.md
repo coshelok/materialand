@@ -32,6 +32,36 @@ input remain available until the client unmaps or destroys it, so save dialogs a
 cancelled closes do not vanish behind a compositor fade. Exit animation requires
 a snapshot after a confirmed unmap; live clients are never hidden speculatively.
 
+### Window frames
+
+A server-decorated window contributes a title image and up to three
+shadow strips. Their local rectangles abut outside the client. A title
+change reuses the clean header background and the edge buffers. A height
+change rebuilds the edges. Moving the window only changes the origins.
+Maximized and split frames lose the exterior shadow. Fullscreen and
+client-decorated windows have no server frame. Real client surfaces,
+including protruding popups, take precedence over a resize margin.
+
+Moving a maximized or split window starts with a threshold. The restore
+anchor keeps the horizontal fraction and titlebar offset under the
+pointer. While waiting for the new buffer, motion updates the pending
+placement. A late commit uses the latest pointer target.
+
+### Keyboard window switching
+
+Alt+Tab snapshots recent window identities and the remaining managed
+windows with committed buffers. The layout pages at most five cards.
+The renderer caches the panel separately from each live surface tree.
+Geometry offsets are removed before a uniform fit. The rounded mask
+clips subsurfaces and detached menus stay out of the preview.
+
+During selection the original keyboard focus stays in place. The normal
+commit happens after Smithay delivers the final Alt release. Enter or
+a matching pointer release can commit early. If the selected client
+disappears, the picker closes without jumping to a new target. Both
+seat suspension and nested focus loss cancel the chord and pair releases
+only with presses previously delivered to clients.
+
 ## Scene and outputs
 
 `Layers` accepts groups in back-to-front order. Each group is already front-to-back. Final assembly reverses groups, never the surface elements inside an individual window. Decorations sit behind the complete client surface tree within the same window group. Popup/subsurface order therefore survives composition of overlapping windows.

@@ -83,6 +83,27 @@ impl SwitchLayout {
         })
     }
 
+    pub fn fit(width: i32, height: i32, area: RectF) -> WindowPose {
+        let source = RectF {
+            x: 0.,
+            y: 0.,
+            w: width.max(1) as f32,
+            h: height.max(1) as f32,
+        };
+        let scale = (area.w / source.w).min(area.h / source.h).min(1.);
+        let (w, h) = (source.w * scale, source.h * scale);
+        WindowPose {
+            source,
+            target: RectF {
+                x: (area.x + (area.w - w) / 2.).round(),
+                y: (area.y + (area.h - h) / 2.).round(),
+                w,
+                h,
+            },
+            alpha: 1.,
+        }
+    }
+
     pub fn hit(self, pos: Point<f64, Logical>) -> Option<usize> {
         self.visible()
             .find(|&index| self.card(index).contains_rounded(pos, 22.))
@@ -257,6 +278,25 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn switcher_never_stretches_or_enlarges_a_client() {
+        let preview = RectF {
+            x: 53.,
+            y: 17.,
+            w: 228.,
+            h: 129.,
+        };
+        for (w, h) in [(900, 540), (1920, 1080), (480, 950), (35, 61), (3840, 600)] {
+            let pose = SwitchLayout::fit(w, h, preview);
+            let area = pose.target;
+            assert!(area.w <= w as f32 && area.h <= h as f32);
+            assert!(area.x >= preview.x && area.y >= preview.y);
+            assert!(
+                area.right() <= preview.right() + 0.5 && area.bottom() <= preview.bottom() + 0.5
+            );
+            assert!((area.w / w as f32 - area.h / h as f32).abs() < 0.0001);
+        }
+    }
     #[test]
     fn switcher_keeps_the_selected_card_visible_and_clickable_after_reflow() {
         for size in [

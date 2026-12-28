@@ -1033,3 +1033,5 @@ fn launcher_full_hd_visual_regression() {
         }
     }
 }
+
+mod windows;

@@ -15,6 +15,19 @@ layout for a full-screen drawer, gesture navigation and a floating dock.
 Home uses fixture data. Settings and [tile customization](docs/images/smart-dock-tiles.png)
 were captured in a nested Wayland session.
 
+## Pick up where you left off
+
+Hold **Alt** and tap **Tab** to preview recent windows. Release Alt to
+switch, or press **Esc** to stay put. From Home, one chord restores your
+last window. [More controls](docs/USAGE.md#switch-windows)
+
+![Dark window switcher with Photos selected between Notes, Terminal and Files](docs/images/switcher-dark.png)
+
+Double-click a titlebar to maximize or restore a window. Drag the titlebar
+down to bring a maximized window back under your pointer. The [light window
+preview](docs/images/windows-light.png) and the switcher above use the
+shell renderer with sample application content.
+
 ## Find an app, a window or a setting
 
 Press **Super+P** and type `audio` or `звук`. Use **Tab** to narrow the results

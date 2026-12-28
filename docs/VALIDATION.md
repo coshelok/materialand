@@ -1,5 +1,55 @@
 # Validation
 
+## Window frames and Alt+Tab
+
+Use the CPU checks, optional timing probe and Wayland integration tests
+from the repository root.
+
+```sh
+cargo test --locked decoration
+cargo test --locked switcher
+cargo test --locked windows_full_hd_visual_regression
+MATERIALAND_MEASURE_DECOR=1 cargo test --release --locked decoration_raster_cost -- --nocapture
+cargo test --locked titlebar_drag -- --ignored --test-threads=1
+EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 cargo test --locked switcher -- --ignored --test-threads=1
+```
+
+### Frame costs
+
+Local release-build measurements on 2026-12-28. The first two timings
+are medians of seven iterations of background rasterization and copying
+to a memory buffer. The original implementation at `16640c6` painted the
+whole frame. The new one paints only a title strip on a cache miss.
+The final column is a separate median over 21 changing Cyrillic titles,
+including copying the cached background, text, controls and buffer copy.
+
+| Floating client | Pixels before → per title change | Full background | Title background | Warm title with controls |
+| --- | ---: | ---: | ---: | ---: |
+| 900 × 540 | 576,278 → 56,040 | 33.05 ms | 2.20 ms | 0.29 ms |
+| 1918 × 979 | 2,061,312 → 117,120 | 116.46 ms | 5.41 ms | 0.37 ms |
+| 3838 × 2059 | 8,270,592 → 232,320 | 461.85 ms | 10.64 ms | 1.41 ms |
+
+With the three exterior strips a fresh 1918 × 979 frame uses 183,590
+buffer pixels in total. The CPU also retains a clean title background.
+Resizing can invalidate those strips. The probe excludes client rendering,
+scene construction, GPU upload, synchronization and display latency.
+The tests enforce pixel budgets. Wall-clock timings vary with hardware.
+
+### Switching and input
+
+The [Wayland job](https://github.com/coshelok/materialand/actions/runs/52304358156/job/161758843026)
+checked paired Alt and Shift events on a client keyboard, reverse order,
+Escape, Home, a suspended task, a missed pointer release target, closing
+the selected client and a simulated seat reset. The titlebar test defers
+an XDG configure while dragging out of maximized mode and checks resize
+and minimize during interaction.
+
+The [example images](images/README.md#windows-and-alttab) use deterministic
+sample clients. A separate EGL test runs the compositor's scene assembly
+and damage tracker on actual Wayland SHM buffers and reads back individual
+pixels. Physical input, GPU timings, real client decorations and host
+shortcut interception need an interactive pass.
+
 ## Launcher and application discovery
 
 On 2026-12-28 the implementation passed formatting, all-targets check,

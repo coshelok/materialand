@@ -1373,3 +1373,5 @@ fn switcher_pointer_and_window_removal_cannot_activate_a_different_card() {
     h.key(64, false);
     assert_eq!(h.state.windows.focused.as_ref(), Some(&b));
 }
+
+mod switcher_render;

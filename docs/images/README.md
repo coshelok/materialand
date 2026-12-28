@@ -5,6 +5,20 @@ described as synthetic previews rather than live Wayland screenshots or evidence
 of hardware compatibility. The Settings captures noted below come from a nested
 session and are not hardware evidence either.
 
+## Windows and Alt+Tab
+
+`windows-light.png` and `switcher-dark.png` are native-pixel crops of
+1920 × 1080 Smart Dock compositions. The window strips, titlebars,
+picker, icons and wallpaper come from the compositor's painters. The
+four client canvases and the landscape illustration are generated test
+data. They show how content fits in the shell. They do not demonstrate
+application compatibility. Generate both palettes and the full frames
+in `target/visual-audit/` with
+
+```sh
+MATERIALAND_SAVE_PREVIEWS=1 cargo test --locked windows_full_hd_visual_regression
+```
+
 ## Smart Dock launcher
 
 `launcher-grid-light.png` and `launcher-search-dark.png` are crops of
