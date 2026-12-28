@@ -387,8 +387,23 @@ pub fn quick_columns(width: f32) -> usize {
         2
     }
 }
+/// Keep at least one usable row on short windows. Below this height the
+/// two sliders scroll with the tiles and the clock stays in place.
+pub fn controls_header(rect: RectF, palette: bool) -> f32 {
+    if android_mode() && (palette || rect.h < 480.) {
+        96.
+    } else {
+        quick_tiles_top()
+    }
+}
+
 pub fn palette_top(_width: f32) -> f32 {
-    quick_tiles_top() + config::design().quick_settings.palette_title_gap
+    let title = if android_mode() {
+        96.
+    } else {
+        quick_tiles_top()
+    };
+    title + config::design().quick_settings.palette_title_gap
 }
 /// The tablet slider owns brightness; Style occupies its former grid slot.
 pub fn shade_style_button(rect: RectF) -> RectF {

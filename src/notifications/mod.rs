@@ -158,6 +158,33 @@ mod tests {
         assert!(store.lock().unwrap().signals(Instant::now()).is_empty());
     }
     #[test]
+    fn dismiss_and_clear_never_remove_unseen_replacements() {
+        let mut service = Notifications::default();
+        let send = |id, text: &str| {
+            service
+                .store
+                .lock()
+                .unwrap()
+                .notify(id, "Mail".into(), text.into(), String::new(), 0)
+        };
+        let id = send(0, "Old");
+        let seen = service.poll().unwrap();
+        let update = service.store.lock().unwrap().notify(
+            id,
+            "Mail".into(),
+            "Replacement".into(),
+            String::new(),
+            0,
+        );
+        assert_eq!(id, update);
+        service.dismiss(Some(id), &seen);
+        service.dismiss(None, &seen);
+        let next = service.poll().unwrap();
+        assert_eq!(next.items[0].summary, "Replacement");
+        service.dismiss(Some(id), &next);
+        assert!(service.poll().unwrap().items.is_empty());
+    }
+    #[test]
     fn quiet_mode_keeps_incoming_items_and_clear_includes_hidden_messages() {
         let mut service = Notifications::default();
         service.toggle_quiet();

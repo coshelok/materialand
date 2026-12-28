@@ -467,7 +467,7 @@ impl Shell {
                 }
             }
         } else {
-            if tablet_mode() {
+            if tablet_mode() && !android_mode() {
                 let description = fit_text(
                     fonts,
                     TextStyle::body_large(),
@@ -490,7 +490,7 @@ impl Shell {
                     - design.quick_settings.palette_title_gap
                     - self.shade_scroll,
                 TextStyle::title_medium(),
-                "Color palette",
+                ui("Color palette", "Палитра цветов"),
                 theme.on_surface,
             );
             let swatches = *self.swatches(theme.is_dark);
@@ -545,7 +545,21 @@ impl Shell {
                 let name = fit_text(
                     fonts,
                     material::body(),
-                    variant_i.name(),
+                    if android::russian() {
+                        match variant_i {
+                            ColorVariant::TonalSpot => "Пастель",
+                            ColorVariant::Vibrant => "Яркая",
+                            ColorVariant::Expressive => "Контраст",
+                            ColorVariant::Content => "Гармония",
+                            ColorVariant::Fidelity => "Точная",
+                            ColorVariant::Rainbow => "Радуга",
+                            ColorVariant::FruitSalad => "Фрукты",
+                            ColorVariant::Neutral => "Спокойная",
+                            ColorVariant::Monochrome => "Моно",
+                        }
+                    } else {
+                        variant_i.name()
+                    },
                     cw - design.quick_settings.chip_label_x
                         - design.quick_settings.chip_label_padding,
                 );
@@ -571,11 +585,16 @@ impl Shell {
                 self.draw_ripple(&mut body, key, &clip, on);
             }
         }
+        let body_top = if self.appearance_page {
+            controls_header(rect, true)
+        } else {
+            quick_tiles_top()
+        };
         let viewport = round_rect_path(
             pad,
-            pad + quick_tiles_top(),
+            pad + body_top,
             rect.w,
-            (rect.h - quick_tiles_top()).max(1.0),
+            (rect.h - body_top).max(1.0),
             0.0,
         );
         let rounded = round_rect_path(pad, pad, rect.w, rect.h, config::design().shape.extra_large);

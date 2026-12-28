@@ -190,8 +190,14 @@ pub(super) fn target(state: &State, pos: Point<f64, Logical>) -> Target {
             && state.shell.connection_page.is_none()
             && !state.shell.appearance_page
         {
+            let mut level_pos = qs_pos;
+            let r = shell::quick_settings_rect(w, h);
             if shell::android_mode() {
-                if let Some(hit) = shell::shade_volume_hit(w, h, qs_pos) {
+                let pinned = shell::controls_header(r, false);
+                if pinned < shell::quick_tiles_top() && level_pos.y >= f64::from(r.y + pinned) {
+                    level_pos.y += f64::from(state.shell.shade_scroll);
+                }
+                if let Some(hit) = shell::shade_volume_hit(w, h, level_pos) {
                     return Target::Shell(
                         if state.shell.sound.volume.is_some() && state.shell.sound.pending.is_none()
                         {
@@ -202,7 +208,7 @@ pub(super) fn target(state: &State, pos: Point<f64, Logical>) -> Target {
                     );
                 }
             }
-            if let Some(value) = shell::shade_brightness_hit(w, h, qs_pos) {
+            if let Some(value) = shell::shade_brightness_hit(w, h, level_pos) {
                 return Target::Shell(if state.shell.brightness_available {
                     Control::ShadeBrightness(value)
                 } else {
@@ -249,7 +255,10 @@ pub(super) fn target(state: &State, pos: Point<f64, Logical>) -> Target {
         } else if state.shell.connection_page.is_some() {
             shell::connection_content_top()
         } else {
-            shell::quick_tiles_top()
+            shell::controls_header(
+                shell::quick_settings_rect(w, h),
+                state.shell.appearance_page,
+            )
         };
         if qs_pos.y < f64::from(shell::quick_settings_rect(w, h).y + content_top) {
             return Target::Shell(Control::Block);

@@ -21,7 +21,13 @@ fn write_android_previews() {
     };
     let mut fonts = Fonts::load().unwrap();
     let spec = ThemeSpec::default();
-    let (w, h) = (1920u32, 1080u32);
+    let (w, h) = std::env::var("MATERIALAND_PREVIEW_SIZE")
+        .ok()
+        .and_then(|v| {
+            let (w, h) = v.split_once('x')?;
+            Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?))
+        })
+        .unwrap_or((1920, 1080));
     let (wf, hf) = (w as f32, h as f32);
     for (name, t) in [("light", spec.light()), ("dark", spec.dark())] {
         let mut d = config::Design::default();
@@ -65,7 +71,8 @@ fn write_android_previews() {
         if include("home") {
             output(&canvas, "home", name);
         }
-        if include("shade") || include("audio") || include("empty-shade") {
+        let control_scenes = ["shade", "audio", "colors", "notices", "empty-shade"];
+        if control_scenes.iter().any(|scene| include(scene)) {
             use crate::system::audio::{Output, Snapshot, Volume};
             shell.set_quick_settings_open(true);
             shell.sound = Snapshot {
@@ -107,11 +114,13 @@ fn write_android_previews() {
                     n.body = body.into();
                 }
             }
-            for scene in ["shade", "audio", "empty-shade"] {
+            for scene in control_scenes {
                 if !include(scene) {
                     continue;
                 }
                 shell.connection_page = (scene == "audio").then_some(QuickAction::Sound);
+                shell.appearance_page = scene == "colors";
+                shell.notifications_open = scene == "notices";
                 if scene == "empty-shade" {
                     shell.sound = Snapshot::default();
                     shell.invalidate_sound_page();
@@ -149,6 +158,8 @@ fn write_android_previews() {
             }
             shell.set_quick_settings_open(false);
             shell.connection_page = None;
+            shell.notifications_open = false;
+            shell.appearance_page = false;
             shell.player = None;
             set_tablet_preview_state(&mut shell);
         }

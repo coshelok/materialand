@@ -149,7 +149,13 @@ pub(crate) fn finish_compositor_press(state: &mut State, pos: Point<f64, Logical
         .launcher_placement(w, h, state.shell.launcher_progress())
         .unmap(pos);
     let qs_body_contains = qs_pos.y
-        >= f64::from(shell::quick_settings_rect(w, h).y + shell::quick_tiles_top())
+        >= f64::from(
+            shell::quick_settings_rect(w, h).y
+                + shell::controls_header(
+                    shell::quick_settings_rect(w, h),
+                    state.shell.appearance_page,
+                ),
+        )
         && shell::quick_settings_rect(w, h).contains(qs_pos);
     qs_pos.y += f64::from(state.shell.shade_scroll - state.shell.tile_inset());
     let power_pos = state

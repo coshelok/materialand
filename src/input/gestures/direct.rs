@@ -18,6 +18,8 @@ enum Origin {
     Workspace,
     Drawer,
     Shade,
+    ShadeOutside,
+    ShadeList(bool),
     Side,
 }
 
@@ -107,7 +109,34 @@ fn origin(state: &State) -> Option<Origin> {
                 && !state.shell.calendar.open
                 && !state.shell.brightness_open =>
         {
-            Some(Origin::Shade)
+            let (w, h) = (w as f32, h as f32);
+            if !state.shell.shade_visible_contains(w, h, p) {
+                return Some(Origin::ShadeOutside);
+            }
+            let split = shell::shade_split(w);
+            let notices = if split {
+                shell::notification_panel(w, h).contains(p)
+            } else {
+                state.shell.notifications_open
+            };
+            let r = shell::quick_settings_rect(w, h);
+            let top = if notices {
+                shell::notification_top(w)
+            } else if state.shell.connection_page.is_some() {
+                shell::connection_content_top()
+            } else {
+                shell::controls_header(r, state.shell.appearance_page)
+            };
+            let limit = if notices {
+                state.shell.notification_scroll_max(w, h)
+            } else {
+                state.shell.shade_scroll_limit(w, h)
+            };
+            if limit > 0. && p.y >= f64::from(r.y + top) {
+                Some(Origin::ShadeList(notices))
+            } else {
+                Some(Origin::Shade)
+            }
         }
         _ => None,
     }
@@ -178,7 +207,9 @@ impl Drag {
             Origin::Status(_) if vertical && !up && on_desktop => Panel,
             Origin::Status(_) if vertical && !up && context == SwipeContext::Launcher => PullShade,
             Origin::Drawer if vertical && !up => Panel,
-            Origin::Shade if vertical && up => Panel,
+            Origin::ShadeList(true) if vertical => ScrollNotices,
+            Origin::ShadeList(false) if vertical => ScrollControls,
+            Origin::Shade | Origin::ShadeOutside if vertical && up => Panel,
             Origin::Side if horizontal => Back,
             Origin::Bottom | Origin::Button(SystemKey::Home) if vertical && up && on_desktop => {
                 *fingers = 4;
@@ -303,6 +334,7 @@ pub(in crate::input) fn end(state: &mut State, time: u32) -> bool {
             }
             Origin::Button(key) => navigation::system(state, key, time),
             Origin::Status(action) => navigation::status_action(state, action),
+            Origin::ShadeOutside => state.shell.set_quick_settings_open(false),
             _ => {}
         },
         Action::Dismiss(id, revision)

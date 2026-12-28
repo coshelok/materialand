@@ -555,3 +555,62 @@ impl Shell {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::theme::ThemeSpec;
+    #[test]
+    fn android_volume_preview_and_notice_drag_reuse_both_columns() {
+        if !config::android_test() {
+            return;
+        }
+        let spec = ThemeSpec::default();
+        let mut shell = Shell::new_pending_icons(vec![], spec);
+        let mut fonts = Fonts::load().unwrap();
+        shell.set_reduce_motion(true);
+        shell.set_quick_settings_open(true);
+        shell
+            .notifications
+            .items
+            .push(crate::notifications::Notice {
+                id: 3,
+                app: "Mail".into(),
+                ..Default::default()
+            });
+        let t = spec.dark();
+        let mut render = |s: &mut Shell, v| {
+            s.render_quick_settings(&t, &mut fonts, 1920., 1080., 1., v, spec.variant, None)
+        };
+        render(&mut shell, 0.65);
+        let address =
+            |cache: &LayerCache| cache.as_ref().unwrap().surface.pixmap.data().as_ptr() as usize;
+        let quick = address(&shell.qs_layer);
+        let notices = address(&shell.notice_layer);
+        let levels = address(&shell.shade_levels);
+        let strip = &shell.shade_levels.as_ref().unwrap().surface;
+        assert!(strip.width() <= 672 && strip.pixmap.height() <= 130);
+        shell.volume_preview = Some(54);
+        render(&mut shell, 0.72);
+        assert_ne!(levels, address(&shell.shade_levels));
+        let updated = address(&shell.shade_levels);
+        let panel = notification_panel(1920., 1080.);
+        for dx in [-135., -1., 138., 728.] {
+            shell.notice_drag = Some((3, shell.notifications.revision, dx));
+            let frame = render(&mut shell, 0.72);
+            assert_eq!(quick, address(&shell.qs_layer));
+            assert_eq!(notices, address(&shell.notice_layer));
+            assert_eq!(updated, address(&shell.shade_levels));
+            if dx < panel.w {
+                let (crop, opacity) = frame
+                    .pieces
+                    .iter()
+                    .find(|(layer, _)| layer.source.is_some_and(|r| r.w == panel.w - dx.abs()))
+                    .unwrap();
+                assert!(*opacity < 1. && *opacity > 0.);
+                assert_eq!(crop.loc.x as f32, panel.x + dx.max(0.));
+                assert_eq!(crop.source.unwrap().x, (-dx).max(0.));
+            }
+        }
+    }
+}

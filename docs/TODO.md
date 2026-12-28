@@ -13,6 +13,7 @@ model and visuals of the everyday desktop to look and feel like Android
 on a PC. The work was merged into `main` for the 0.9.0 release checkpoint. Keep the Wayland
 compositor, native clients and the user's saved data. Make the new shell
 the default and keep the older layouts selectable for existing setups.
+Further work builds on f82c553 in `feature/android-workspace`.
 
 - [x] A01. Establish the Android session, migration and a reversible layout
   choice. Preserve appearance preferences, pins and sparse Home positions.
@@ -61,6 +62,19 @@ Reviewed light and dark drawer, search and Home fixtures. GitHub run
 52314207949 passed all 26 integration tests including the new Android
 Back sequence, focus transfer and matching keyboard events with two
 real in-process Wayland surfaces.
+
+A05 checkpoint. The 0.9.0 release added a two-column control center,
+brightness and volume strips, MPRIS controls and swipe dismissal. The
+fixed controls could obscure all the tiles on short outputs. Sliders now
+scroll with the list below 480 logical pixels of usable height. A new
+gesture can begin in a gap. The Android palette has a smaller header.
+Verified matching targets at seven sizes from 320 × 640 through Full HD,
+interrupted volume edits, notification replacement, outside taps and
+dragging. At 1920 × 1080 both column rasters survive slider changes and
+notification swipes. The levels raster occupies at most 672 × 130 pixels.
+Inspected both palettes at 720 × 420. Strict Clippy and 15 focused tests
+passed. System volume and physical touch remain unverified. Settings and
+Recents are still in progress.
 
 The earlier window and launcher checkpoints below describe the foundation.
 They do not count as verification of this new shell.

@@ -35,11 +35,11 @@ impl Shell {
         } else if self.appearance_page {
             palette_top(rect.w)
         } else {
-            quick_tiles_top()
+            controls_header(rect, false)
         }
         .min(rect.h);
         let mut bands = Vec::new();
-        if main && !column {
+        if main && !column && header >= quick_tiles_top() {
             let brightness = (d.shade.brightness_y - 16.0).clamp(0.0, header);
             bands.push(Band {
                 y: 0.0,
