@@ -161,13 +161,17 @@ fn split_rejects_fixed_dialog_and_reflows_when_client_limits_change() {
     assert!(h.state.split.is_none());
     assert!(h.state.start_split(a.clone(), b.clone(), Side::Left));
     h.pump();
-    h.client.windows[0].top.set_min_size(1200, 300);
-    h.client.windows[0].surface.commit();
-    h.pump();
+    let set_min_width = |h: &mut Harness, index: usize, width| {
+        let client = &h.client.windows[index];
+        client.top.set_min_size(width, 300);
+        client.surface.commit();
+        h.pump();
+    };
+    set_min_width(&mut h, 0, 1200);
     assert!(h.state.split.is_some());
     assert!(a.geometry().size.w >= 1200);
-    h.client.windows[1].top.set_min_size(1100, 300);
-    h.client.windows[1].surface.commit();
-    h.pump();
+    set_min_width(&mut h, 1, 360); // Unpaired dialog
+    assert!(h.state.split.is_some());
+    set_min_width(&mut h, 2, 1100); // Right pane
     assert!(h.state.split.is_none());
 }
