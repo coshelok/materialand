@@ -83,12 +83,24 @@ impl State {
         if self.shell.search_windows == windows {
             return false;
         }
-        self.shell.search_windows = windows;
         if !matches!(self.shell.scope(), Scope::All | Scope::Windows) {
+            self.shell.search_windows = windows;
             return false;
         }
-        self.shell.filtered.take();
-        self.shell.launcher_selection = None;
+        // A player or terminal can change its title while the user is
+        // navigating. Follow the selected window across changes in MRU order.
+        let selected = self.shell.selected_item().and_then(|item| match item {
+            SearchItem::Window(i) => {
+                let old = &self.shell.search_windows.get(i)?.window;
+                windows
+                    .iter()
+                    .position(|w| &w.window == old)
+                    .map(SearchItem::Window)
+            }
+            other => Some(other),
+        });
+        self.shell.search_windows = windows;
+        self.shell.refresh_results(selected);
         self.shell.cancel_result_press();
         true
     }
@@ -140,6 +152,22 @@ fn rank(name: &str, query: &str, aliases: impl IntoIterator<Item = impl AsRef<st
 }
 
 impl Shell {
+    pub(super) fn selected_item(&self) -> Option<SearchItem> {
+        let slot = self.launcher_selection?;
+        self.search_results().get(slot).copied()
+    }
+
+    /// Keep explicit keyboard selection only while the same destination
+    /// still matches. Pointer presses belong to the old layout.
+    pub(super) fn refresh_results(&mut self, selected: Option<SearchItem>) {
+        self.filtered.take();
+        self.launcher_selection = selected.and_then(|item| {
+            self.search_results()
+                .iter()
+                .position(|candidate| *candidate == item)
+        });
+    }
+
     pub fn scope(&self) -> Scope {
         if self.search_scope == Scope::All && self.launcher_query.trim().is_empty() {
             Scope::Apps

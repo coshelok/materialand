@@ -31,12 +31,21 @@ impl Shell {
         self.hover_dock = None;
         self.press
             .retain(|key, _| !matches!(key, PressKey::Home(_) | PressKey::Dock(_)));
+        let selected = self.selected_item().and_then(|item| match item {
+            SearchItem::App(i) => {
+                let id = self.apps.get(i)?.identity();
+                apps.iter()
+                    .position(|app| app.identity() == id)
+                    .map(SearchItem::App)
+            }
+            other => Some(other),
+        });
         self.reset_launcher_scroll();
-        self.filtered.take();
         self.search_source = None;
         self.launcher_layer.clear();
 
         self.apps = apps;
+        self.refresh_results(selected);
         self.terminal = terminal.command();
         self.terminal_app = terminal;
         self.pins
@@ -94,6 +103,13 @@ mod tests {
         shell.set_app_icons(Default::default());
         assert_eq!(shell.launcher_selection, Some(0));
         assert_eq!(shell.press_launch, Some(0));
+        shell.replace_apps(vec![second.clone(), old.clone()], terminal.clone());
+        assert_eq!(shell.launcher_selection, Some(1));
+        assert_eq!(shell.result_app(1), Some(&old));
+        assert!(shell.consume_menu_release);
+        assert_eq!(shell.press_launch, None);
+        shell.consume_menu_release = false;
+        shell.press_launch = Some(1);
         shell.replace_apps(vec![second.clone()], terminal.clone());
         assert!(shell.consume_menu_release);
         assert_eq!(shell.press_launch, None);

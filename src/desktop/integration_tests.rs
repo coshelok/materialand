@@ -1043,6 +1043,20 @@ fn launcher_search_restores_a_minimized_window_by_title() {
             h: 40.,
         },
     );
+    let size = h.state.display.size;
+    let (w, height) = (size.w as f32, size.h as f32);
+    h.state.shell.set_scope(shell::Scope::Windows);
+    h.state.shell.select_result(w, height, 1);
+    h.client.windows[1].top.set_title("Other (playing)".into());
+    h.client.windows[1].surface.commit();
+    h.pump();
+    assert!(h.state.sync_search_windows(&input::dock_items(&h.state)));
+    assert_eq!(h.state.shell.launcher_selection, Some(1));
+    let shell::SearchItem::Window(index) = h.state.shell.search_results()[1] else {
+        panic!("expected the minimized window");
+    };
+    assert_eq!(h.state.shell.result_window(index).as_ref(), Some(&draft));
+    h.state.shell.clear_launcher_query();
     for c in "draft".chars() {
         h.state.shell.launcher_push(c);
     }
@@ -1051,8 +1065,6 @@ fn launcher_search_restores_a_minimized_window_by_title() {
         Some(shell::SearchItem::Window(_))
     ));
     assert!(h.state.shell.result_app(0).is_none());
-    let size = h.state.display.size;
-    let (w, height) = (size.w as f32, size.h as f32);
     let row = h.state.shell.result_layout(w, height).rect(0, 0.);
     let point = (f64::from(row.right() - 30.), f64::from(row.y + row.h / 2.)).into();
     assert_eq!(

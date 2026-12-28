@@ -26,7 +26,9 @@ release has been tagged. See [controls](USAGE.md#search) and
   browsing, ranked multi-term search, grapheme-aware deletion and shared
   scrolling, picking and launch geometry now have regressions. Page and End
   keys used to scroll without moving selection. Keyboard selection stays
-  visible through a resize. Shaping, bidi, IME and full UI translation are open.
+  visible through a resize and follows the selected app or window when a
+  catalog refresh or title change reorders results. Shaping, bidi, IME and
+  full UI translation are open.
 - U03/U16. Press ownership is cleared on catalog changes and search edits.
   Closing retains the displayed results until the spring settles. Refresh
   preserves stored Home cells and pins. Malformed pins block writes until

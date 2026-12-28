@@ -25,9 +25,12 @@ cargo test --locked launcher_search_restores_a_minimized_window_by_title -- --ig
 The catalog test uses actual filesystem events in a temporary directory.
 It covers creating a missing root, installing a nested entry, adding
 artwork, atomic replacement and removal. Separate tests simulate a refresh
-with a press in flight and check that user pins and Home cells survive a
-reinstall. The installed-icon preview loaded artwork for 30 of 32 sampled
-entries on this machine. That sample is local and is excluded from the repo.
+with a press in flight, follow a selected app across reordering and check
+that user pins and Home cells survive a reinstall. The Wayland test changes
+one window's title while another is selected, then restores the minimized
+window by searching for it. The installed-icon preview loaded artwork for
+30 of 32 sampled entries on this machine. That sample is local and is
+excluded from the repo.
 
 The [fixture previews](images/README.md#smart-dock-launcher) exercise a
 1920 × 1080 layout in light and dark palettes. The default test checks
