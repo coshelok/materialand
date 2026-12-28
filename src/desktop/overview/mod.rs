@@ -5,8 +5,11 @@ use crate::{
     shell::{self, RectF, WindowPose},
 };
 mod card_motion;
+mod carousel;
 use super::split::Side;
 use card_motion::CardMotion;
+pub(crate) use carousel::Carousel;
+use carousel::Drag;
 #[derive(Clone)]
 pub struct SplitChoice {
     pub window: Window,
@@ -24,6 +27,11 @@ pub enum OverviewAction {
     Select,
     Close,
     Split,
+    Previous,
+    Next,
+    SwapSides,
+    CancelSplit,
+    AllApps,
 }
 fn footer_action(width: f32, local: Point<f64, Logical>) -> OverviewAction {
     let buttons = shell::recent_action_rects(width);
@@ -52,6 +60,7 @@ pub struct Overview {
     pub drag_start: Point<f64, Logical>,
     pub drag_y: f32,
     drag_base: f32,
+    drag: Drag,
     progress: Spring,
     position: Spring,
     grid_page: Spring,
@@ -71,6 +80,7 @@ impl Default for Overview {
             drag_start: (0.0, 0.0).into(),
             drag_y: 0.0,
             drag_base: 0.0,
+            drag: Drag::Tap,
             progress: Spring::at(
                 0.0,
                 config::design().overview.transition_stiffness,
@@ -116,6 +126,10 @@ impl Overview {
         self.items.get(index).map_or(0.0, |i| i.motion.offset())
     }
     pub fn card_size(&self, w: f32, h: f32) -> (f32, f32) {
+        if shell::android_mode() {
+            let r = Carousel::new(w, h).preview;
+            return (r.w, r.h);
+        }
         let d = &config::design().overview;
         if Self::grid_layout(w, h) {
             let columns = d.grid_columns as f32;
@@ -146,6 +160,18 @@ impl Overview {
         (height * d.card_width / d.card_height, height)
     }
     pub fn card(&self, w: f32, h: f32, index: usize) -> RectF {
+        if shell::android_mode() {
+            let layout = Carousel::new(w, h);
+            return if let Some(item) = self.items.get(index) {
+                layout.fit(
+                    item.motion.slot() - self.position.value(),
+                    item.motion.offset(),
+                    item.origin.source,
+                )
+            } else {
+                layout.card(index as f32 - self.position.value(), 0.)
+            };
+        }
         let d = &config::design().overview;
         let (width, height) = self.card_size(w, h);
         if Self::grid_layout(w, h) {
@@ -194,6 +220,9 @@ impl Overview {
         }
     }
     pub fn hit(&self, w: f32, h: f32, pos: Point<f64, Logical>) -> Option<OverviewHit> {
+        if shell::android_mode() {
+            return self.carousel_hit(w, h, pos);
+        }
         (0..self.items.len()).rev().find_map(|index| {
             if self.items[index].motion.dismissing() {
                 return None;
@@ -226,14 +255,23 @@ impl Overview {
     }
     pub fn grid_layout(w: f32, h: f32) -> bool {
         let d = &config::design().overview;
-        w >= d.grid_threshold
+        !shell::android_mode()
+            && w >= d.grid_threshold
             && h - shell::bottom_inset() - d.header_height
                 >= d.grid_rows as f32 * (d.app_header_height + d.footer_height + 120.0)
                     + (d.grid_rows - 1) as f32 * d.gap
     }
     pub fn scroll(&mut self, delta: f64, reduced: bool) {
+        if !delta.is_finite() || self.pressed.is_some() || self.background_pressed {
+            return;
+        }
         self.scroll_accum += delta;
-        let threshold = (config::design().overview.card_width / 4.0).max(24.0) as f64;
+        // A 120-unit mouse wheel notch is normalized to 84 by input::axis.
+        let threshold = if shell::android_mode() {
+            84.
+        } else {
+            (config::design().overview.card_width / 4.).max(24.) as f64
+        };
         let steps = (self.scroll_accum / threshold).trunc() as i32;
         if steps != 0 {
             self.scroll_accum -= f64::from(steps) * threshold;
@@ -241,6 +279,15 @@ impl Overview {
         }
     }
     pub fn navigate(&mut self, delta: i32, reduced: bool) {
+        if delta == 0
+            && self
+                .items
+                .get(self.selected)
+                .is_some_and(|i| !i.motion.dismissing())
+        {
+            self.center_selected(reduced);
+            return;
+        }
         let available: Vec<_> = self
             .items
             .iter()
@@ -263,6 +310,10 @@ impl Overview {
         let next =
             (selected as i64 + i64::from(delta)).clamp(0, available.len() as i64 - 1) as usize;
         self.selected = available[next];
+        self.center_selected(reduced);
+    }
+
+    fn center_selected(&mut self, reduced: bool) {
         self.position
             .set_target(self.items[self.selected].motion.slot_target());
         let d = &config::design().overview;
@@ -297,6 +348,7 @@ impl Overview {
         if let Some(hit) = self.pressed {
             self.cancel_drag(hit.index, reduced);
         }
+        self.drag = Drag::Tap;
         self.open = false;
         self.retarget_progress(false);
         self.pressed = None;
@@ -338,10 +390,14 @@ impl Overview {
         {
             return;
         }
-        self.navigate(0, reduced);
+        if !matches!(self.drag, Drag::Pan { .. }) {
+            self.navigate(0, reduced);
+        }
     }
     pub fn start_drag(&mut self, hit: OverviewHit, pos: Point<f64, Logical>) {
         self.pressed = Some(hit);
+        self.background_pressed = false;
+        self.drag = Drag::Tap;
         self.drag_start = pos;
         self.drag_y = 0.0;
         if let Some(item) = self.items.get_mut(hit.index) {
@@ -361,6 +417,9 @@ impl Overview {
         }
     }
     pub fn cancel_press(&mut self, reduced: bool) {
+        if matches!(std::mem::take(&mut self.drag), Drag::Pan { .. }) {
+            self.navigate(0, reduced);
+        }
         if let Some(hit) = self.pressed.take() {
             self.cancel_drag(hit.index, reduced);
         }
@@ -405,8 +464,7 @@ impl State {
     pub fn open_overview(&mut self) {
         self.shell.clear_departures();
         crate::input::prepare_shell_overlay(self);
-        self.overview.background_pressed = false;
-        self.overview.pressed = None;
+        self.overview.cancel_press(self.shell.reduce_motion);
         self.overview.scroll_accum = 0.0;
         self.shell.cancel_presses();
         self.shell.close_app_menu();
@@ -530,13 +588,25 @@ impl State {
         {
             self.overview.selected = index;
         }
-        self.overview.pressed = pressed.and_then(|(window, action)| {
-            self.overview
-                .items
-                .iter()
-                .position(|i| i.window == window)
-                .map(|index| OverviewHit { index, action })
-        });
+        let was_pressed = pressed.is_some();
+        self.overview.pressed = if self
+            .overview
+            .pressed
+            .is_some_and(|hit| hit.action == OverviewAction::AllApps)
+        {
+            self.overview.pressed
+        } else {
+            pressed.and_then(|(window, action)| {
+                self.overview
+                    .items
+                    .iter()
+                    .position(|i| i.window == window)
+                    .map(|index| OverviewHit { index, action })
+            })
+        };
+        if was_pressed && self.overview.pressed.is_none() {
+            self.overview.cancel_press(self.shell.reduce_motion);
+        }
         self.overview.relayout(self.shell.reduce_motion);
         if self.overview.pending_split.as_ref().is_some_and(|choice| {
             !self
@@ -549,6 +619,14 @@ impl State {
         }
     }
     pub fn overview_action(&mut self, hit: OverviewHit) {
+        if hit.action == OverviewAction::AllApps {
+            if self.overview.recent_count().1 == 0 {
+                let origin = Carousel::new(self.display.size.w as f32, self.display.size.h as f32)
+                    .open_apps();
+                crate::input::open_launcher(self, origin);
+            }
+            return;
+        }
         let Some(item) = self.overview.items.get(hit.index).cloned() else {
             return;
         };
@@ -558,7 +636,7 @@ impl State {
         {
             return;
         }
-        if hit.action != OverviewAction::Close {
+        if matches!(hit.action, OverviewAction::Select | OverviewAction::Split) {
             if let Some(first) = self.overview.pending_split.clone() {
                 if first.window != item.window {
                     if self.start_split(first.window, item.window, first.side) {
@@ -571,6 +649,21 @@ impl State {
             }
         }
         match hit.action {
+            OverviewAction::AllApps => unreachable!(),
+            OverviewAction::Previous => self.overview.navigate(-1, self.shell.reduce_motion),
+            OverviewAction::Next => self.overview.navigate(1, self.shell.reduce_motion),
+            OverviewAction::SwapSides => {
+                if let Some(choice) = self.overview.pending_split.as_mut() {
+                    choice.side = match choice.side {
+                        Side::Left => Side::Right,
+                        Side::Right => Side::Left,
+                    };
+                    self.overview.notice = None;
+                }
+            }
+            OverviewAction::CancelSplit => {
+                self.overview.cancel_split_choice();
+            }
             OverviewAction::Close => {
                 let card = self.overview.card(
                     self.display.size.w as f32,

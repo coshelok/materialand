@@ -74,6 +74,14 @@ pub(crate) fn finish_compositor_press(state: &mut State, pos: Point<f64, Logical
         && state.shell.press_top.is_none()
         && state.shell.app_menu.is_none()
     {
+        if state.overview.finish_pan(
+            state.display.size.w as f32,
+            state.display.size.h as f32,
+            pos,
+            state.shell.reduce_motion,
+        ) {
+            return;
+        }
         if let Some(mut hit) = state.overview.pressed.take() {
             if state.overview.drag_y < -config::design().overview.dismiss_threshold {
                 hit.action = crate::desktop::overview::OverviewAction::Close;

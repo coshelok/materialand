@@ -26,12 +26,15 @@ pub struct Shell {
     pub apps: Vec<AppEntry>,
     overview_cards: HashMap<Window, Vec<Piece>>,
     overview_header: LayerCache,
+    recent_actions: LayerCache,
+    recent_backdrop: LayerCache,
     pub home: home::Home,
     pub pinned: Vec<AppEntry>,
     pins: config::Pins,
     dock_motion: dock_motion::DockMotion,
     home_taskbar: bool,
     home_active: bool,
+    recents_visible: bool,
     home_visibility: Spring,
     taskbar_surface: Spring,
     /// Command that opens a terminal (the pinned one, or a fallback).
@@ -239,6 +242,8 @@ pub use system_bar::*;
 
 mod overview;
 pub use overview::recent_action_rects;
+mod recent_strip;
+pub(crate) use recent_strip::RecentInfo;
 
 mod shortcut_drag;
 

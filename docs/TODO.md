@@ -76,6 +76,21 @@ Inspected both palettes at 720 × 420. Strict Clippy and 15 focused tests
 passed. System volume and physical touch remain unverified. Settings and
 Recents are still in progress.
 
+A06 checkpoint. Recents centers the selected live window and preserves
+each client's aspect ratio. Drag sideways from a card or the backdrop,
+swipe a card up to dismiss, or use the action strip for split, swap and
+cancel. The empty state leads to All apps. Local checks passed 16 Android
+tests including portrait cards and reachable controls at four sizes.
+Added a three-client integration test. GitHub run 52368055998 previously
+verified the keyboard switcher, tiling and restoration with two GTK clients
+inside a private nested desktop. That run predates the new carousel.
+
+Current visual brief. The user requested BlissOS-like desktop proportions
+and PixelOS-like shapes, quick tiles, movement and touch behavior. Review
+Home, the drawer, Recents and quick settings together in both palettes.
+Keep target bounds synchronized with what is drawn. Check reduced motion
+and narrow outputs. Publish the comparison and test evidence for review.
+
 The earlier window and launcher checkpoints below describe the foundation.
 They do not count as verification of this new shell.
 

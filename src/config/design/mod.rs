@@ -141,6 +141,13 @@ impl Design {
             self.apps.medallion_radius = 34.;
             self.apps.label_y = 82.;
             self.apps.glyph_size = 36.;
+            self.overview.card_width = 1180.;
+            self.overview.card_height = 640.;
+            self.overview.card_radius = 32.;
+            self.overview.gap = 28.;
+            self.overview.side_scale = 0.885;
+            self.overview.side_offset = 0.;
+            self.overview.scrim_alpha = 0.57;
             self.shade.fullscreen = true;
             self.shade.width = 1464.;
             self.shade.height = 722.;

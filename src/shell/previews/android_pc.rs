@@ -71,6 +71,83 @@ fn write_android_previews() {
         if include("home") {
             output(&canvas, "home", name);
         }
+        let recent_scenes = ["recents", "choose", "no-recents"];
+        if recent_scenes.iter().any(|scene| include(scene)) {
+            use crate::desktop::{overview::Carousel, split::Side};
+            shell.sync_home_context(wf, hf, false, true);
+            let layout = Carousel::new(wf, hf);
+            let clients = (0..4)
+                .map(|i| super::windows::client(i, &mut fonts, &t))
+                .collect::<Vec<_>>();
+            let meta = WindowMeta {
+                app_id: "Photos".into(),
+                title: ui("Alpine sunset — Photos", "Закат в горах — Фото").into(),
+            };
+            for scene in recent_scenes {
+                if !include(scene) {
+                    continue;
+                }
+                let mut view = Surface::new(w, h);
+                view.blit(&wallpaper, SkTransform::identity(), 1., None);
+                let d = &config::design().overview;
+                view.fill_round_rect(
+                    0.,
+                    0.,
+                    wf,
+                    hf,
+                    0.,
+                    Theme::with_alpha(t.scrim, d.scrim_alpha),
+                );
+                let empty = scene == "no-recents";
+                if !empty {
+                    for (i, client) in clients.iter().enumerate() {
+                        let r = layout.fit(
+                            i as f32 - 1.,
+                            0.,
+                            RectF {
+                                x: 0.,
+                                y: 0.,
+                                w: client.width() as f32,
+                                h: client.pixmap.height() as f32,
+                            },
+                        );
+                        if r.x >= wf || r.right() <= 0. {
+                            continue;
+                        }
+                        let radius = d.card_radius * r.w / layout.preview.w;
+                        view.fill_round_rect(r.x, r.y, r.w, r.h, radius, t.surface_container_low);
+                        let (cw, ch) = (client.width() as f32, client.pixmap.height() as f32);
+                        let scale = (r.w / cw).min(r.h / ch);
+                        let (tw, th) = (cw * scale, ch * scale);
+                        let (x, y) = (r.x + (r.w - tw) / 2., r.y + (r.h - th) / 2.);
+                        let clip = round_rect_path(x, y, tw, th, radius);
+                        view.blit(
+                            client,
+                            SkTransform::from_scale(scale, scale).post_translate(x, y),
+                            1.,
+                            Some(&clip),
+                        );
+                    }
+                }
+                let info = RecentInfo {
+                    app: (!empty).then_some(&meta),
+                    minimized: false,
+                    index: 1,
+                    count: if empty { 0 } else { 4 },
+                    split: (scene == "choose").then_some(Side::Left),
+                    notice: None,
+                };
+                let controls = shell.recent_controls(&t, &mut fonts, layout, info);
+                for (layer, alpha) in &controls.pieces {
+                    let dims = layer.size.unwrap();
+                    paint_preview_layer(&mut view, layer, *alpha, (dims.w as u32, dims.h as u32));
+                }
+                paint_preview_taskbar(&mut view, &mut shell, &mut fonts, &t, w, h);
+                paint_preview_bars(&mut view, &mut shell, &mut fonts, &t, w, h);
+                output(&view, scene, name);
+            }
+            shell.sync_home_context(wf, hf, true, false);
+        }
         let control_scenes = ["shade", "audio", "colors", "notices", "empty-shade"];
         if control_scenes.iter().any(|scene| include(scene)) {
             use crate::system::audio::{Output, Snapshot, Volume};

@@ -143,8 +143,12 @@ impl Shell {
             0.0
         })
         .clamp(0.0, 1.0);
+        let over_scrim = android_mode()
+            && (self.recents_visible || self.quick_settings_progress() > 0.48)
+            && self.launcher_progress() < 0.48;
         let key = KeyHash::new()
             .u64(theme.cache_key())
+            .bool(over_scrim)
             .u32(w.to_bits())
             .f32(panel)
             .str(&self.clock)
@@ -163,6 +167,13 @@ impl Shell {
                 (0.0, 0.0).into(),
             );
         }
+        let mut colors = *theme;
+        if over_scrim {
+            colors.on_surface = Color::WHITE;
+            colors.on_surface_variant = Theme::with_alpha(Color::WHITE, 0.82);
+            colors.primary = colors.primary_fixed;
+        }
+        let theme = &colors;
         let mut s = Surface::new(w.ceil() as u32, d.height.ceil() as u32);
         s.fill_round_rect(
             0.0,
@@ -170,7 +181,11 @@ impl Shell {
             w,
             d.height,
             0.0,
-            Theme::with_alpha(theme.surface_container_low, d.background_alpha.max(panel)),
+            if over_scrim {
+                Theme::with_alpha(theme.scrim, 0.12)
+            } else {
+                Theme::with_alpha(theme.surface_container_low, d.background_alpha.max(panel))
+            },
         );
         let text_style = TextStyle {
             size: d.font_size,

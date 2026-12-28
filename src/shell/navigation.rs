@@ -86,7 +86,10 @@ impl Shell {
     pub fn sync_home_context(&mut self, w: f32, h: f32, home: bool, overview: bool) -> bool {
         let active = home && !overview;
         let shelf = active && tablet_home_shelf(w, h);
-        let changed = self.home_taskbar != shelf || self.home_active != active;
+        let changed = self.home_taskbar != shelf
+            || self.home_active != active
+            || self.recents_visible != overview;
+        self.recents_visible = overview;
         self.home_taskbar = shelf;
         self.home_active = active;
         self.taskbar_surface

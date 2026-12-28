@@ -159,10 +159,16 @@ pub(super) fn on_key(
                     .overview
                     .navigate(sign * step, state.shell.reduce_motion);
             }
+            Keysym::Home => state.overview.navigate(i32::MIN, state.shell.reduce_motion),
+            Keysym::End => state.overview.navigate(i32::MAX, state.shell.reduce_motion),
             Keysym::Return | Keysym::KP_Enter => {
                 state.overview_action(crate::desktop::overview::OverviewHit {
                     index: state.overview.selected,
-                    action: crate::desktop::overview::OverviewAction::Select,
+                    action: if shell::android_mode() && state.overview.recent_count().1 == 0 {
+                        crate::desktop::overview::OverviewAction::AllApps
+                    } else {
+                        crate::desktop::overview::OverviewAction::Select
+                    },
                 })
             }
             Keysym::Delete => state.overview_action(crate::desktop::overview::OverviewHit {

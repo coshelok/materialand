@@ -431,7 +431,7 @@ pub(super) fn press(state: &mut State, control: Control, pos: Point<f64, Logical
             return;
         }
         Control::Block if state.overview.open => {
-            state.overview.background_pressed = true;
+            state.overview.begin_background_drag(pos);
             return;
         }
         Control::Overview(hit) => {
