@@ -32,15 +32,32 @@ impl Shell {
     }
 
     pub fn set_launcher_open(&mut self, open: bool) {
-        if !open {
-            self.launcher_selection = None;
-            self.search_source = None;
-            self.search_windows.clear();
-            self.filtered.take();
-        }
         retarget_panel(&mut self.launcher, open);
         if self.reduce_motion {
             self.launcher.snap(if open { 1.0 } else { 0.0 });
+        }
+        if !open {
+            // Stop input now but preserve the exact rows under the closing
+            // animation. Switching to the grid here flashes unrelated apps.
+            self.cancel_result_press();
+            self.launcher_scroll_target = self.launcher_scroll();
+            self.launcher_scroll.snap(self.launcher_scroll_target);
+            self.finish_closed_launcher();
+        }
+    }
+
+    fn finish_closed_launcher(&mut self) {
+        if !self.launcher_open
+            && self.launcher_progress() == 0.
+            && (self.search_source.is_some()
+                || !self.launcher_query.is_empty()
+                || self.search_scope != Scope::All
+                || self.launcher_selection.is_some()
+                || self.launcher_scroll_target != 0.)
+        {
+            self.clear_launcher_query();
+            self.search_source = None;
+            self.search_windows.clear();
         }
     }
 
@@ -126,6 +143,7 @@ impl Shell {
             self.notice_scroll.snap(self.notice_scroll_target);
             self.launcher
                 .snap(if self.launcher_open { 1.0 } else { 0.0 });
+            self.finish_closed_launcher();
             self.brightness
                 .snap(if self.brightness_open { 1.0 } else { 0.0 });
             self.quick_settings
@@ -164,6 +182,7 @@ impl Shell {
         active |= self.calendar.animation.step(dt);
         active |= self.launcher_scroll.step(dt);
         active |= self.launcher.step_panel(dt);
+        self.finish_closed_launcher();
         active |= self.brightness.step(dt);
         active |= self.quick_settings.step_panel(dt);
         active |= self.power.step_panel(dt);

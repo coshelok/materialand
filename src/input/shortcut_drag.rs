@@ -23,6 +23,11 @@ pub(super) fn motion(state: &mut State, pos: Point<f64, Logical>) -> bool {
     let Some(mut drag) = state.shortcut_drag.take() else {
         return false;
     };
+    // A changed query, scroll or window list can revoke the press before
+    // the pointer crosses the drag threshold.
+    if !drag.active && state.shell.press_launch.is_none() && state.shell.home.pressed.is_none() {
+        return false;
+    }
     if !drag.active
         && (pos.x - drag.start.x).hypot(pos.y - drag.start.y)
             >= f64::from(config::design().drag.threshold)

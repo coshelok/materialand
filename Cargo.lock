@@ -1342,6 +1342,7 @@ dependencies = [
  "toml_edit",
  "tracing",
  "tracing-subscriber",
+ "unicode-segmentation",
  "wayland-client",
  "winit",
  "zbus",

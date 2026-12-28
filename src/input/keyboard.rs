@@ -150,51 +150,42 @@ pub(super) fn on_key(
     }
     if state.shell.launcher_open {
         state.swallowed_keys.insert(code);
-        if sym == Keysym::Return || sym == Keysym::KP_Enter {
-            activate_result(state, state.shell.launcher_selection.unwrap_or(0));
-            return FilterResult::Intercept(());
-        }
-        if matches!(
-            sym,
-            Keysym::Up | Keysym::Down | Keysym::Left | Keysym::Right
-        ) {
-            let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
-            let columns = shell::launcher_columns(shell::launcher_card(w, h).w) as isize;
-            let delta = match sym {
-                Keysym::Left => -1,
-                Keysym::Right => 1,
-                Keysym::Up => -columns,
-                _ => columns,
-            };
-            state.shell.select_result(w, h, delta);
-            return FilterResult::Intercept(());
-        }
-        if matches!(
-            sym,
-            Keysym::Page_Up | Keysym::Page_Down | Keysym::Home | Keysym::End
-        ) {
-            let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
-            let max = shell::launcher_scroll_max(w, h, state.shell.search_results().len());
-            let page = shell::launcher_viewport(w, h).h * 0.85;
-            let delta = match sym {
-                Keysym::Home => -max,
-                Keysym::End => max,
-                Keysym::Page_Up => -page,
-                _ => page,
-            };
-            state.shell.scroll_launcher(w, h, delta);
-            return FilterResult::Intercept(());
-        }
-        if sym == Keysym::BackSpace {
-            state.shell.launcher_backspace();
-            return FilterResult::Intercept(());
-        }
-        let cp = smithay::input::keyboard::xkb::keysym_to_utf32(sym);
-        if let Some(c) = char::from_u32(cp) {
-            if !c.is_control() {
-                state.shell.launcher_push(c);
-                return FilterResult::Intercept(());
+        let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
+        let layout = state.shell.result_layout(w, h);
+        let cols = layout.columns as isize;
+        let page = ((layout.viewport.h / layout.pitch).floor() as isize).max(1) * cols;
+        match sym {
+            Keysym::Return | Keysym::KP_Enter => {
+                activate_result(state, state.shell.selected_result(w, h))
             }
+            Keysym::Tab | Keysym::ISO_Left_Tab => state.shell.cycle_scope(mods.shift),
+            Keysym::Menu | Keysym::F10 if sym == Keysym::Menu || mods.shift => {
+                let slot = state.shell.selected_result(w, h);
+                if let Some(app) = state.shell.result_app(slot).cloned() {
+                    state.shell.select_result(w, h, 0);
+                    let rect = layout.rect(slot, state.shell.launcher_scroll());
+                    let x = rect.x + rect.w / 2.;
+                    let y = rect.y.clamp(layout.viewport.y, layout.viewport.bottom());
+                    state.show_app_menu(app, (f64::from(x), f64::from(y)).into());
+                }
+            }
+            Keysym::BackSpace => state.shell.launcher_backspace(mods.ctrl),
+            Keysym::Up => state.shell.select_result(w, h, -cols),
+            Keysym::Down => state.shell.select_result(w, h, cols),
+            Keysym::Left => state.shell.select_result(w, h, -1),
+            Keysym::Right => state.shell.select_result(w, h, 1),
+            Keysym::Home => state.shell.select_result(w, h, isize::MIN),
+            Keysym::End => state.shell.select_result(w, h, isize::MAX),
+            Keysym::Page_Up => state.shell.select_result(w, h, -page),
+            Keysym::Page_Down => state.shell.select_result(w, h, page),
+            _ if mods.ctrl && raw == Keysym::u => state.shell.clear_launcher_query(),
+            _ if !mods.ctrl && !mods.alt && !mods.logo => {
+                if let Some(c) = char::from_u32(smithay::input::keyboard::xkb::keysym_to_utf32(sym))
+                {
+                    state.shell.launcher_push(c);
+                }
+            }
+            _ => {}
         }
         return FilterResult::Intercept(());
     }
@@ -222,8 +213,9 @@ pub(super) fn on_key(
             | config::BindingAction::Launcher
             | config::BindingAction::Overview => unreachable!("navigation handled above"),
             config::BindingAction::Terminal => {
-                let terminal = state.shell.terminal.clone();
-                spawn_program(&terminal);
+                state
+                    .launches
+                    .spawn_program(&state.shell.terminal, &state.shell.terminal_app.name);
             }
             config::BindingAction::ToggleTheme => {
                 let w = state.display.size.w as f32;

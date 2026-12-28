@@ -61,3 +61,24 @@ fn png_and_svg_preserve_alpha_and_aspect_without_requiring_a_display() {
     assert!(pixels::load(&path, 32).is_none());
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn catalog_uses_fallback_for_oversized_sources_and_png_dimensions() {
+    let root = temp("oversized");
+    let path = root.join("wide.png");
+    tiny_skia::Pixmap::new(4097, 1)
+        .unwrap()
+        .save_png(&path)
+        .unwrap();
+    assert!(pixels::load(&path, 48).is_none());
+    let path = root.join("large.png");
+    png(&path);
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_len(16 * 1024 * 1024 + 1)
+        .unwrap();
+    assert!(pixels::load(&path, 48).is_none());
+    std::fs::remove_dir_all(root).unwrap();
+}

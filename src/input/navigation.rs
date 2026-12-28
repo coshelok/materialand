@@ -16,7 +16,11 @@ pub(super) fn back(state: &mut State) -> bool {
             state.overview.close(state.shell.reduce_motion);
         }
     } else if state.shell.launcher_open {
-        close_launcher(state);
+        if state.shell.launcher_query.is_empty() && state.shell.grid_visible() {
+            close_launcher(state);
+        } else {
+            state.shell.clear_launcher_query();
+        }
     } else if state.shell.quick_settings_open {
         if state.shell.notifications_open
             || state.shell.connection_page.is_some()
@@ -100,7 +104,7 @@ pub(super) fn connect(state: &mut State, index: usize) {
 pub(super) fn connection_settings(state: &mut State) {
     if state.shell.connection_page == Some(QuickAction::Sound) {
         state.shell.set_quick_settings_open(false);
-        crate::app::settings::open(true);
+        crate::app::settings::open(state, true);
         return;
     }
     let wifi = state.shell.connection_page == Some(QuickAction::Wifi);
@@ -112,7 +116,14 @@ pub(super) fn connection_settings(state: &mut State) {
     let available = program_available(program);
     state.shell.set_quick_settings_open(false);
     if available {
-        spawn_program(&[program.into()]);
+        state.launches.spawn_program(
+            &[program.into()],
+            if wifi {
+                "Wi-Fi settings"
+            } else {
+                "Bluetooth settings"
+            },
+        );
     } else if wifi && program_available("nmtui") {
         let entry = config::AppEntry {
             name: "Network connections".into(),
@@ -120,9 +131,14 @@ pub(super) fn connection_settings(state: &mut State) {
             icon: "wifi".into(),
             terminal: true,
             actions: Default::default(),
+            search_terms: Default::default(),
+            desktop_id: None,
             desktop_file: None,
         };
-        spawn_program(&entry.command_in_terminal(&state.shell.terminal));
+        state.launches.spawn_program(
+            &entry.command_in_terminal(&state.shell.terminal),
+            &entry.name,
+        );
     } else {
         state.services.status.error = Some(
             if wifi {

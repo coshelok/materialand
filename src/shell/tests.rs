@@ -12,6 +12,8 @@ fn app(name: &str) -> AppEntry {
         icon: String::new(),
         terminal: false,
         actions: Default::default(),
+        search_terms: Default::default(),
+        desktop_id: None,
         desktop_file: None,
     }
 }
@@ -669,6 +671,8 @@ fn dock_grows_shrinks_and_retargets_without_jumping() {
             icon: name.into(),
             terminal: false,
             actions: Default::default(),
+            search_terms: Default::default(),
+            desktop_id: None,
             desktop_file: Some(format!("/applications/{name}.desktop").into()),
         })
     };
@@ -1040,4 +1044,97 @@ fn long_histories_use_bounded_textures_and_reach_the_oldest_actions() {
             Some(NotificationHit::Invoke(1, 1, Some(0)))
         );
     }
+}
+
+#[test]
+fn launcher_combines_localized_aliases_and_terms_without_matching_arguments() {
+    let mut entry = app("Текстовый редактор");
+    entry.search_terms = ["Text Editor".into(), "документы".into(), "editor".into()].into();
+    entry.exec = "editor --open /private/document".into();
+    let mut shell = Shell::new(vec![entry, app("Editor")], ThemeSpec::default());
+    let mut query = |text: &str| {
+        shell.clear_launcher_query();
+        for c in text.chars() {
+            shell.launcher_push(c);
+        }
+        shell.set_scope(Scope::Apps);
+        shell.search_results()
+    };
+    assert_eq!(&*query("EDITOR"), &[SearchItem::App(1), SearchItem::App(0)]);
+    assert_eq!(&*query("док   ТЕКСТ"), &[SearchItem::App(0)]);
+    assert_eq!(&*query("ред текст"), &[SearchItem::App(0)]);
+    assert!(query("private").is_empty());
+}
+
+#[test]
+fn launcher_edits_and_elides_whole_graphemes() {
+    let mut shell = Shell::new(vec![], ThemeSpec::default());
+    for c in "поиск зву́к 👩🏽‍💻".chars() {
+        shell.launcher_push(c);
+    }
+    shell.launcher_backspace(false);
+    assert_eq!(shell.launcher_query, "поиск зву́к ");
+    shell.launcher_backspace(true);
+    assert_eq!(shell.launcher_query, "поиск");
+    shell.launcher_backspace(true);
+    assert!(shell.launcher_query.is_empty());
+    assert_eq!(truncate("Ábc", 2), "Á…");
+    let mut fonts = Fonts::load().unwrap();
+    let style = TextStyle::body_medium();
+    let width = fonts.text_width_styled(style, "Á…") + 0.1;
+    assert_eq!(
+        fit_text(&mut fonts, style, &format!("Á{}", "b".repeat(10000)), width),
+        "Á…"
+    );
+}
+
+#[test]
+fn launcher_rows_keep_selection_visible_across_resize_and_cache_only_the_viewport() {
+    let apps = (0..400).map(|i| app(&format!("Editor {i}"))).collect();
+    let mut shell = Shell::new(apps, ThemeSpec::default());
+    let mut fonts = Fonts::load().unwrap();
+    shell.set_reduce_motion(true);
+    shell.launcher_open = true;
+    shell.set_launcher_open(true);
+    shell.launcher_push('e');
+    shell.set_scope(Scope::Apps);
+    shell.select_result(1920., 1080., isize::MAX);
+    assert_eq!(shell.launcher_selection, Some(399));
+    for (w, h) in [(1920., 1080.), (320., 520.), (1366., 768.)] {
+        shell.clamp_launcher_scroll(w, h);
+        let layout = shell.result_layout(w, h);
+        let scroll = shell.launcher_scroll();
+        let row = layout.rect(399, scroll);
+        assert!(row.y >= layout.viewport.y && row.bottom() <= layout.viewport.bottom() + 0.01);
+        let center = pt(f64::from(row.x + row.w / 2.), f64::from(row.y + row.h / 2.));
+        assert_eq!(shell.launcher_hit(w, h, center), LauncherHit::Tile(399));
+        shell.render_launcher(&shell.spec.light(), &mut fonts, w, h, 1., None);
+        assert!(shell.search_rows.len() <= layout.visible(scroll, 400).len());
+        assert!(shell.search_rows.contains_key(&399));
+    }
+    shell.scroll_launcher(1366., 768., -160.);
+    assert!(shell.selected_result(1366., 768.) > 370);
+    shell.select_result(1366., 768., isize::MIN);
+    assert_eq!(shell.selected_result(1366., 768.), 0);
+    assert_eq!(shell.launcher_scroll(), 0.);
+}
+
+#[test]
+fn launcher_closes_with_the_same_results_and_releases_them_on_settle() {
+    let mut shell = Shell::new(vec![app("Music")], ThemeSpec::default());
+    shell.launcher_open = true;
+    shell.drag_launcher(1.);
+    shell.launcher_push('m');
+    shell.press_launch = Some(0);
+    let list = shell.search_results();
+    shell.release_launcher_drag(false, 0.);
+    assert_eq!(shell.press_launch, None);
+    shell.tick(0.01);
+    assert!(shell.launcher_progress() > 0.);
+    assert!(std::rc::Rc::ptr_eq(&list, &shell.search_results()));
+    for _ in 0..180 {
+        shell.tick(1. / 60.);
+    }
+    assert_eq!(shell.launcher_progress(), 0.);
+    assert!(shell.grid_visible() && shell.launcher_query.is_empty());
 }

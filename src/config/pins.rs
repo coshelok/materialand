@@ -9,13 +9,20 @@ use std::{
 pub struct Pins {
     path: Option<PathBuf>,
     ids: Vec<String>,
+    implicit: bool,
+    load_error: Option<io::ErrorKind>,
 }
 impl Pins {
     pub fn initial(ids: Vec<String>) -> Self {
-        Self { path: None, ids }
+        Self {
+            path: None,
+            ids,
+            implicit: true,
+            load_error: None,
+        }
     }
     pub fn load(path: PathBuf, defaults: Vec<String>) -> io::Result<Self> {
-        let ids = match fs::read_to_string(&path) {
+        let (ids, implicit) = match fs::read_to_string(&path) {
             Ok(text) => {
                 let mut ids = Vec::new();
                 for line in text
@@ -27,18 +34,27 @@ impl Pins {
                         ids.push(id);
                     }
                 }
-                ids
+                (ids, false)
             }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => defaults,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => (defaults, true),
             Err(error) => return Err(error),
         };
         Ok(Self {
             path: Some(path),
             ids,
+            implicit,
+            load_error: None,
         })
     }
-    pub fn set_path(&mut self, path: PathBuf) {
-        self.path = Some(path);
+    /// Follow the preferred terminal only until the user chooses their pins.
+    pub fn update_defaults(&mut self, defaults: Vec<String>) {
+        if self.implicit {
+            self.ids = defaults;
+        }
+    }
+    /// Defaults can still follow the terminal while a broken file is left intact.
+    pub fn preserve_unreadable(&mut self, error: &io::Error) {
+        self.load_error = Some(error.kind());
     }
     pub fn ids(&self) -> &[String] {
         &self.ids
@@ -47,6 +63,12 @@ impl Pins {
         self.ids.iter().any(|key| key == id)
     }
     pub fn toggle(&mut self, id: String) -> io::Result<()> {
+        if let Some(kind) = self.load_error {
+            return Err(io::Error::new(
+                kind,
+                "could not load existing pins, refusing to overwrite them",
+            ));
+        }
         let mut next = self.ids.clone();
         if next.contains(&id) {
             next.retain(|key| key != &id);
@@ -57,6 +79,7 @@ impl Pins {
             save(path, &next)?;
         }
         self.ids = next;
+        self.implicit = false;
         Ok(())
     }
 }
@@ -126,6 +149,8 @@ mod tests {
         let mut pins = Pins {
             path: Some(PathBuf::from("/dev/null/pinned-apps")),
             ids: vec!["first".into()],
+            implicit: false,
+            load_error: None,
         };
         assert!(pins.toggle("second".into()).is_err());
         assert_eq!(pins.ids(), ["first"]);

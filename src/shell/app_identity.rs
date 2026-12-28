@@ -74,6 +74,8 @@ mod tests {
             icon: icon.into(),
             terminal: false,
             actions: Default::default(),
+            search_terms: Default::default(),
+            desktop_id: None,
             desktop_file: Some(format!("/applications/{id}.desktop").into()),
         }
     }

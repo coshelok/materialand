@@ -29,7 +29,9 @@ pub fn run() -> Result<()> {
         .copied()
         .collect();
     let mut event_loop = EventLoop::<Vec<WinitEvent>>::try_new()?;
-    let wake = app::Wake(Some(event_loop.get_signal()));
+    let (ping, source) = calloop::ping::make_ping()?;
+    event_loop.handle().insert_source(source, |_, _, _| ())?;
+    let wake = app::Wake(Some(ping));
     let (mut display, mut state) = app::create(formats, wake.clone())?;
     // Connect to the host before publishing our own socket to children.
     let listener = app::runtime::socket()?;

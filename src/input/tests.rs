@@ -78,7 +78,7 @@ fn resize_clamps_to_minimum_size() {
 #[test]
 fn spawn_ignores_empty_command() {
     // No program name: must be a no-op rather than a panic/index error.
-    spawn_program(&[]);
+    Launches::default().spawn_program(&[], "Unused");
 }
 
 #[test]
@@ -415,6 +415,8 @@ fn shortcut_drag_moves_icon_without_launching_on_release() {
         icon: "apps".into(),
         terminal: false,
         actions: Default::default(),
+        search_terms: Default::default(),
+        desktop_id: None,
         desktop_file: None,
     };
     state.shell.toggle_home_app(app.clone()).unwrap();
@@ -1073,4 +1075,141 @@ fn app_menu_scroll_and_keyboard_share_bounded_rows_with_pointer_hits() {
     test_key(&mut state, 9, true); // Escape
     test_key(&mut state, 9, false);
     assert!(state.shell.app_menu.is_none());
+}
+
+#[test]
+fn launch_errors_from_apps_actions_and_terminal_reach_the_private_shade() {
+    use std::time::{Duration, Instant};
+
+    let (_display, mut state) = tablet_state();
+    let mut app = state.shell.terminal_app.clone();
+    app.name = "Maps".into();
+    app.exec = "/dev/null/private secret".into();
+    app.actions = [config::DesktopAction {
+        name: "New map".into(),
+        args: vec!["/dev/null/private".into(), "secret".into()],
+    }]
+    .into();
+    state.shell.terminal = vec!["/dev/null/private".into(), "secret".into()];
+    state.shell.terminal_app.name = "Terminal".into();
+    launch_or_focus(&mut state, &app, None);
+    state.show_app_menu(app, (500., 500.).into());
+    app_menu::activate(&mut state, 2);
+    for (key, pressed) in [(133, true), (36, true), (36, false), (133, false)] {
+        test_key(&mut state, key, pressed); // Super+Return
+    }
+
+    let until = Instant::now() + Duration::from_secs(5);
+    while state.shell.notifications.items.len() < 3 {
+        state.poll_notifications();
+        assert!(Instant::now() < until, "missing launch failure");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let items = &state.shell.notifications.items;
+    for label in ["Maps", "Maps · New map", "Terminal"] {
+        assert!(items
+            .iter()
+            .any(|n| n.summary == format!("Could not start {label}")));
+    }
+    assert!(items
+        .iter()
+        .all(|n| n.local && n.body == "Invalid program path"));
+    assert!(!state.shell.quick_settings_open);
+    assert!(state.shell.app_menu.is_none());
+    assert!(state.windows.focused.is_none());
+}
+
+#[test]
+fn launcher_scopes_keyboard_menu_paging_and_back_keep_ownership() {
+    let (_display, mut state) = tablet_state();
+    let key = |state: &mut State, k| {
+        test_key(state, k, true);
+        test_key(state, k, false);
+    };
+    state.shell.apps = vec![state.shell.terminal_app.clone()];
+    state.shell.set_reduce_motion(true);
+    navigation::perform(&mut state, shell::NavAction::Launcher);
+    test_key(&mut state, 50, true);
+    key(&mut state, 76); // Shift+F10.
+    test_key(&mut state, 50, false);
+    assert_eq!(
+        state.shell.app_menu.as_ref().unwrap().app,
+        state.shell.terminal_app
+    );
+    key(&mut state, 9); // Escape closes just the context menu.
+    assert!(state.shell.app_menu.is_none() && state.shell.launcher_open);
+    key(&mut state, 23);
+    assert_eq!(state.shell.scope(), shell::Scope::Windows);
+    key(&mut state, 23);
+    assert_eq!(state.shell.scope(), shell::Scope::Settings);
+    key(&mut state, 115); // End
+    assert_eq!(
+        state.shell.launcher_selection,
+        Some(crate::app::settings::TARGETS.len() - 1)
+    );
+    assert!(state.shell.launcher_scroll() > 0.);
+    key(&mut state, 110); // Home
+    assert_eq!(state.shell.launcher_scroll(), 0.);
+    key(&mut state, 117); // Page down
+    assert!(state.shell.launcher_selection.unwrap() > 0);
+    key(&mut state, 9);
+    assert!(state.shell.launcher_open && state.shell.grid_visible());
+    for c in "звук".chars() {
+        state.shell.launcher_push(c);
+    }
+    assert_eq!(state.shell.scope(), shell::Scope::All);
+    test_key(&mut state, 50, true);
+    key(&mut state, 23);
+    test_key(&mut state, 50, false);
+    assert_eq!(state.shell.scope(), shell::Scope::Settings);
+    assert_eq!(state.shell.launcher_query, "звук");
+    test_key(&mut state, 37, true); // Ctrl+U
+    key(&mut state, 30);
+    test_key(&mut state, 37, false);
+    assert!(state.shell.launcher_query.is_empty());
+    key(&mut state, 9);
+    assert!(!state.shell.launcher_open);
+    assert!(state.swallowed_keys.is_empty());
+}
+
+#[test]
+fn launcher_scope_and_clear_need_matching_releases_even_during_animation() {
+    let (_display, mut state) = tablet_state();
+    navigation::perform(&mut state, shell::NavAction::Launcher);
+    state.shell.launcher_push('s');
+    state.shell.drag_launcher(0.85);
+    let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
+    let placement = state
+        .shell
+        .launcher_placement(w, h, state.shell.launcher_progress());
+    let center = |rect| {
+        let r = placement.map_rect(rect);
+        (f64::from(r.x + r.w / 2.), f64::from(r.y + r.h / 2.)).into()
+    };
+    let point = center(
+        state
+            .shell
+            .scope_rects(w, h)
+            .find(|(s, _)| *s == shell::Scope::Settings)
+            .unwrap()
+            .1,
+    );
+    let clear = center(state.shell.clear_rect(w, h).unwrap());
+    let press = |state: &mut State, pos| {
+        let target::Target::Shell(control) = target::target(state, pos) else {
+            panic!()
+        };
+        target::press(state, control, pos);
+    };
+    press(&mut state, point);
+    finish_compositor_press(&mut state, clear);
+    assert_eq!(state.shell.scope(), shell::Scope::All);
+    press(&mut state, point);
+    finish_compositor_press(&mut state, point);
+    assert_eq!(state.shell.scope(), shell::Scope::Settings);
+    assert!(!state.shell.search_results().is_empty());
+    press(&mut state, clear);
+    finish_compositor_press(&mut state, clear);
+    assert!(state.shell.launcher_open && state.shell.grid_visible());
+    assert!(state.shell.launcher_query.is_empty());
 }

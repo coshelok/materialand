@@ -50,6 +50,8 @@ fn select_with(apps: &[AppEntry], available: impl Fn(&str) -> bool) -> AppEntry 
         icon: "utilities-terminal".into(),
         terminal: false,
         actions: Default::default(),
+        search_terms: Default::default(),
+        desktop_id: None,
         desktop_file: None,
     }
 }

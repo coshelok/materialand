@@ -10,6 +10,7 @@ pub(super) enum Signal {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Notice {
     pub id: u32,
+    pub local: bool,
     pub app: String,
     pub summary: String,
     pub body: String,
@@ -36,14 +37,18 @@ pub(super) struct Store {
     next: u32,
     deadlines: Vec<(u32, Instant)>,
     signals: Vec<Signal>,
-    folded: HashSet<String>,
+    folded: HashSet<Option<String>>,
 }
 impl Notice {
-    fn group(&self) -> &str {
-        if self.desktop.is_empty() {
-            &self.app
+    // Keep shell notices separate from clients with the same display name.
+    // None is reserved for the shell, including when a client supplies no name.
+    fn group(&self) -> Option<&str> {
+        if self.local {
+            None
+        } else if self.desktop.is_empty() {
+            Some(&self.app)
         } else {
-            &self.desktop
+            Some(&self.desktop)
         }
     }
     pub(super) fn with_actions(mut self, actions: Vec<String>) -> Self {
@@ -92,7 +97,7 @@ impl Store {
         for group in groups.into_iter().rev() {
             let mut first = group[0].clone();
             first.group_size = group.len();
-            first.collapsed = self.folded.contains(first.group());
+            first.collapsed = self.folded.contains(&first.group().map(str::to_owned));
             if !first.collapsed {
                 view.items
                     .extend(group[1..].iter().rev().map(|n| (*n).clone()));
@@ -104,8 +109,9 @@ impl Store {
 
     pub fn toggle_group(&mut self, id: u32) {
         if let Some(item) = self.view.items.iter().find(|n| n.id == id) {
-            if !self.folded.remove(item.group()) {
-                self.folded.insert(item.group().into());
+            let group = item.group().map(str::to_owned);
+            if !self.folded.remove(&group) {
+                self.folded.insert(group);
             }
             self.view.revision += 1;
         }
@@ -154,7 +160,7 @@ impl Store {
     }
 
     pub fn publish(&mut self, replace: u32, mut notice: Notice, timeout: i32) -> u32 {
-        let existing = self.view.items.iter().any(|n| n.id == replace);
+        let existing = self.view.items.iter().any(|n| n.id == replace && !n.local);
         let id = if existing {
             replace
         } else {
@@ -186,8 +192,12 @@ impl Store {
             }
         }
         self.view.items.push(notice);
-        self.folded
-            .retain(|group| self.view.items.iter().any(|n| n.group() == group));
+        self.folded.retain(|group| {
+            self.view
+                .items
+                .iter()
+                .any(|n| n.group() == group.as_deref())
+        });
         self.deadlines.retain(|(key, _)| *key != id);
         let timeout = if timeout < 0 {
             crate::config::design().notifications.default_seconds as i32 * 1000
@@ -205,12 +215,19 @@ impl Store {
         let Some(index) = self.view.items.iter().position(|n| n.id == id) else {
             return false;
         };
+        // Reason 3 is CloseNotification from a D-Bus client. Local feedback
+        // belongs only to the shell, so clients cannot withdraw or replace it.
+        if reason == 3 && self.view.items[index].local {
+            return false;
+        }
         let removed = self.view.items.remove(index);
         if !self.view.items.iter().any(|n| n.group() == removed.group()) {
-            self.folded.remove(removed.group());
+            self.folded.remove(&removed.group().map(str::to_owned));
         }
         self.deadlines.retain(|(key, _)| *key != id);
-        self.signals.push(Signal::Closed(id, reason));
+        if !removed.local {
+            self.signals.push(Signal::Closed(id, reason));
+        }
         self.view.revision = self.view.revision.wrapping_add(1);
         true
     }
@@ -314,6 +331,33 @@ mod action_tests {
         );
         assert!(s.view.items.is_empty());
     }
+    #[test]
+    fn collapsed_client_group_cannot_hide_a_local_launch_error() {
+        let mut s = Store::default();
+        let notice = Notice {
+            app: "MateriaLand".into(),
+            ..Default::default()
+        };
+        s.publish(0, notice.clone(), 0);
+        let id = s.publish(0, notice.clone(), 0);
+        s.toggle_group(id);
+        s.publish(
+            0,
+            Notice {
+                local: true,
+                ..notice.clone()
+            },
+            0,
+        );
+        s.publish(0, notice, 0);
+        let snapshot = s.snapshot();
+        assert_eq!(snapshot.items.len(), 2);
+        assert!(snapshot.items[0].local);
+        assert_eq!(snapshot.items[0].group_size, 1);
+        assert!(snapshot.items[1].collapsed);
+        assert_eq!(snapshot.items[1].group_size, 3);
+    }
+
     #[test]
     fn grouping_preserves_history_and_orders_the_newest_app_first() {
         let mut s = Store::default();

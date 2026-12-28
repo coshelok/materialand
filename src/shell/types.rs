@@ -105,6 +105,8 @@ pub enum DockItem {
 pub enum LauncherHit {
     Scrim,
     Input,
+    Clear,
+    Scope(Scope),
     Tile(usize),
     Inside,
 }

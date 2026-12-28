@@ -2,14 +2,22 @@
 use super::*;
 
 impl Shell {
+    /// Static test and preview sessions have no background catalog worker.
+    #[cfg(test)]
     pub fn new(apps: Vec<AppEntry>, spec: ThemeSpec) -> Self {
+        let mut shell = Self::new_pending_icons(apps, spec);
+        shell.app_icons = crate::graphics::app_icons::AppIcons::load(&shell.apps);
+        shell
+    }
+
+    pub fn new_pending_icons(apps: Vec<AppEntry>, spec: ThemeSpec) -> Self {
         let terminal_app = config::select_terminal(&apps);
         let terminal = terminal_app.command();
         let pins = config::Pins::initial(vec![terminal_app.identity()]);
 
         Shell {
             decoration_controls: Default::default(),
-            app_icons: crate::graphics::app_icons::AppIcons::load(&apps),
+            app_icons: Default::default(),
             apps,
             overview_cards: HashMap::new(),
             overview_header: LayerCache::default(),
@@ -28,6 +36,10 @@ impl Shell {
             launcher_open: false,
             filtered: Default::default(),
             search_windows: Vec::new(),
+            search_rows: Default::default(),
+            search_scope: Scope::All,
+            press_search: None,
+            hover_result: None,
             search_source: None,
             launcher_selection: None,
             dock_items: Default::default(),
@@ -42,6 +54,7 @@ impl Shell {
             system_status: Default::default(),
             notifications: Default::default(),
             notifications_open: false,
+            launch_error: None,
             statusbar_cache: LayerCache::default(),
             navigation_handle: LayerCache::default(),
             shade_scroll: 0.0,
@@ -139,26 +152,5 @@ impl Shell {
 
     pub fn mark_dirty(&mut self) {
         self.wallpaper = None;
-    }
-
-    pub fn clear_launcher_query(&mut self) {
-        if !self.launcher_query.is_empty() {
-            self.launcher_query.clear();
-            self.filtered.take();
-        }
-    }
-
-    pub fn launcher_push(&mut self, c: char) {
-        if !c.is_control() && self.launcher_query.chars().count() < 64 {
-            self.launcher_query.push(c);
-            self.filtered.take();
-            self.reset_launcher_scroll();
-        }
-    }
-
-    pub fn launcher_backspace(&mut self) {
-        self.launcher_query.pop();
-        self.filtered.take();
-        self.reset_launcher_scroll();
     }
 }

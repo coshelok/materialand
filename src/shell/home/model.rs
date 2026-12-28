@@ -14,21 +14,19 @@ impl Shell {
     }
     fn load_home_at(&mut self, path: std::path::PathBuf) -> std::io::Result<()> {
         self.home.workspace = config::Workspace::load(path)?;
+        self.resolve_home_apps();
+        Ok(())
+    }
+    pub(in crate::shell) fn resolve_home_apps(&mut self) {
         self.home.apps = self
             .home
             .workspace
             .entries
             .iter()
-            .filter_map(|s| {
-                self.apps
-                    .iter()
-                    .chain(std::iter::once(&self.terminal_app))
-                    .find(|a| a.identity() == s.id)
-                    .cloned()
-            })
+            .filter_map(|s| self.catalog_app(&s.id))
             .collect();
+        self.home.icon_motion.clear();
         self.home.cache.clear();
-        Ok(())
     }
     pub fn is_on_home(&self, app: &AppEntry) -> bool {
         self.home.workspace.contains(&app.identity())

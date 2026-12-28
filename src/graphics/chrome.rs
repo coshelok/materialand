@@ -183,5 +183,12 @@ pub(super) fn paint(
     {
         push_buffer(&mut elements, renderer, &buffer, (loc.x, loc.y), None);
     }
+    if let Some((buffer, loc)) =
+        state
+            .shell
+            .render_launch_error(&theme, &mut state.fonts, win_w, win_h, state.cursor)
+    {
+        push_buffer(&mut elements, renderer, &buffer, (loc.x, loc.y), None);
+    }
     elements
 }

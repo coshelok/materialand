@@ -23,10 +23,18 @@ jobs:
       - run: cargo test --all-targets --locked
       - run: cargo build --release --locked
       - run: target/release/materialand --help
+      - name: Check binary and release tag against Cargo metadata
+        run: |
+          version=$(cargo metadata --locked --format-version 1 --no-deps | jq -r '.packages[0].version')
+          test "$(target/release/materialand --version)" = "materialand $version"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            test "${GITHUB_REF_NAME#v}" = "$version"
+          fi
       - name: Stage complete installation
         run: |
           DESTDIR="$RUNNER_TEMP/materialand-install" sh packaging/install.sh
           cmp assets/fonts/codepoints "$RUNNER_TEMP/materialand-install/usr/local/share/materialand/fonts/codepoints"
+          test "$("$RUNNER_TEMP/materialand-install/usr/local/bin/materialand" -V)" = "$(target/release/materialand --version)"
           cd "$RUNNER_TEMP"
           "$RUNNER_TEMP/materialand-install/usr/local/bin/materialand" --help
   integration:

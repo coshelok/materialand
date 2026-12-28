@@ -90,7 +90,7 @@ pub fn on_pointer_axis<B: InputBackend>(state: &mut State, event: B::PointerAxis
             .shell
             .launcher_placement(w, h, state.shell.launcher_progress())
             .unmap(state.cursor);
-        if shell::launcher_viewport(w, h).contains(pos) {
+        if state.shell.result_layout(w, h).viewport.contains(pos) {
             let delta = launcher_delta(
                 event.source(),
                 event.amount(Axis::Vertical),

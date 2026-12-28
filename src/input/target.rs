@@ -132,16 +132,16 @@ pub(super) fn target(state: &State, pos: Point<f64, Logical>) -> Target {
         );
     }
     if state.shell.launcher_open {
-        return Target::Shell(Control::Launcher(shell::launcher_hit(
-            w,
-            h,
-            state.shell.search_results().len(),
-            state.shell.launcher_scroll(),
-            state
-                .shell
-                .launcher_placement(w, h, state.shell.launcher_progress())
-                .unmap(pos),
-        )));
+        return Target::Shell(Control::Launcher(
+            state.shell.launcher_hit(
+                w,
+                h,
+                state
+                    .shell
+                    .launcher_placement(w, h, state.shell.launcher_progress())
+                    .unmap(pos),
+            ),
+        ));
     }
     if state.shell.quick_settings_open {
         let Some(point) = state.shell.shade_content_point(w, h, pos) else {
@@ -492,14 +492,16 @@ pub(super) fn press(state: &mut State, control: Control, pos: Point<f64, Logical
             state.shell.press_power = Some(i);
             (PressKey::Power(i), shell::power_row_rect(w, h, i))
         }
+        Control::Launcher(hit @ (LauncherHit::Scope(_) | LauncherHit::Clear)) => {
+            state.shell.press_search = Some(hit);
+            return;
+        }
         Control::Launcher(LauncherHit::Tile(i)) => {
             state.shell.press_launch = Some(i);
-            let r = shell::RectF {
-                x: 0.0,
-                y: 0.0,
-                w: design.launcher.tile_size,
-                h: design.launcher.tile_size,
-            };
+            let r = state
+                .shell
+                .result_layout(w, h)
+                .rect(i, state.shell.launcher_scroll());
             (PressKey::Launcher(i), r)
         }
         Control::ShadeBrightness(value) => {

@@ -27,6 +27,8 @@ impl Ticker {
             state.theme = theme;
             state.using_system_palette = true;
         }
+        state.launches.wake = wake.clone();
+        state.launches.direct_session = state.session_mode;
         state.services.media = crate::system::media::Media::new(wake.clone());
         Self {
             settings: super::settings::Server::start(wake)
@@ -45,6 +47,7 @@ impl Ticker {
     /// should keep scheduling frames.
     pub fn tick(&mut self, state: &mut State, interval: Duration) -> bool {
         state.expire_activation_tokens();
+        let catalog_changed = super::catalog::poll(state);
         state
             .shell
             .clamp_home_page(state.display.size.w as f32, state.display.size.h as f32);
@@ -87,11 +90,8 @@ impl Ticker {
             state.shell.invalidate_media();
             dirty = true;
         }
-        if let Some(snapshot) = state.notifications.poll() {
-            state.shell.notifications = snapshot;
-            dirty = true;
-        }
-        dirty |= search_changed;
+        dirty |= state.poll_notifications();
+        dirty |= catalog_changed || search_changed;
         dirty |= crate::input::update_decoration_hover(state);
         dirty |= state.poll_appearance();
         dirty |= sync_home_context(state);
@@ -156,7 +156,28 @@ impl Ticker {
             None
         };
         dirty |= state.shell.set_hover_dock(hover);
+        dirty |= state.shell.hover_result_at(
+            state.display.size.w as f32,
+            state.display.size.h as f32,
+            state.cursor,
+        );
         dirty
+    }
+}
+
+impl State {
+    pub(crate) fn poll_notifications(&mut self) -> bool {
+        let failures = self.launches.errors().map(|(id, notice)| {
+            self.shell.forget_failed_launch(id);
+            self.shell.show_launch_error(&notice);
+            notice
+        });
+        let snapshot = self.notifications.poll_with(failures);
+        let changed = snapshot.is_some();
+        if let Some(snapshot) = snapshot {
+            self.shell.notifications = snapshot;
+        }
+        self.shell.expire_launch_error(Instant::now()) || changed
     }
 }
 

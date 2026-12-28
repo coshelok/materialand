@@ -11,6 +11,7 @@ impl Shell {
         self.press_tile = None;
         self.press_chip = None;
         self.press_launch = None;
+        self.press_search = None;
         self.press_power = None;
         self.calendar.pressed = None;
     }

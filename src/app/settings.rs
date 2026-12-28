@@ -74,25 +74,28 @@ pub const TARGETS: &[(&str, &str, &str)] = &[
     ("history", "History limit", "история уведомлений"),
 ];
 
-pub fn open_target(id: &str) {
-    if let Ok(exe) = std::env::current_exe() {
-        crate::input::spawn_program(&[
-            exe.to_string_lossy().into_owned(),
-            format!("--settings={id}"),
-        ]);
-    }
+pub fn open_target(state: &State, id: &str) {
+    open_with(state, format!("--settings={id}"));
 }
-pub fn open(sound: bool) {
-    if let Ok(exe) = std::env::current_exe() {
-        crate::input::spawn_program(&[
-            exe.to_string_lossy().into_owned(),
-            if sound {
-                "--sound-settings"
-            } else {
-                "--settings"
-            }
-            .into(),
-        ]);
+pub fn open(state: &State, sound: bool) {
+    open_with(
+        state,
+        if sound {
+            "--sound-settings"
+        } else {
+            "--settings"
+        }
+        .into(),
+    );
+}
+fn open_with(state: &State, option: String) {
+    match std::env::current_exe() {
+        Ok(exe) => {
+            state
+                .launches
+                .spawn_program(&[exe.to_string_lossy().into_owned(), option], "Settings");
+        }
+        Err(error) => state.launches.failed("Settings", error),
     }
 }
 pub fn launch(page: &str) -> Result<()> {

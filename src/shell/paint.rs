@@ -1,5 +1,6 @@
 //! Shared clipping and control painting.
 use super::*;
+use unicode_segmentation::UnicodeSegmentation;
 pub(super) fn masked_from(
     surface: &Surface,
     mask: Option<CircleMask>,
@@ -87,15 +88,17 @@ pub(super) fn state_layer_overlay(
 
 /// Shorten `s` to at most `max` characters, adding an ellipsis when clipped.
 pub(super) fn truncate(s: &str, max: usize) -> String {
-    if s.chars().count() <= max {
-        return s.to_string();
-    }
     if max == 0 {
         return String::new();
     }
-    let mut out: String = s.chars().take(max - 1).collect();
-    out.push('…');
-    out
+    let mut groups = s.grapheme_indices(true);
+    let Some((end, _)) = groups.nth(max - 1) else {
+        return s.to_owned();
+    };
+    if groups.next().is_none() {
+        return s.to_owned();
+    }
+    format!("{}…", &s[..end])
 }
 
 /// Pastel app medallions use complete Material foreground/background pairs.
@@ -120,11 +123,24 @@ pub(super) fn fit_text(fonts: &mut Fonts, style: TextStyle, text: &str, width: f
     if width <= 0.0 {
         return String::new();
     }
-    let mut count = text.chars().count();
-    let mut label = text.to_owned();
-    while fonts.text_width_styled(style, &label) > width && count > 0 {
-        count -= 1;
-        label = truncate(text, count);
+    // Stop at the first overflow, keeping the last complete cluster that
+    // leaves room for an ellipsis. Very long client titles stay cheap.
+    let ellipsis = fonts.text_width_styled(style, "…");
+    let mut used = 0.;
+    let mut end = 0;
+    for (index, cluster) in text.grapheme_indices(true) {
+        let next = used + fonts.text_width_styled(style, cluster);
+        if next > width {
+            return if ellipsis > width {
+                String::new()
+            } else {
+                format!("{}…", &text[..end])
+            };
+        }
+        used = next + style.tracking;
+        if used + ellipsis <= width {
+            end = index + cluster.len();
+        }
     }
-    label
+    text.to_owned()
 }

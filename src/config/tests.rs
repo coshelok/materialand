@@ -7,6 +7,8 @@ fn app(exec: &str, terminal: bool) -> AppEntry {
         icon: "sample-icon".into(),
         terminal,
         actions: Default::default(),
+        search_terms: Default::default(),
+        desktop_id: None,
         desktop_file: None,
     }
 }

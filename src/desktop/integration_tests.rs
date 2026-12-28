@@ -893,6 +893,8 @@ fn pinned_app_restores_last_used_window_after_home() {
         exec: "editor".into(),
         icon: "editor".into(),
         actions: Default::default(),
+        search_terms: Default::default(),
+        desktop_id: None,
         desktop_file: Some("/applications/editor.desktop".into()),
         terminal: false,
     };
@@ -977,6 +979,8 @@ fn app_menu_restores_the_selected_window_and_never_redirects_a_stale_row() {
         name: "Editor".into(),
         exec: "editor".into(),
         icon: "editor".into(),
+        search_terms: Default::default(),
+        desktop_id: None,
         desktop_file: Some("/applications/editor.desktop".into()),
         terminal: false,
         actions: Default::default(),
@@ -1049,17 +1053,14 @@ fn launcher_search_restores_a_minimized_window_by_title() {
     assert!(h.state.shell.result_app(0).is_none());
     let size = h.state.display.size;
     let (w, height) = (size.w as f32, size.h as f32);
-    let (x, y) = shell::launcher_tile_pos(
-        shell::launcher_grid_origin(w, height),
-        0,
-        shell::launcher_columns(shell::launcher_card(w, height).w),
+    let row = h.state.shell.result_layout(w, height).rect(0, 0.);
+    let point = (f64::from(row.right() - 30.), f64::from(row.y + row.h / 2.)).into();
+    assert_eq!(
+        h.state.shell.launcher_hit(w, height, point),
+        shell::LauncherHit::Tile(0)
     );
-    let offset = crate::config::design().launcher.tile_size / 2.;
     h.state.shell.press_launch = Some(0);
-    input::finish_compositor_press(
-        &mut h.state,
-        ((x + offset) as f64, (y + offset) as f64).into(),
-    );
+    input::finish_compositor_press(&mut h.state, point);
     assert!(!h.state.shell.launcher_open);
     assert_eq!(h.state.windows.focused.as_ref(), Some(&draft));
     assert!(!h.state.window_props(&draft).minimized);

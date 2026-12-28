@@ -106,10 +106,12 @@ impl State {
         } else {
             spec.light()
         };
-        let shell = Shell::new(apps, spec);
+        let shell = Shell::new_pending_icons(apps, spec);
         State {
+            catalog: None,
             services: Default::default(),
             notifications: Default::default(),
+            launches: Default::default(),
             shortcut_drag: None,
             overview: Default::default(),
             split: None,

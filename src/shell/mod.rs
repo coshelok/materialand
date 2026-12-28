@@ -43,7 +43,11 @@ pub struct Shell {
     pub launcher_query: String,
     pub launcher_selection: Option<usize>,
     filtered: std::cell::OnceCell<std::rc::Rc<[SearchItem]>>,
-    search_windows: Vec<(Window, String)>,
+    search_windows: Vec<search::SearchWindow>,
+    search_scope: Scope,
+    pub press_search: Option<LauncherHit>,
+    hover_result: Option<usize>,
+    search_rows: HashMap<usize, Piece>,
     search_source: Option<std::rc::Weak<[DockItem]>>,
     pub(crate) dock_items: std::cell::OnceCell<std::rc::Rc<[DockItem]>>,
     pub brightness_open: bool,
@@ -56,6 +60,7 @@ pub struct Shell {
     pub system_status: crate::system::Status,
     pub notifications: crate::notifications::Snapshot,
     pub notifications_open: bool,
+    launch_error: Option<launch_error::LaunchError>,
     statusbar_cache: LayerCache,
     navigation_handle: LayerCache,
     pub shade_scroll: f32,
@@ -161,6 +166,7 @@ pub struct Shell {
 mod app_identity;
 mod app_menu;
 mod brightness;
+mod catalog;
 mod cursor;
 mod decoration;
 mod decoration_controls;
@@ -173,11 +179,12 @@ mod dock_motion;
 mod feedback;
 mod launcher;
 mod search;
-pub use search::SearchItem;
+pub use search::{Scope, SearchItem};
 mod launcher_scroll;
 mod layout;
 mod model;
 mod pinning;
+mod search_paint;
 pub use app_menu::AppMenu;
 mod connections;
 mod motion;
@@ -226,6 +233,7 @@ mod previews;
 
 mod statusbar;
 pub use statusbar::*;
+mod launch_error;
 mod media;
 mod notifications;
 pub use notifications::NotificationHit;

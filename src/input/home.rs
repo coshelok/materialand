@@ -43,10 +43,12 @@ pub(super) fn launch_or_focus(
     if let Some(window) = existing {
         focus_task(state, window, origin);
     } else {
-        if let Some(origin) = origin {
-            state.shell.remember_app_launch(app, origin);
+        let launch = state
+            .launches
+            .spawn_program(&app.command_in_terminal(&state.shell.terminal), &app.name);
+        if let (Some(id), Some(origin)) = (launch, origin) {
+            state.shell.remember_app_launch(id, app, origin);
         }
-        spawn_program(&app.command_in_terminal(&state.shell.terminal));
     }
 }
 
@@ -83,22 +85,10 @@ pub(super) fn previous_task(state: &mut State) {
 }
 
 pub(super) fn launcher_launch_origin(state: &State, slot: usize) -> Option<shell::RectF> {
-    let design = crate::config::design();
     let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
-    let mut origin = shell::launcher_grid_origin(w, h);
-    origin.1 -= state.shell.launcher_scroll();
-    let (x, y) = shell::launcher_tile_pos(
-        origin,
-        slot,
-        shell::launcher_columns(shell::launcher_card(w, h).w),
-    );
-    let icon = shell::app_icon_rect(shell::RectF {
-        x,
-        y,
-        w: design.launcher.tile_size,
-        h: design.launcher.tile_size,
-    });
-    let viewport = shell::launcher_viewport(w, h);
+    let layout = state.shell.result_layout(w, h);
+    let icon = layout.icon(layout.rect(slot, state.shell.launcher_scroll()));
+    let viewport = layout.viewport;
     if icon.bottom() <= viewport.y || icon.y >= viewport.bottom() {
         return None;
     }
