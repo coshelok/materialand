@@ -87,6 +87,14 @@ pub fn power_row_at(win_w: f32, win_h: f32, pos: Point<f64, Logical>) -> Option<
     (0..POWER_ACTIONS.len()).find(|i| power_row_rect(win_w, win_h, *i).contains(pos))
 }
 
+fn column_gap() -> f32 {
+    if android_mode() {
+        24.
+    } else {
+        48.
+    }
+}
+
 pub fn quick_settings_rect(win_w: f32, win_h: f32) -> RectF {
     let design = crate::config::design();
     if tablet_mode() {
@@ -94,19 +102,23 @@ pub fn quick_settings_rect(win_w: f32, win_h: f32) -> RectF {
         if d.fullscreen {
             let margin = sheet_inset(win_w);
             let width = if shade_split(win_w) {
-                ((win_w - 2.0 * margin).min(d.width) - 48.0) / 2.0
+                ((win_w - 2.0 * margin).min(d.width) - column_gap()) / 2.0
             } else {
                 (win_w - 2.0 * margin).min(d.width).max(1.0)
             };
             return RectF {
                 x: if shade_split(win_w) {
-                    (win_w - 2.0 * width - 48.0) / 2.0
+                    (win_w - 2.0 * width - column_gap()) / 2.0
                 } else {
                     (win_w - width) / 2.0
                 },
                 y: top_inset() + margin,
                 w: width,
-                h: (win_h - top_inset() - 2.0 * margin).max(1.0),
+                h: if android_mode() {
+                    (win_h - top_inset() - margin - design.dock.margin).clamp(1.0, d.height)
+                } else {
+                    (win_h - top_inset() - 2.0 * margin).max(1.0)
+                },
             };
         }
         let w = d.width.min((win_w - 2.0 * d.margin).max(1.0));
@@ -176,7 +188,7 @@ pub fn notification_panel(w: f32, h: f32) -> RectF {
     let left = quick_settings_rect(w, h);
     if shade_split(w) {
         RectF {
-            x: left.right() + 48.0,
+            x: left.right() + column_gap(),
             ..left
         }
     } else {
@@ -184,7 +196,9 @@ pub fn notification_panel(w: f32, h: f32) -> RectF {
     }
 }
 pub fn notification_top(w: f32) -> f32 {
-    if shade_split(w) {
+    if android_mode() {
+        88.
+    } else if shade_split(w) {
         2.0 * config::design().statusbar.height
     } else {
         quick_tiles_top()
@@ -200,13 +214,24 @@ pub fn quick_setting_tile(rect: RectF, action: QuickAction) -> Option<RectF> {
     let design = config::design();
     let slot = match design.navigation.mode.as_str() {
         "smart_dock" => design.smart_dock.tiles.iter().position(|&a| a == action)?,
+        "android" => match action {
+            QuickAction::Wifi => 0,
+            QuickAction::Bluetooth => 1,
+            QuickAction::Sound => 2,
+            QuickAction::DarkMode => 3,
+            QuickAction::NightLight => 4,
+            QuickAction::Settings | QuickAction::Brightness | QuickAction::ReduceMotion => {
+                return None
+            }
+        },
+        _ if action == QuickAction::DarkMode => return None,
         "tablet" => match action {
             QuickAction::Wifi => 0,
             QuickAction::Bluetooth => 1,
             QuickAction::Settings => 2,
             QuickAction::NightLight => 3,
             QuickAction::ReduceMotion => 4,
-            QuickAction::Brightness | QuickAction::Sound => return None,
+            QuickAction::Brightness | QuickAction::Sound | QuickAction::DarkMode => return None,
         },
         _ if action == QuickAction::Sound => return None,
         _ => quick_action_index(action),
@@ -222,7 +247,19 @@ fn tile_slot(rect: RectF, index: usize) -> RectF {
         - (columns - 1) as f32 * design.quick_settings.tile_gap)
         / columns as f32)
         .max(1.0);
-    let tile_h = design.quick_settings.tile_height;
+    let tile_h = if android_mode() {
+        let rows = 6usize.div_ceil(columns) as f32;
+        let available = rect.h
+            - quick_tiles_top()
+            - design.quick_settings.padding
+            - (rows - 1.) * design.quick_settings.tile_gap;
+        (available / rows).clamp(
+            if tile_w < 255. { 120. } else { 82. },
+            design.quick_settings.tile_height,
+        )
+    } else {
+        design.quick_settings.tile_height
+    };
     let x = rect.x
         + design.quick_settings.padding
         + (index % columns) as f32 * (tile_w + design.quick_settings.tile_gap);
@@ -342,7 +379,9 @@ pub fn quick_tiles_top() -> f32 {
 }
 pub fn quick_columns(width: f32) -> usize {
     let d = &config::design().shade;
-    if tablet_mode() && width >= d.wide_threshold {
+    if android_mode() && width < 360. {
+        1
+    } else if tablet_mode() && width >= d.wide_threshold {
         d.wide_columns
     } else {
         2

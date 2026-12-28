@@ -80,7 +80,7 @@ pub use crate::config::QuickAction;
 /// Cache and spring identity stays fixed when the user moves a tile.
 pub fn quick_action_index(action: QuickAction) -> usize {
     match action {
-        QuickAction::Settings => 0,
+        QuickAction::Settings | QuickAction::DarkMode => 0,
         QuickAction::NightLight => 1,
         QuickAction::ReduceMotion | QuickAction::Sound => 2,
         QuickAction::Brightness => 3,

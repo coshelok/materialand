@@ -110,6 +110,13 @@ pub fn on_pointer_motion(state: &mut State, location: Point<f64, Logical>, time:
             }
             return;
         }
+        Interaction::ShadeVolume { mute, .. } => {
+            if mute.is_none() && state.shell.volume_preview.is_some() {
+                state.shell.volume_preview =
+                    Some(shell::shade_volume_value(w, h, location.x as f32));
+            }
+            return;
+        }
         Interaction::ShadeBrightness => {
             let local = state
                 .shell
@@ -163,6 +170,43 @@ pub fn on_pointer_button<B: InputBackend, E: PointerButtonEvent<B>>(state: &mut 
     );
 }
 
+fn release_volume(state: &mut State) {
+    use crate::system::audio::Adjustment;
+    let Interaction::ShadeVolume { sink, mute } = &state.interaction else {
+        return;
+    };
+    if !shell::android_mode()
+        || !state.shell.quick_settings_open
+        || state.shell.connection_page.is_some()
+        || state.shell.appearance_page
+        || (state.shell.notifications_open && !shell::shade_split(state.display.size.w as f32))
+        || state.shell.power_open
+        || state.shell.calendar.open
+    {
+        return;
+    }
+    let change = if let Some(value) = *mute {
+        if !matches!(
+            target(state, state.cursor),
+            Target::Shell(super::target::Control::Volume(shell::LevelHit::Mute))
+        ) {
+            return;
+        }
+        Adjustment::Mute(value)
+    } else if let Some(value) = state.shell.volume_preview {
+        Adjustment::Level(value)
+    } else {
+        return;
+    };
+    if state
+        .services
+        .audio
+        .adjust(sink, change, &mut state.shell.sound)
+    {
+        state.shell.invalidate_sound_page();
+    }
+}
+
 pub(crate) fn pointer_button(state: &mut State, button: u32, pressed: bool, time: u32) {
     if super::switcher::button(state, button, pressed) {
         if state.switcher.is_none() && !pressed {
@@ -176,6 +220,9 @@ pub(crate) fn pointer_button(state: &mut State, button: u32, pressed: bool, time
         super::cancel_swipe(state);
     }
     if !pressed {
+        if button == BTN_LEFT {
+            release_volume(state);
+        }
         state.finish_interaction(button);
         state.last_interactive_press = None;
         if state.swallowed_buttons.remove(&button) {

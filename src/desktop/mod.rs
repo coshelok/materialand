@@ -85,13 +85,20 @@ pub enum Interaction {
     /// Dragging the brightness slider in the top-bar popup.
     Brightness,
     ShadeBrightness,
+    ShadeVolume {
+        sink: String,
+        mute: Option<bool>,
+    },
 }
 
 impl Interaction {
     pub fn button(&self) -> Option<u32> {
         match self {
             Self::Move { button, .. } | Self::Resize { button, .. } => Some(*button),
-            Self::Brightness | Self::ShadeBrightness | Self::SplitDivider => Some(0x110),
+            Self::Brightness
+            | Self::ShadeBrightness
+            | Self::ShadeVolume { .. }
+            | Self::SplitDivider => Some(0x110),
             Self::None => None,
         }
     }
@@ -103,6 +110,7 @@ impl Interaction {
             Interaction::None
             | Interaction::Brightness
             | Interaction::ShadeBrightness
+            | Interaction::ShadeVolume { .. }
             | Interaction::SplitDivider => None,
         }
     }

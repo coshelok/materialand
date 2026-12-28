@@ -18,6 +18,9 @@ pub fn shade_brightness_hit(w: f32, h: f32, pos: Point<f64, Logical>) -> Option<
 }
 pub fn shade_brightness_value(w: f32, h: f32, x: f32) -> f32 {
     let r = shade_brightness_rect(w, h);
+    if android_mode() {
+        return BRIGHTNESS_MIN + shade_controls::level(r, x) * (BRIGHTNESS_MAX - BRIGHTNESS_MIN);
+    }
     let edge = (2.0 * config::design().shade.brightness_icon_x).min(r.w / 3.0);
     let t = ((x - r.x - edge) / (r.w - edge - r.h / 2.0).max(1.0)).clamp(0.0, 1.0);
     BRIGHTNESS_MIN + t * (BRIGHTNESS_MAX - BRIGHTNESS_MIN)
@@ -26,6 +29,14 @@ impl Shell {
     /// Fixed header row: saving failures remain visible while the body scrolls.
     pub fn appearance_status_rect(&self, rect: RectF, split: bool) -> RectF {
         let d = config::design();
+        if android_mode() {
+            return RectF {
+                x: rect.x + d.quick_settings.padding,
+                y: rect.y + 72.,
+                w: (rect.w - 2. * d.quick_settings.padding).max(1.),
+                h: 20.,
+            };
+        }
         let line_height = if tablet_mode()
             && (!self.notifications_open || split)
             && self.connection_page.is_none()
@@ -121,6 +132,10 @@ impl Shell {
         brightness: f32,
     ) {
         let d = config::design();
+        if android_mode() {
+            self.paint_control_tile(s, fonts, theme, tile, Some(action), label, glyph);
+            return;
+        }
         let squeeze = self.press_scale(PressKey::Tile(index));
         let t = self.switch_spring(action).clamp(0.0, 1.0);
         let fill = Theme::mix(theme.surface_container_high, theme.primary, t);
@@ -240,6 +255,9 @@ impl Shell {
 
 pub fn shade_page_button(w: f32, h: f32) -> RectF {
     let rect = quick_settings_rect(w, h);
+    if android_mode() {
+        return shade_header_button(rect, 2);
+    }
     let size = (2.0 * config::design().statusbar.height).min(quick_tiles_top());
     RectF {
         x: rect.right() - 3.0 * config::design().shade.header_button_width,
@@ -300,6 +318,20 @@ impl Shell {
         self.shade_scroll_motion
             .set_target(self.shade_scroll_target);
         changed || notice_changed
+    }
+    /// One-to-one direct manipulation for a held list. A new drag takes
+    /// over at the visible offset, even during wheel deceleration.
+    pub fn drag_shade_list(&mut self, w: f32, h: f32, delta: f32, right: bool) {
+        if right {
+            self.notice_scroll_target =
+                (self.notice_scroll.value() + delta).clamp(0., self.notification_scroll_max(w, h));
+            self.notice_scroll.snap(self.notice_scroll_target);
+        } else {
+            self.shade_scroll_target =
+                (self.shade_scroll + delta).clamp(0., self.shade_scroll_limit(w, h));
+            self.shade_scroll_motion.snap(self.shade_scroll_target);
+            self.shade_scroll = self.shade_scroll_target;
+        }
     }
     pub fn scroll_notifications(&mut self, delta: f32, w: f32, h: f32) {
         if !delta.is_finite() {

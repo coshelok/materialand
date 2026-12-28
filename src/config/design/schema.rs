@@ -505,6 +505,8 @@ pub struct SmartDock {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum QuickAction {
+    #[serde(skip)] // Fixed Android tile.
+    DarkMode,
     Sound,
     Settings,
     NightLight,

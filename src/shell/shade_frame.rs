@@ -69,10 +69,11 @@ impl Shell {
             })
             .f32(base)
             .bool(self.notifications_open)
+            .bool(split)
             .bool(self.appearance_page)
             .str(&format!("{:?}", self.connection_page))
             .str(variant.name())
-            .f32(brightness)
+            .f32(if android_mode() { 0. } else { brightness })
             .bool(self.brightness_available)
             .bool(self.brightness_error)
             .bool(self.night_light_available);
@@ -111,7 +112,11 @@ impl Shell {
             .finish();
         if !self.shade_backdrop.select(backdrop_key) {
             let mut surface = Surface::new(1, 1);
-            surface.clear(theme.surface_container_low);
+            surface.clear(if android_mode() {
+                theme.scrim
+            } else {
+                theme.surface_container_low
+            });
             let buffer = surface.to_memory_buffer();
             self.shade_backdrop.store(CachedLayer {
                 key: backdrop_key,
@@ -126,7 +131,7 @@ impl Shell {
             self.shade_backdrop.as_ref().unwrap().buffer.clone(),
             (0.0, 0.0).into(),
             Some((w.ceil() as i32, h.ceil() as i32).into()),
-            crate::motion::smooth_opacity(progress * 3.0),
+            crate::motion::smooth_opacity(progress * 3.0) * if android_mode() { 0.64 } else { 1. },
         );
         // Keep notification actions in a fixed footer on single-column layouts too.
         let footer = if self.notifications_open {
@@ -134,7 +139,9 @@ impl Shell {
         } else {
             0.
         };
-        let header = (if self.connection_page.is_some() {
+        let header = (if self.notifications_open {
+            notification_top(w)
+        } else if self.connection_page.is_some() {
             connection_content_top() + 48.0
         } else {
             quick_tiles_top()
@@ -171,6 +178,15 @@ impl Shell {
                 },
                 alpha,
             ));
+        }
+        if android_mode()
+            && !self.notifications_open
+            && self.connection_page.is_none()
+            && !self.appearance_page
+        {
+            frame
+                .pieces
+                .push((self.render_levels(theme, fonts, w, h, brightness), 1.));
         }
         self.notifications_open = notifications_open;
         if split {
@@ -215,6 +231,10 @@ impl Shell {
             .finish();
         if !self.notice_layer.select(key) {
             let mut surface = Surface::new(full.w.ceil() as u32, full.h.ceil() as u32);
+            if android_mode() {
+                surface.clear(theme.surface_container_low);
+                self.paint_notice_header(&mut surface, fonts, theme, full);
+            }
             self.paint_notification_content(&mut surface, fonts, theme, full, 0.0, top, base);
             let buffer = surface.to_memory_buffer();
             self.notice_layer.store(CachedLayer {

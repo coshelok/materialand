@@ -67,7 +67,10 @@ impl Ticker {
             state.shell.set_system_status(state.services.status.clone());
         }
         let sound_open = state.shell.quick_settings_open
-            && state.shell.connection_page == Some(QuickAction::Sound);
+            && (state.shell.connection_page == Some(QuickAction::Sound)
+                || (crate::shell::android_mode()
+                    && state.shell.connection_page.is_none()
+                    && !state.shell.appearance_page));
         if state
             .services
             .audio

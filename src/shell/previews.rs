@@ -578,6 +578,8 @@ fn shade_preview_size(shell: &Shell, layer: &LayerFrame, w: f32, h: f32) -> (u32
     }
     let surface = if shade_split(w) && layer.loc.x >= f64::from(notification_panel(w, h).x) {
         &shell.notice_layer.as_ref().unwrap().surface
+    } else if android_mode() && layer.loc.x as f32 > quick_settings_rect(w, h).x + 1. {
+        &shell.shade_levels.as_ref().unwrap().surface
     } else {
         &shell.qs_layer.as_ref().unwrap().surface
     };

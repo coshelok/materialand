@@ -28,7 +28,7 @@ impl Shell {
         let rect = quick_settings_rect(w, h);
         let notifications = column || (self.notifications_open && !shade_split(w));
         let main = !notifications && self.connection_page.is_none() && !self.appearance_page;
-        let header = if column {
+        let header = if notifications {
             notification_top(w)
         } else if self.connection_page.is_some() {
             connection_content_top() + 48.0
@@ -108,7 +108,7 @@ impl Shell {
         } else if self.appearance_page {
             d.quick_settings.chip_height + d.quick_settings.chip_gap
         } else {
-            d.quick_settings.tile_height + d.quick_settings.tile_gap
+            shade_style_button(rect).h + d.quick_settings.tile_gap
         }
         .max(1.0);
         let scroll = if column {
@@ -194,7 +194,7 @@ impl Shell {
         progress: f32,
     ) {
         // Settled frames keep the original header/body crops and draw count.
-        if progress == 1.0 {
+        if progress == 1.0 && self.notice_drag.is_none() {
             return;
         }
         if !self.shade_surface.select(theme.cache_key()) {
@@ -206,6 +206,10 @@ impl Shell {
                 surface,
                 buffer,
             });
+        }
+        if progress == 1.0 {
+            self.slide_notice(frame, w, h);
+            return;
         }
         let mut pieces = std::mem::take(&mut frame.pieces).into_iter();
         if let Some(scrim) = pieces.next() {
@@ -220,7 +224,7 @@ impl Shell {
                 rect: contour,
                 radius: sheet_radius(),
             });
-            if !shade_split(w) && !painted[usize::from(column)] {
+            if (android_mode() || !shade_split(w)) && !painted[usize::from(column)] {
                 frame.pieces.push((
                     LayerFrame {
                         rounded: clip,
@@ -265,6 +269,89 @@ impl Shell {
                     alpha,
                 ));
             }
+        }
+    }
+}
+
+impl Shell {
+    /// Crop the held row out of the cached column, move it horizontally
+    /// above the card surface and leave all other rows in place. No per-drag
+    /// raster, including when a card is partly scrolled beneath a fixed bar.
+    fn slide_notice(&self, frame: &mut OverlayFrame, w: f32, h: f32) {
+        let Some((id, revision, delta)) = self.notice_drag else {
+            return;
+        };
+        let split = shade_split(w);
+        if (!self.notifications_open && !split) || self.notifications.revision != revision {
+            return;
+        }
+        let panel = notification_panel(w, h);
+        let top = panel.y + notification_top(w);
+        let bottom = panel.bottom() - super::notifications::notification_footer_height();
+        let scroll = if split {
+            self.notice_scroll.value()
+        } else {
+            self.shade_scroll
+        };
+        let mut y = top + self.media_height() - scroll;
+        let mut row = None;
+        for notice in self.notifications.items.iter().rev() {
+            let stride = super::notifications::stride(notice.actions.len());
+            if id == notice.id {
+                row = Some((y.max(top), (y + stride).min(bottom)));
+                break;
+            }
+            y += stride;
+        }
+        let Some((start, end)) = row.filter(|(a, b)| b - a >= 1.) else {
+            return;
+        };
+        let dx = delta.round().clamp(-panel.w, panel.w);
+        let Some(index) = frame.pieces.iter().position(|(layer, _)| {
+            (layer.loc.x as f32 - panel.x).abs() < 0.5
+                && (layer.loc.y as f32 - top).abs() < 0.5
+                && layer.source.is_some()
+        }) else {
+            return;
+        };
+        let (body, alpha) = frame.pieces.remove(index);
+        let source = body.source.unwrap();
+        for (from, to, offset) in [(top, start, 0.), (start, end, dx), (end, bottom, 0.)] {
+            let height = to - from;
+            if height < 1. {
+                continue;
+            }
+            if offset != 0. {
+                frame.pieces.push((
+                    LayerFrame {
+                        rounded: body.rounded,
+                        buffer: self.shade_surface.as_ref().unwrap().buffer.clone(),
+                        loc: (f64::from(panel.x), f64::from(from)).into(),
+                        source: None,
+                        size: Some((panel.w.round() as i32, height.round() as i32).into()),
+                    },
+                    alpha,
+                ));
+            }
+            let width = source.w - offset.abs();
+            if width < 1. {
+                continue;
+            }
+            frame.pieces.push((
+                LayerFrame {
+                    rounded: body.rounded,
+                    buffer: body.buffer.clone(),
+                    source: Some(RectF {
+                        x: source.x + (-offset).max(0.),
+                        y: source.y + from - top,
+                        w: width,
+                        h: height,
+                    }),
+                    loc: (f64::from(panel.x + offset.max(0.)), f64::from(from)).into(),
+                    size: Some((width.round() as i32, height.round() as i32).into()),
+                },
+                alpha * (1. - offset.abs() / panel.w),
+            ));
         }
     }
 }

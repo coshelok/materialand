@@ -4,11 +4,25 @@ use super::*;
 pub enum NotificationHit {
     Clear,
     Quiet,
+    Body(u32),
     Group(u32),
     Invoke(u32, u64, Option<usize>),
     More(u32),
     Dismiss(u32),
 }
+impl NotificationHit {
+    pub fn card(self) -> Option<u32> {
+        match self {
+            Self::Body(id)
+            | Self::Dismiss(id)
+            | Self::More(id)
+            | Self::Group(id)
+            | Self::Invoke(id, _, _) => Some(id),
+            Self::Clear | Self::Quiet => None,
+        }
+    }
+}
+
 pub fn notification_stride() -> f32 {
     notification_height() + material::CARD_GAP
 }
@@ -140,6 +154,9 @@ impl Shell {
                         NotificationHit::Invoke(n.id, n.generation, Some(n.action_offset + i))
                     });
             }
+            if android_mode() && !n.default_action {
+                return Some(NotificationHit::Body(n.id));
+            }
             return n
                 .default_action
                 .then_some(NotificationHit::Invoke(n.id, n.generation, None));
@@ -160,7 +177,11 @@ impl Shell {
             theme,
             rect,
             pad,
-            quick_tiles_top(),
+            if android_mode() {
+                notification_top(rect.w)
+            } else {
+                quick_tiles_top()
+            },
             self.shade_scroll,
         );
     }
@@ -212,14 +233,14 @@ impl Shell {
         );
         let label = if button.w < 168. {
             if quiet {
-                "DND on"
+                ui("DND on", "Тихо")
             } else {
-                "DND off"
+                ui("DND off", "Со звуком")
             }
         } else if quiet {
-            "Do not disturb · On"
+            ui("Do not disturb · On", "Тишина включена")
         } else {
-            "Do not disturb"
+            ui("Do not disturb", "Не беспокоить")
         };
         let label = fit_text(fonts, material::label(), label, (button.w - 54.).max(1.));
         fonts.draw_text_centered(
@@ -237,17 +258,17 @@ impl Shell {
                 layer,
                 (x + button.w / 2., y + 28.),
                 material::label(),
-                "Clear all",
+                ui("Clear all", "Очистить всё"),
                 theme.on_surface,
             );
         } else if self.player.is_none() {
             let text = if self.notifications.available {
-                "No notifications"
+                ui("No notifications", "Нет уведомлений")
             } else {
-                self.notifications
-                    .error
-                    .as_deref()
-                    .unwrap_or("Notification service unavailable")
+                self.notifications.error.as_deref().unwrap_or(ui(
+                    "Notification service unavailable",
+                    "Уведомления недоступны",
+                ))
             };
             let text = fit_text(
                 fonts,
@@ -297,16 +318,26 @@ impl Shell {
                 width,
                 step - material::CARD_GAP,
                 material::CARD_RADIUS,
-                theme.surface_container,
+                if android_mode() && !theme.is_dark {
+                    theme.surface_container_lowest
+                } else if android_mode() {
+                    theme.surface_container_high
+                } else {
+                    theme.surface_container
+                },
             );
-            body.circle(x + 36.0, y + 32.0, 16.0, theme.secondary_container);
+            if !android_mode() {
+                body.circle(x + 36.0, y + 32.0, 16.0, theme.secondary_container);
+            }
             let key = self
                 .window_app(&notice.app)
                 .map(|app| app.icon.as_str())
                 .filter(|key| !key.is_empty())
                 .unwrap_or(&notice.app);
             let center = (x + 36.0, y + 32.0);
-            if !self.app_icon(key).paint(&mut body, center, 24.0) {
+            if android_mode() {
+                self.adaptive_icon(&mut body, fonts, theme, key, center, 34.);
+            } else if !self.app_icon(key).paint(&mut body, center, 24.0) {
                 let glyph = config::icon_for_key(key);
                 fonts.draw_icon_centered(
                     &mut body,

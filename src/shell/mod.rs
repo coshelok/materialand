@@ -52,11 +52,12 @@ pub struct Shell {
     pub(crate) dock_items: std::cell::OnceCell<std::rc::Rc<[DockItem]>>,
     pub brightness_open: bool,
     desktop_tiles: [Option<(u64, MemoryRenderBuffer)>; 6],
-    status_revision: u64,
+    pub(crate) status_revision: u64,
     pub sound: crate::system::audio::Snapshot,
     pub player: Option<crate::system::media::Player>,
     player_layer: LayerCache,
-    media_revision: u64,
+    pub(crate) media_revision: u64,
+    pub(crate) notice_drag: Option<(u32, u64, f32)>,
     pub system_status: crate::system::Status,
     pub notifications: crate::notifications::Snapshot,
     pub notifications_open: bool,
@@ -103,6 +104,8 @@ pub struct Shell {
     app_tiles: HashMap<String, Vec<Piece>>,
     /// Cached quick-settings sheet content (settled state only).
     qs_layer: LayerCache,
+    shade_levels: LayerCache,
+    pub volume_preview: Option<u8>,
     shade_backdrop: LayerCache,
     shade_surface: LayerCache,
     notice_layer: LayerCache,
@@ -226,7 +229,9 @@ mod home;
 pub use home::{home_layout, HomeHit};
 
 pub(crate) mod android_shade;
+mod shade_controls;
 pub use android_shade::{shade_brightness_hit, shade_brightness_value, shade_page_button};
+pub use shade_controls::{shade_header_button, shade_volume_hit, shade_volume_value, LevelHit};
 mod navigation;
 pub use navigation::*;
 mod system_bar;

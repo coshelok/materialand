@@ -6,6 +6,14 @@ impl Shell {
     pub fn drag_launcher(&mut self, progress: f32) {
         self.launcher.snap(progress);
     }
+    /// Fade Home and the dock under the Android cards, leaving the wallpaper.
+    pub fn shade_background_visibility(&self) -> f32 {
+        if android_mode() {
+            1. - crate::motion::smooth_opacity(self.quick_settings_progress() * 1.5)
+        } else {
+            1.
+        }
+    }
     pub fn drag_shade(&mut self, progress: f32) {
         self.quick_settings.snap(progress);
     }
@@ -79,6 +87,9 @@ impl Shell {
 
     pub fn set_quick_settings_open(&mut self, open: bool) {
         self.quick_settings_open = open;
+        if !open {
+            self.volume_preview = None;
+        }
         retarget_panel(&mut self.quick_settings, open);
         if self.reduce_motion {
             self.quick_settings.snap(if open { 1.0 } else { 0.0 });

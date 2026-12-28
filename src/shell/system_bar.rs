@@ -101,7 +101,9 @@ impl Shell {
         let area = self.navigation_buffer_rect(w, h);
         let buttons = button_navigation();
         let panel = self.launcher_progress().max(self.quick_settings_progress()) > 0.48;
-        let light_ink = android_mode() && !panel && config::design().android.wallpaper != "tonal";
+        let light_ink = android_mode()
+            && (self.quick_settings_progress() > 0.48
+                || !panel && config::design().android.wallpaper != "tonal");
         let ink = if light_ink {
             Color::WHITE
         } else {

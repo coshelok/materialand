@@ -352,6 +352,12 @@ pub(super) fn perform_quick_action(state: &mut State, action: QuickAction) {
                 state.shell.set_system_status(state.services.status.clone());
             }
         }
+        QuickAction::DarkMode => {
+            if state.using_system_palette {
+                state.shell.set_quick_settings_open(false);
+            }
+            state.toggle_theme(state.cursor);
+        }
         QuickAction::Sound => {
             state.shell.connection_page = Some(QuickAction::Sound);
             state.shell.reset_shade_scroll();

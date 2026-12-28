@@ -9,8 +9,9 @@ use crate::input::{
 use shell::{StatusAction, SystemKey};
 const DEVICE: &str = "\0materialand-pointer";
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq)]
 enum Origin {
+    ShadeItem(Control, u64),
     Button(SystemKey),
     Bottom,
     Status(StatusAction),
@@ -29,6 +30,9 @@ enum Action {
     Previous,
     Back,
     PullShade,
+    Dismiss(u32, u64),
+    ScrollControls,
+    ScrollNotices,
 }
 
 #[derive(Clone, Copy)]
@@ -59,6 +63,27 @@ fn origin(state: &State) -> Option<Origin> {
     match hit {
         Target::Shell(Control::Status(action)) => Some(Origin::Status(action)),
         Target::Shell(Control::System(key)) => Some(Origin::Button(key)),
+        Target::Shell(control @ Control::Notification(_)) => Some(Origin::ShadeItem(
+            control,
+            state.shell.notifications.revision,
+        )),
+        Target::Shell(control @ Control::Media(_)) => {
+            Some(Origin::ShadeItem(control, state.shell.media_revision))
+        }
+        Target::Shell(control @ Control::Connection(_)) => {
+            Some(Origin::ShadeItem(control, state.shell.status_revision))
+        }
+        Target::Shell(
+            control @ (Control::Quick(_)
+            | Control::Chip(_)
+            | Control::ConnectionSettings
+            | Control::ConnectionPage(_)
+            | Control::ShadePage
+            | Control::ShadeHeader(_)
+            | Control::ShadeSettings
+            | Control::AppearancePage
+            | Control::AppearanceRetry),
+        ) => Some(Origin::ShadeItem(control, 0)),
         Target::Window(_) => None,
         _ if p.y > h - 21. && !matches!(hit, Target::Shell(Control::Dock(_))) => {
             Some(Origin::Bottom)
@@ -110,6 +135,9 @@ pub(in crate::input) fn begin(state: &mut State, button: u32) -> bool {
         action: Action::Tap,
         size: (state.display.size.w, state.display.size.h),
     });
+    if let Origin::ShadeItem(control @ (Control::Quick(_) | Control::Chip(_)), _) = origin {
+        crate::input::target::press(state, control, state.cursor);
+    }
     if let Origin::Button(key) = origin {
         state.shell.navigation_pressed = Some(key)
     }
@@ -131,6 +159,20 @@ impl Drag {
         let up = delta.y < 0.;
         let on_desktop = context == SwipeContext::Desktop;
         match self.origin {
+            Origin::ShadeItem(Control::Notification(hit), revision) if horizontal => {
+                hit.card().map_or(Cancel, |id| Dismiss(id, revision))
+            }
+            Origin::ShadeItem(Control::Notification(_) | Control::Media(_), _) if vertical => {
+                ScrollNotices
+            }
+            Origin::ShadeItem(
+                Control::Quick(_)
+                | Control::Chip(_)
+                | Control::Connection(_)
+                | Control::ConnectionPage(_)
+                | Control::AppearancePage,
+                _,
+            ) if vertical => ScrollControls,
             Origin::Workspace if horizontal => Page,
             Origin::Workspace if vertical => Panel,
             Origin::Status(_) if vertical && !up && on_desktop => Panel,
@@ -154,6 +196,22 @@ impl Drag {
             }
             Origin::Bottom if horizontal && on_desktop => Previous,
             _ => Cancel,
+        }
+    }
+}
+pub(super) fn cancel_control(state: &mut State) {
+    state.shell.notice_drag = None;
+    if matches!(
+        state.launcher_swipe.direct.map(|d| d.origin),
+        Some(Origin::ShadeItem(..))
+    ) {
+        if let Some(action) = state.shell.press_tile.take() {
+            state
+                .shell
+                .press_end(PressKey::Tile(shell::quick_action_index(action)));
+        }
+        if let Some(chip) = state.shell.press_chip.take() {
+            state.shell.press_end(PressKey::Chip(chip));
         }
     }
 }
@@ -188,7 +246,18 @@ pub(in crate::input) fn motion(state: &mut State, time: u32) -> bool {
         } else {
             Action::Cancel
         };
+        cancel_control(state);
         state.launcher_swipe.direct = Some(drag);
+    }
+    let (w, h) = (drag.size.0 as f32, drag.size.1 as f32);
+    if matches!(drag.action, Action::ScrollControls | Action::ScrollNotices) {
+        let dy = state.launcher_swipe.y - delta.y;
+        let right = matches!(drag.action, Action::ScrollNotices) && shell::shade_split(w);
+        state.shell.drag_shade_list(w, h, dy as f32, right);
+        state.launcher_swipe.y = delta.y;
+    }
+    if let Action::Dismiss(id, revision) = drag.action {
+        state.shell.notice_drag = Some((id, revision, delta.x as f32));
     }
     if matches!(drag.action, Action::Panel) {
         let dx = delta.x - state.launcher_swipe.x;
@@ -212,6 +281,10 @@ pub(in crate::input) fn end(state: &mut State, time: u32) -> bool {
         swipe_end(state, DEVICE, false, time);
         return true;
     }
+    let matched = matches!(drag.action, Action::Tap) && origin(state) == Some(drag.origin);
+    if !matched {
+        cancel_control(state);
+    }
     let context = std::mem::take(&mut state.launcher_swipe).context;
     if context != Some(SwipeContext::current(state)) {
         return true;
@@ -220,11 +293,30 @@ pub(in crate::input) fn end(state: &mut State, time: u32) -> bool {
     let delta = state.cursor - drag.start;
     let enough = delta.x.abs() >= 64.;
     match drag.action {
-        Action::Tap if origin(state) == Some(drag.origin) => match drag.origin {
+        Action::Tap if matched => match drag.origin {
+            Origin::ShadeItem(Control::Quick(_) | Control::Chip(_), _) => {
+                finish_compositor_press(state, state.cursor)
+            }
+            Origin::ShadeItem(control, _) => {
+                crate::input::target::press(state, control, state.cursor);
+                state.shell.consume_menu_release = false;
+            }
             Origin::Button(key) => navigation::system(state, key, time),
             Origin::Status(action) => navigation::status_action(state, action),
             _ => {}
         },
+        Action::Dismiss(id, revision)
+            if delta.x.abs() >= 88.
+                && delta.x.abs() > delta.y.abs() * 1.25
+                && revision == state.shell.notifications.revision =>
+        {
+            crate::input::target::press(
+                state,
+                Control::Notification(shell::NotificationHit::Dismiss(id)),
+                state.cursor,
+            );
+            state.shell.consume_menu_release = false;
+        }
         Action::Page if enough => {
             state
                 .shell

@@ -174,6 +174,7 @@ impl PanelDrag {
 
 /// Interruptions restore the starting state; they never leave a held half-panel.
 pub(crate) fn cancel_swipe(state: &mut State) {
+    direct::cancel_control(state);
     state.shell.navigation_pressed = None;
     if let Some(drag) = std::mem::take(&mut state.launcher_swipe).drag {
         if drag.owns(state) {

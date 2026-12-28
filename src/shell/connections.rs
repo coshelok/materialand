@@ -50,11 +50,17 @@ impl Shell {
             fonts,
             TextStyle::title_small(),
             if sound {
-                "Open sound settings"
+                ui("Open sound settings", "Открыть настройки звука")
             } else if wifi {
-                "Wi-Fi networks · Open connection settings"
+                ui(
+                    "Wi-Fi networks · Open connection settings",
+                    "Сети Wi-Fi · Настройки подключения",
+                )
             } else {
-                "Paired devices · Open pairing settings"
+                ui(
+                    "Paired devices · Open pairing settings",
+                    "Устройства · Настройки сопряжения",
+                )
             },
             rect.w - 48.0,
         );
@@ -78,11 +84,11 @@ impl Shell {
                         &output.description
                     };
                     let status = if self.sound.pending.as_ref() == Some(&output.name) {
-                        "Switching…"
+                        ui("Switching…", "Переключение…")
                     } else if output.name == self.sound.current {
-                        "Current output"
+                        ui("Current output", "Текущий аудиовыход")
                     } else {
-                        "Use this output"
+                        ui("Use this output", "Выбрать это устройство")
                     };
                     (name.clone(), status.into())
                 })
@@ -98,14 +104,17 @@ impl Shell {
                             "{}% · {}{}",
                             n.signal,
                             if n.active {
-                                "Connected"
+                                ui("Connected", "Подключено")
                             } else if n.secure {
-                                "Secured"
+                                ui("Secured", "Защищённая сеть")
                             } else {
-                                "Open"
+                                ui("Open", "Открытая сеть")
                             },
                             if n.secure && !n.active {
-                                " · Use settings for passwords"
+                                ui(
+                                    " · Use settings for passwords",
+                                    " · Введите пароль в настройках",
+                                )
                             } else {
                                 ""
                             }
@@ -121,9 +130,15 @@ impl Shell {
                     (
                         d.name.clone(),
                         if d.connected {
-                            "Connected · Click to disconnect"
+                            ui(
+                                "Connected · Click to disconnect",
+                                "Подключено · Нажмите для отключения",
+                            )
                         } else {
-                            "Paired · Click to connect"
+                            ui(
+                                "Paired · Click to connect",
+                                "Сопряжено · Нажмите для подключения",
+                            )
                         }
                         .into(),
                     )
@@ -138,16 +153,16 @@ impl Shell {
                 TextStyle::body_medium(),
                 if sound {
                     if self.sound.error.is_some() {
-                        "Audio unavailable"
+                        ui("Audio unavailable", "Звук недоступен")
                     } else if self.sound.loading {
-                        "Loading outputs…"
+                        ui("Loading outputs…", "Поиск аудиоустройств…")
                     } else {
-                        "No audio outputs"
+                        ui("No audio outputs", "Нет аудиоустройств")
                     }
                 } else if wifi {
-                    "No networks available"
+                    ui("No networks available", "Нет доступных сетей")
                 } else {
-                    "No paired devices"
+                    ui("No paired devices", "Нет сопряжённых устройств")
                 },
                 theme.on_surface_variant,
             );

@@ -57,7 +57,9 @@ pub(crate) fn cursor(state: &State) -> CursorImageStatus {
         Interaction::Resize { edges, .. } => edge_cursor(*edges),
         Interaction::SplitDivider => CursorIcon::EwResize,
         Interaction::Move { .. } => CursorIcon::Move,
-        Interaction::Brightness | Interaction::ShadeBrightness => CursorIcon::Default,
+        Interaction::Brightness
+        | Interaction::ShadeBrightness
+        | Interaction::ShadeVolume { .. } => CursorIcon::Default,
         Interaction::None if state.pointer.is_grabbed() => return state.cursor_status.clone(),
         Interaction::None => match target(state, state.cursor) {
             Target::Window(WindowHit::Client { .. }) => return state.cursor_status.clone(),

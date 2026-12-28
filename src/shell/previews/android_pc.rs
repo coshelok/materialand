@@ -13,6 +13,12 @@ fn write_android_previews() {
     if !config::android_test() {
         return;
     }
+    let requested = std::env::var("MATERIALAND_PREVIEW_SCENE").ok();
+    let include = |scene: &str| {
+        requested
+            .as_ref()
+            .is_none_or(|value| value.split(',').any(|n| n == scene))
+    };
     let mut fonts = Fonts::load().unwrap();
     let spec = ThemeSpec::default();
     let (w, h) = (1920u32, 1080u32);
@@ -56,7 +62,96 @@ fn write_android_previews() {
         }
         paint_preview_taskbar(&mut canvas, &mut shell, &mut fonts, &t, w, h);
         paint_preview_bars(&mut canvas, &mut shell, &mut fonts, &t, w, h);
-        output(&canvas, "home", name);
+        if include("home") {
+            output(&canvas, "home", name);
+        }
+        if include("shade") || include("audio") || include("empty-shade") {
+            use crate::system::audio::{Output, Snapshot, Volume};
+            shell.set_quick_settings_open(true);
+            shell.sound = Snapshot {
+                current: "usb".into(),
+                outputs: vec![
+                    Output {
+                        name: "usb".into(),
+                        description: ui("Headphones", "Наушники").into(),
+                    },
+                    Output {
+                        name: "builtin".into(),
+                        description: ui("Speakers", "Динамики").into(),
+                    },
+                ],
+                volume: Some(Volume {
+                    percent: 44,
+                    muted: false,
+                }),
+                ..Default::default()
+            };
+            shell.player = Some(crate::system::media::Player {
+                owner: "preview".into(),
+                title: ui("After the rain", "После дождя").into(),
+                artist: ui("Pine Valley", "Долина сосен").into(),
+                playing: true,
+                failed: false,
+                enabled: [true; 3],
+            });
+            if android::russian() {
+                for (n, (summary, body)) in shell.notifications.items.iter_mut().zip([
+                    (
+                        "Фотографии готовы",
+                        "12 снимков добавлено в альбом «Выходные».",
+                    ),
+                    ("Кофе с Аней", "Сегодня, 15:00–16:00"),
+                    ("Саша", "Прогуляемся в субботу у озера?"),
+                ]) {
+                    n.summary = summary.into();
+                    n.body = body.into();
+                }
+            }
+            for scene in ["shade", "audio", "empty-shade"] {
+                if !include(scene) {
+                    continue;
+                }
+                shell.connection_page = (scene == "audio").then_some(QuickAction::Sound);
+                if scene == "empty-shade" {
+                    shell.sound = Snapshot::default();
+                    shell.invalidate_sound_page();
+                    shell.player = None;
+                    shell.invalidate_media();
+                    shell.brightness_available = false;
+                    shell.night_light_available = false;
+                    shell.set_system_status(Default::default());
+                    shell.notifications.items.clear();
+                    shell.notifications.revision += 1;
+                }
+                let frame = shell.render_quick_settings(
+                    &t,
+                    &mut fonts,
+                    wf,
+                    hf,
+                    1.,
+                    0.72,
+                    spec.variant,
+                    None,
+                );
+                assert_eq!(shell.shade_background_visibility(), 0.);
+                let mut view = Surface::new(w, h);
+                view.blit(&wallpaper, SkTransform::identity(), 1., None);
+                for (layer, alpha) in &frame.pieces {
+                    paint_preview_layer(
+                        &mut view,
+                        layer,
+                        *alpha,
+                        shade_preview_size(&shell, layer, wf, hf),
+                    );
+                }
+                paint_preview_bars(&mut view, &mut shell, &mut fonts, &t, w, h);
+                output(&view, scene, name);
+            }
+            shell.set_quick_settings_open(false);
+            shell.connection_page = None;
+            shell.player = None;
+            set_tablet_preview_state(&mut shell);
+        }
         shell.launcher_open = true;
         shell.set_launcher_open(true);
         for (scene, query) in [
@@ -64,6 +159,9 @@ fn write_android_previews() {
             ("search", ui("co", "цвет")),
             ("empty", "no-such-app"),
         ] {
+            if !include(scene) {
+                continue;
+            }
             shell.clear_launcher_query();
             for c in query.chars() {
                 shell.launcher_push(c)

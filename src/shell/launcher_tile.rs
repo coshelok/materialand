@@ -110,12 +110,18 @@ impl Shell {
             let lw = fonts.text_width_styled(label_style, &label);
             let home_label = on_home && android_mode();
             if home_label {
-                // A compact shadow follows the glyph contours on busy wallpapers.
+                // Keep white labels readable even on the bright lake reflection.
+                // The glyph halo is cached with the shortcut, not painted each frame.
                 for (dx, dy, a) in [
+                    (-1., -1., 0.55),
+                    (0., -1., 0.65),
+                    (1., -1., 0.55),
+                    (-1., 0., 0.70),
+                    (1., 0., 0.70),
+                    (-1., 1., 0.60),
+                    (0., 1., 0.75),
+                    (1., 1., 0.60),
                     (0., 2., 0.42),
-                    (-1., 1., 0.28),
-                    (1., 1., 0.28),
-                    (0., -1., 0.22),
                 ] {
                     fonts.draw_text_role(
                         s,

@@ -95,8 +95,26 @@ impl Notifications {
         }
         invoked
     }
-    pub fn dismiss(&mut self, id: Option<u32>) {
+    /// A client may replace a notification between the last frame and
+    /// release. Check the generation while holding the same lock as close.
+    pub fn dismiss(&mut self, id: Option<u32>, seen: &Snapshot) {
         let mut store = self.store.lock().unwrap();
+        if let Some(id) = id {
+            let Some(expected) = seen.items.iter().find(|n| n.id == id) else {
+                return;
+            };
+            if !store
+                .view
+                .items
+                .iter()
+                .any(|n| n.id == id && n.generation == expected.generation)
+            {
+                return;
+            }
+        } else if seen.revision != store.view.revision {
+            return;
+        }
+
         let ids = id
             .map(|id| vec![id])
             .unwrap_or_else(|| store.view.items.iter().map(|n| n.id).collect());
@@ -135,7 +153,7 @@ mod tests {
             assert!(!store.close(id, 3));
             assert_ne!(store.publish(id, Notice::default(), 0), id);
         }
-        service.dismiss(Some(id));
+        service.dismiss(Some(id), &snapshot);
         assert_eq!(service.poll().unwrap().items.len(), 1);
         assert!(store.lock().unwrap().signals(Instant::now()).is_empty());
     }
@@ -156,8 +174,9 @@ mod tests {
         service.toggle_group(3);
         assert_eq!(service.poll().unwrap().items.len(), 1);
         service.toggle_quiet();
-        assert!(!service.poll().unwrap().quiet);
-        service.dismiss(None);
+        let view = service.poll().unwrap();
+        assert!(!view.quiet);
+        service.dismiss(None, &view);
         assert!(service.poll().unwrap().items.is_empty());
     }
     #[test]

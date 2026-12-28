@@ -422,8 +422,34 @@ impl<'a> Scene<'a> {
             self.crag(&mut p, pair[0], pair[1], size * 0.42, 5);
         }
         let base = edge.last().unwrap().1.max(edge[0].1);
-        p.line_to(edge.last().unwrap().0 * self.w, base * self.h);
-        p.line_to(edge[0].0 * self.w, base * self.h);
+        let first = edge[0].0;
+        let last = edge.last().unwrap().0;
+        // Mid-distance banks taper into the lake instead of ending in a
+        // ruler-straight horizontal cut. Foreground banks remain offscreen.
+        if base < 1.0 {
+            let depth = (size * 1.6).clamp(0.018, 0.05);
+            let mid = (first + last) * 0.5;
+            if first == 0.0 {
+                p.line_to(last * self.w, base * self.h);
+                p.quad_to(
+                    mid * self.w,
+                    (base + depth * 0.9) * self.h,
+                    first * self.w,
+                    (base + depth) * self.h,
+                );
+            } else {
+                p.line_to(last * self.w, (base + depth) * self.h);
+                p.quad_to(
+                    mid * self.w,
+                    (base + depth * 0.9) * self.h,
+                    first * self.w,
+                    base * self.h,
+                );
+            }
+        } else {
+            p.line_to(last * self.w, base * self.h);
+            p.line_to(first * self.w, base * self.h);
+        }
         p.close();
         let mut trees = PathBuilder::new();
         for pair in edge.windows(2) {

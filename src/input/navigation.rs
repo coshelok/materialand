@@ -2,7 +2,10 @@
 use super::*;
 /// Return false on the workspace so applications still receive Back and Escape.
 pub(super) fn back(state: &mut State) -> bool {
-    if state.shell.app_menu.is_some() {
+    if matches!(state.interaction, Interaction::ShadeVolume { .. }) {
+        state.finish_interaction(BTN_LEFT);
+        state.shell.consume_menu_release = true;
+    } else if state.shell.app_menu.is_some() {
         state.shell.close_app_menu();
     } else if state.shell.power_open {
         state.shell.set_power_open(false);
