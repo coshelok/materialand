@@ -1,19 +1,20 @@
 # MateriaLand
 
 An Android-inspired Wayland desktop for Linux, built with Rust and Smithay.
-Smart Dock keeps apps and system controls on one taskbar. Switch to the tablet
-layout for a full-screen drawer, gesture navigation and a floating dock.
+The default Android layout brings Home, a floating dock, an app drawer and
+a two-column control center to native Linux apps. Smart Dock, tablet and
+classic desktop layouts remain selectable.
 
 [![Rust checks and integration tests](https://github.com/coshelok/materialand/actions/workflows/ci.yml/badge.svg)](https://github.com/coshelok/materialand/actions/workflows/ci.yml)
 
-[What's new in 0.8.0](docs/RELEASE_NOTES.md) · [Install](docs/INSTALLATION.md) · [Controls](docs/USAGE.md) · [Configure](docs/CONFIGURATION.md)
+[What's new in 0.9.0](docs/RELEASE_NOTES.md) · [Install](docs/INSTALLATION.md) · [Controls](docs/USAGE.md) · [Configure](docs/CONFIGURATION.md)
 
-| Smart Dock desktop | Settings |
+| Android Home | Android control center |
 | --- | --- |
-| ![Smart Dock with the clock, desktop shortcuts and bottom taskbar](docs/images/smart-dock-home.png) | ![Appearance settings with system and local palettes](docs/images/smart-dock-settings.png) |
+| ![Light Android Home with Horizon wallpaper and favorites](docs/images/android-home-light.jpg) | ![Dark Android control center with quick settings and notifications](docs/images/android-shade-dark.jpg) |
 
-Home uses fixture data. Settings and [tile customization](docs/images/smart-dock-tiles.png)
-were captured in a nested Wayland session.
+These are synthetic 1920 × 1080 renderer previews with fixture app and service
+data, not live hardware screenshots.
 
 ## Pick up where you left off
 
@@ -36,7 +37,7 @@ open and minimized windows in recent-use order.
 
 | Browse apps | Search across categories |
 | --- | --- |
-| ![Smart Dock launcher with four columns of applications](docs/images/launcher-grid-light.png) | ![Dark launcher with Audio editor selected and a Sound settings result](docs/images/launcher-search-dark.png) |
+| ![Android app drawer with alphabet index](docs/images/android-apps-light.jpg) | ![Dark Android search with scoped results](docs/images/android-search-dark.jpg) |
 
 These [renderer previews](docs/images/README.md) use sample apps. The live
 catalog picks up installs and removals during the session and uses translated
@@ -44,7 +45,7 @@ app names when available. [Launcher controls](docs/USAGE.md#search)
 
 ## Everyday controls
 
-- Launch and pin apps on the left of the taskbar. Open notifications, radios and the calendar on the right.
+- Launch and pin apps from Home, the floating dock or All apps. Use the status strip to reach notifications and system controls.
 - Resizable apps open maximized above the taskbar. Fullscreen clients use the entire output.
 - Open **Settings** in the shade or app menu to configure the shell and PC devices. The system palette supplies light and dark colors through its local export.
 - Control MPRIS media, act on grouped notifications and enable quiet mode in the shade.
@@ -89,7 +90,7 @@ Experimental: native Wayland apps, one output at scale 1. XWayland and multi-mon
 layouts are not implemented. Hardware brightness, Night light, and touchpad gestures
 require a direct session and compatible hardware.
 
-The launcher changes above are in development after 0.8.0. Physical touchpad
+The Android layout is the 0.9.0 release checkpoint. Physical touchpad
 gestures, audio switching, direct DRM startup and logout from a local TTY still
 need checks on the target laptop. See the [current work list](docs/TODO.md).
 

@@ -5,6 +5,13 @@ described as synthetic previews rather than live Wayland screenshots or evidence
 of hardware compatibility. The Settings captures noted below come from a nested
 session and are not hardware evidence either.
 
+## Android 0.9.0 previews
+
+The Android Home, shade, app drawer and search JPGs are Full HD synthetic
+renderer frames, compressed for the repository. Generate originals with
+`cargo test --locked write_android_previews -- --ignored --nocapture`.
+They are not hardware acceptance evidence.
+
 ## Windows and Alt+Tab
 
 `windows-light.png` and `switcher-dark.png` are native-pixel crops of

@@ -2,7 +2,27 @@
 
 Design settings live in `~/.config/materialand/config.toml` (or `$XDG_CONFIG_HOME/materialand/config.toml`). See [Design configuration](DESIGN.md) for layout, typography, colors and animations. Environment variables supply defaults for settings omitted from this file; XKB options remain available through the environment.
 
-## Smart Dock desktop
+## Android desktop
+
+Schema 3 defaults to the Android session. Select the layout in Settings or use
+the following keys in the existing configuration tables:
+
+```toml
+[navigation]
+mode = "android"
+
+[android]
+navigation = "buttons" # or "gestures"
+wallpaper = "horizon" # bloom or tonal
+clock = "digital" # or "analog"
+language = "auto" # en or ru
+```
+
+Generated legacy navigation profiles migrate with an exact backup named
+`config.toml.pre-android`. Explicit custom layouts and saved shortcuts are
+preserved. Smart Dock, tablet and classic desktop remain selectable.
+
+## Smart Dock desktop (optional)
 
 Open **Settings** from the app menu or the shade. Search by setting name or choose a category. Switches and lists save on selection. Press Enter to apply an edited value, or use the reset arrow to inherit its default. Settings validates changes before writing and preserves unrelated TOML values and comments.
 
@@ -29,7 +49,7 @@ Tray order runs from left to right. Tiles fill the Smart Dock shade row by row. 
 
 The compositor follows the system palette export in the user cache. Automatic mode follows the export. Choose `light` or `dark` to use that scheme from the same file. Startup uses the local Material seed until a valid export is available. If an update is incomplete, the compositor retains the last valid colors. Set `palette_source = "local"` to use the local seed and palette variant.
 
-Earlier palette keys are accepted and converted on the next save. Schema 2 is the default. The first launch with schema 1 saves the original as `config.toml.pre-smart-dock`, then upgrades the file. The old tablet default moves to Smart Dock. An explicit `desktop` remains classic. Select `tablet` after migration to keep using the tablet layout.
+Earlier palette keys are accepted and converted on the next save. Schema 2 was the previous Smart Dock default. The first launch with schema 1 saves the original as `config.toml.pre-smart-dock`, then upgrades the file. The old tablet default moves to Smart Dock. An explicit `desktop` remains classic. Select `tablet` after migration to keep using the tablet layout.
 
 ## Optional Pixel Tablet layout
 
@@ -129,7 +149,7 @@ Manage these through an application's context menu. Drag home shortcuts into fre
 
 ## Navigation and system services
 
-The default `[navigation] mode = "smart_dock"` uses the bottom Smart Dock taskbar, home grid, launcher, recent-app overview and system shade. The optional `mode = "tablet"` uses the top status controls and no bottom navigation buttons; bare Super returns home on release and Super chords retain their existing actions. Set `mode = "desktop"` to restore the topbar and app dock. See the [controls table](USAGE.md#keyboard-and-gestures) for gestures and keyboard shortcuts.
+The optional `[navigation] mode = "smart_dock"` uses the bottom Smart Dock taskbar, home grid, launcher, recent-app overview and system shade. The optional `mode = "tablet"` uses the top status controls and no bottom navigation buttons; bare Super returns home on release and Super chords retain their existing actions. Set `mode = "desktop"` to restore the topbar and app dock. See the [controls table](USAGE.md#keyboard-and-gestures) for gestures and keyboard shortcuts.
 
 Battery, Wi-Fi and Bluetooth readings come from Linux power-supply attributes, NetworkManager and BlueZ respectively. [System controls](SYSTEM_CONTROLS.md) documents runtime dependencies and connection setup. No radio state is stored in the design configuration.
 

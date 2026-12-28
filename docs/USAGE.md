@@ -29,6 +29,16 @@
 
 ## Layout and navigation
 
+The default Android layout has a status strip, Home with favorites and search,
+a floating dock, and Back / Home / Recents controls (or a gesture handle).
+Drag down from the status strip to open the control center; on wide displays
+quick controls and notifications have separate columns. Drag horizontally on
+a notification to dismiss it. Hold app icons for actions, or drag shortcuts
+between All apps, Home and the dock. On Home, typing opens search.
+
+The following older layouts remain selectable in Settings.
+
+
 Smart Dock places apps on the left and system controls on the right. Click the battery area to open quick settings, or press `Super+S`. Choose **Settings** for desktop, input and hardware preferences. A maximized client fits above the bottom panel. An application requesting fullscreen gets the complete output. The panel returns when the client exits fullscreen.
 
 The optional tablet layout uses a compact Android-style status strip at the top (time, notifications, radios and battery), with a floating taskbar for pinned and running applications at the bottom. A bare Super press returns home on release; using Super in a shortcut does not trigger Home. Ordinary windows reserve space for the status strip and taskbar; fullscreen applications hide both. The taskbar slides away as the shade or app drawer opens, and remains usable in recent apps. Right-click an app and choose Pin to taskbar or Unpin from taskbar; home shortcuts remain independent. Escape dismisses the current overlay.
@@ -72,7 +82,7 @@ and restart before changing pins.
 The session uses `LC_ALL`, then `LC_MESSAGES`, then `LANG` for app and action
 names. Translated apps remain searchable by their original names. The
 launcher also searches generic names, keywords, desktop IDs and executable
-names. Command arguments stay out of search. Shell labels remain in English.
+names. Command arguments stay out of search. The Android shell supports English and Russian; other layouts retain their existing labels.
 
 If a program cannot start, look for a five-second message or open the
 notification shade to see the reason. Quiet mode suppresses the popup.

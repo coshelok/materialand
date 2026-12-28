@@ -10,7 +10,7 @@ publishing GitHub issues, commits, messages, and releases was not requested.
 
 The user has superseded the Smart Dock direction. Rebuild the interaction
 model and visuals of the everyday desktop to look and feel like Android
-on a PC. The working branch is `feature/android-pc`. Keep the Wayland
+on a PC. The work was merged into `main` for the 0.9.0 release checkpoint. Keep the Wayland
 compositor, native clients and the user's saved data. Make the new shell
 the default and keep the older layouts selectable for existing setups.
 
@@ -425,7 +425,7 @@ are needed before further speculative visual changes.
 
 ## Continuation / handoff
 
-> Historical. The current release is 0.8.0; see the first section. The notes
+> Historical. See the first section for the current release checkpoint. The notes
 > below record earlier design iterations and their evidence.
 
 **Active goal: complete Google Pixel Tablet redesign.** On 2026-11-03 the user

@@ -1,3 +1,33 @@
+# MateriaLand 0.9.0
+
+Android on PC Update. The new Android-inspired shell is the default, with the
+existing Rust/Smithay Wayland compositor and native Linux applications.
+
+- Home: adaptive Horizon, Bloom and tonal wallpapers, digital or analog clock,
+  favorites, search, floating dock and adaptive app icons. Improved label
+  contrast on bright wallpaper.
+- Navigation: Back, Home and Recents buttons or a gesture handle, direct
+  pointer gestures, shortcut dragging and keyboard equivalents.
+- All apps: alphabet index, instant scoped search across apps, windows and
+  settings, live localized XDG catalog and hold actions.
+- Windows: Alt+Tab with previews, improved server-side frames, restore under the
+  pointer, keyboard split management and coalesced resize requests.
+- Control center: separate notification and quick-control columns on wide
+  screens, independent brightness and volume sliders, device selection,
+  MPRIS controls and swipe-to-dismiss notifications. Availability depends on
+  installed Linux services and hardware.
+- Configuration: schema 3, migration backup, preserved favorites and Home
+  positions, and selectable Smart Dock, tablet and classic layouts.
+
+This is an experimental release checkpoint. Native Wayland apps are supported;
+XWayland and multi-monitor layouts are not implemented. Physical-device checks,
+interactive motion acceptance and further Recents refinements remain open.
+The documented 1920 × 1080 renderer previews use fixture data.
+
+[Installation](INSTALLATION.md) · [Controls](USAGE.md) · [Validation](VALIDATION.md)
+
+---
+
 # MateriaLand 0.8.0
 
 Desktop Experience Update. This release builds on the Smart Dock desktop from
