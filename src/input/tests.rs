@@ -551,21 +551,40 @@ fn tablet_shade_routes_both_columns_without_dismissing_or_switching_pages() {
 
 // XKB keycodes (evdev + 8), exercising the real modifier/filter path.
 fn test_key(state: &mut State, key: u32, pressed: bool) {
-    let keyboard = state.keyboard.clone();
-    let serial = state.next_serial();
-    let code = key.into();
-    keyboard.input::<(), _>(
+    keyboard_event(
         state,
-        code,
+        key.into(),
         if pressed {
             KeyState::Pressed
         } else {
             KeyState::Released
         },
-        serial,
         10,
-        |state, mods, handle| keyboard::on_key(state, mods, handle, pressed, code),
     );
+}
+
+#[test]
+fn switcher_preserves_plain_tab_and_consumes_only_its_own_chord() {
+    let (_display, mut state) = tablet_state();
+    for (key, down) in [
+        (23, true),
+        (23, false),
+        (37, true),
+        (64, true),
+        (23, true),
+        (23, false),
+        (37, false),
+    ] {
+        test_key(&mut state, key, down);
+        assert!(state.swallowed_keys.is_empty());
+    }
+    test_key(&mut state, 23, true);
+    assert!(state.swallowed_keys.contains(&23u32.into()));
+    assert!(state.switcher.is_none(), "no empty picker");
+    test_key(&mut state, 64, false);
+    test_key(&mut state, 23, false);
+    assert!(state.swallowed_keys.is_empty());
+    assert!(state.keyboard.pressed_keys().is_empty());
 }
 #[test]
 fn bare_super_returns_home_on_release_but_chords_do_not() {

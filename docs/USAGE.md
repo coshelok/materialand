@@ -14,6 +14,7 @@
 | Escape, keyboard Back or mouse Back | Go back one step in the shell. Applications receive the key or button when no panel is open |
 | Four-finger swipe up | Open recent apps |
 | Four-finger swipe down | Close recent apps |
+| `Alt+Tab` / `Alt+Shift+Tab` | Switch windows in recent-use order / reverse order |
 | `Super+Tab` / `Super+S` | Toggle recent apps / system shade |
 | `Super+BackSpace` | Leave split screen and restore both windows |
 | `Super+Enter` | Open a terminal |
@@ -94,11 +95,31 @@ Touchpad tapping, tap-and-drag and drag lock are enabled by default in direct se
 
 Launcher and shade lists follow two-finger motion directly, then coast on release. Touch the pad again or click to stop; reduced motion disables coasting. A scroll remains attached to its original list, including the two shade columns. Home pages turn once per horizontal two-finger gesture. Native applications retain their own scrolling and inertia. These controls act at the pointer; the touchpad is not mapped to absolute screen coordinates. Nested sessions use the host's tapping/device settings and depend on which gesture events it forwards.
 
+## Switch windows
+
+Hold **Alt** and tap **Tab** to see the last few windows, including
+minimized ones. The first step selects the previous window. From Home it
+selects the most recently active one. Keep holding Alt and use Tab,
+Shift+Tab, the arrow keys or the scroll wheel. The header shows the full
+selection's title and position in the list. A small dash marks a minimized
+window. Its preview shows the last frame the app submitted.
+
+Release **Alt**, press **Enter** or click a card to switch. **Esc** or
+a click outside cancels. Selecting a preview never types Tab into the
+application. In a nested session the host may reserve Alt+Tab. Use
+**Super+Tab** for recent apps or **Super+P → Windows** to search by title.
+
 ## Recent apps and split screen
 
 On wide, sufficiently tall outputs, recent apps use a two-row tablet grid; compact outputs use a carousel. Scroll or use arrow keys, click a preview to restore it, and use its close button or drag it upward to close it. The card continues upward after release; once it leaves the screen, the app receives a normal close request and neighboring cards slide into the gap. A short drag returns smoothly. Applications may still ask to save work; a card returns if its app ignores or cancels closing. Click the split icon under one preview, then click another preview or its split icon to complete the pair. Click the first icon again to cancel. If the apps need more room, the first selection stays active so you can choose another app. Drag the divider or either adjacent inner window edge to resize both panes; right-click the divider or maximize either app to leave split screen.
 
 ## App shortcuts and windows
+
+Double-click a Materialand titlebar to maximize or restore its window.
+Drag the titlebar out of a maximized or split layout to float the window
+under the pointer. To resize a floating window, aim just outside a side
+or corner until the cursor changes. Apps that draw their own titlebar
+handle their own buttons and double-clicks.
 
 Right-click an app in the launcher, taskbar or home grid. The first two rows
 manage its taskbar pin and home shortcut. The following rows show the actions

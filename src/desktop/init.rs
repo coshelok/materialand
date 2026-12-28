@@ -114,6 +114,7 @@ impl State {
             launches: Default::default(),
             shortcut_drag: None,
             overview: Default::default(),
+            switcher: None,
             split: None,
             forwarded_buttons: HashSet::new(),
             cursor_status: smithay::input::pointer::CursorImageStatus::default_named(),

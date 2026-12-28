@@ -244,6 +244,7 @@ impl XdgShellHandler for State {
         }
         let mut focused_died = false;
         for w in &dead {
+            crate::input::switcher::remove(self, w);
             // Drop any in-flight open/close animation for this window.
             self.shell.on_window_destroyed(w);
             self.windows.space.unmap_elem(w);

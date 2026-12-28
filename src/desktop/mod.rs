@@ -138,6 +138,7 @@ pub struct State {
     retired_dmabuf_globals: Vec<DmabufGlobal>,
     pub windows: WindowManager,
     pub overview: overview::Overview,
+    pub(crate) switcher: Option<crate::input::switcher::Switcher>,
     pub catalog: Option<crate::app::catalog::Catalog>,
     pub services: crate::system::Services,
     pub notifications: crate::notifications::Notifications,

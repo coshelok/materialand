@@ -83,6 +83,9 @@ pub(super) fn poll(state: &mut State) -> bool {
         state.shell.replace_apps(snapshot.apps, snapshot.terminal);
     }
     state.shell.set_app_icons(snapshot.icons);
+    if let Some(switcher) = &mut state.switcher {
+        switcher.cache = None;
+    }
     true
 }
 

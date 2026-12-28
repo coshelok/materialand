@@ -66,6 +66,10 @@ pub fn run() -> Result<()> {
             match event {
                 WinitEvent::Resized { size, .. } => resize_to = Some(size),
                 WinitEvent::Redraw => dirty = true,
+                WinitEvent::Focus(false) => {
+                    input::cancel(&mut state);
+                    dirty = true;
+                }
                 WinitEvent::CloseRequested => state.running = false,
                 WinitEvent::Input(event) => {
                     dirty = true;

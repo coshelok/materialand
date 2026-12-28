@@ -190,5 +190,6 @@ pub(super) fn paint(
     {
         push_buffer(&mut elements, renderer, &buffer, (loc.x, loc.y), None);
     }
+    super::switcher::paint(state, renderer, size, &theme, &mut elements);
     elements
 }

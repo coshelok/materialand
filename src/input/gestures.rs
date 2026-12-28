@@ -284,6 +284,9 @@ pub(crate) fn swipe_update(state: &mut State, device: &str, dx: f64, dy: f64, ti
 }
 
 pub(crate) fn swipe_begin(state: &mut State, device: String, fingers: u32) {
+    if state.switcher.is_some() {
+        return;
+    }
     if state.launcher_swipe.device.is_some() {
         return; // A second device cannot steal a gesture already in progress.
     }

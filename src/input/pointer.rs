@@ -20,6 +20,10 @@ pub fn on_pointer_motion(state: &mut State, location: Point<f64, Logical>, time:
             .clamp(0.0, f64::from((state.display.size.h - 1).max(0))),
     ));
     state.cursor = location;
+    if let Some(switcher) = &mut state.switcher {
+        switcher.hover = switcher.hit(state.display.size, location);
+        return;
+    }
     super::decorations::update_hover(state);
     if super::shortcut_drag::motion(state, location) {
         return;
@@ -122,7 +126,7 @@ pub fn on_pointer_motion(state: &mut State, location: Point<f64, Logical>, time:
     }
     refresh_focus(state, time);
 }
-fn refresh_focus(state: &mut State, time: u32) {
+pub(super) fn refresh_focus(state: &mut State, time: u32) {
     let focus = match target(state, state.cursor) {
         Target::Window(WindowHit::Client {
             surface, origin, ..
@@ -148,6 +152,12 @@ pub fn on_pointer_button<B: InputBackend, E: PointerButtonEvent<B>>(state: &mut 
 }
 
 pub(crate) fn pointer_button(state: &mut State, button: u32, pressed: bool, time: u32) {
+    if super::switcher::button(state, button, pressed) {
+        if state.switcher.is_none() && !pressed {
+            refresh_focus(state, time);
+        }
+        return;
+    }
     if pressed {
         state.super_tap.cancel();
         super::stop_touchpad_scroll(state);

@@ -2,20 +2,28 @@
 use super::*;
 use smithay::input::keyboard::Keycode;
 pub fn on_keyboard<B: InputBackend, E: KeyboardKeyEvent<B>>(state: &mut State, event: &E) {
+    keyboard_event(state, event.key_code(), event.state(), event.time_msec());
+}
+
+pub(crate) fn keyboard_event(state: &mut State, code: Keycode, key_state: KeyState, time: u32) {
     let serial = state.next_serial();
     let keyboard = state.keyboard.clone();
-    let time = event.time_msec();
-    let pressed = event.state() == KeyState::Pressed;
+    let pressed = key_state == KeyState::Pressed;
+    // Pausing the seat or losing host focus already released held keys.
+    // Late physical releases must not reach a newly focused client.
+    if !pressed && !keyboard.pressed_keys().contains(&code) {
+        return;
+    }
+    let was_switching = state.switcher.is_some();
     if pressed {
         super::stop_touchpad_scroll(state);
         super::cancel_swipe(state);
     }
-    let code = event.key_code();
     let mut forwarded = false;
     keyboard.input::<(), _>(
         state,
-        event.key_code(),
-        event.state(),
+        code,
+        key_state,
         serial,
         time,
         |state, mods, handle| {
@@ -28,6 +36,14 @@ pub fn on_keyboard<B: InputBackend, E: KeyboardKeyEvent<B>>(state: &mut State, e
         if let Some(surface) = keyboard.current_focus() {
             state.record_activation_input(serial, &surface);
         }
+    }
+    // The old client must see the release of the Alt it received. Changing
+    // focus inside the filter would forward that release to the next client.
+    if !pressed && state.switcher.is_some() && !keyboard.modifier_state().alt {
+        super::switcher::commit(state);
+    }
+    if was_switching && state.switcher.is_none() {
+        super::pointer::refresh_focus(state, time);
     }
 }
 
@@ -57,6 +73,9 @@ pub(super) fn on_key(
     }
     // Keep modifier delivery intact for client shortcuts and either Super key.
     if is_super {
+        if state.switcher.take().is_some() {
+            state.super_tap.cancel();
+        }
         return FilterResult::Forward;
     }
 
@@ -70,6 +89,10 @@ pub(super) fn on_key(
     }
 
     let raw = handle.raw_latin_sym_or_raw_current_sym().unwrap_or(sym);
+    if super::switcher::key(state, mods, sym, raw) {
+        state.swallowed_keys.insert(code);
+        return FilterResult::Intercept(());
+    }
     if mods.logo && raw == Keysym::BackSpace {
         state.swallowed_keys.insert(code);
         state.end_split();

@@ -65,6 +65,7 @@ impl CompositorHandler for State {
                     self.shell.dock_items.take();
                 }
                 self.windows.space.unmap_elem(&window);
+                crate::input::switcher::remove(self, &window);
                 self.shell.on_window_destroyed(&window);
                 self.windows.pending_resize.remove(&window);
                 self.windows.pending_mode.remove(&window);

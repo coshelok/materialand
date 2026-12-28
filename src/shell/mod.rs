@@ -165,6 +165,8 @@ pub struct Shell {
 
 mod app_identity;
 mod app_menu;
+mod switcher;
+pub(crate) use switcher::{SwitchItem, SwitchLayout};
 mod brightness;
 mod catalog;
 mod cursor;

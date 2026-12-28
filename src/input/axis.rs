@@ -8,6 +8,23 @@ pub fn on_pointer_axis<B: InputBackend>(state: &mut State, event: B::PointerAxis
     state.super_tap.cancel();
     super::cancel_swipe(state);
     let invert = crate::config::design().input.touchpad.invert_scroll;
+    if let Some(switcher) = &mut state.switcher {
+        let axis = if event
+            .amount(Axis::Horizontal)
+            .is_some_and(|v| v.abs() > 0.01)
+        {
+            Axis::Horizontal
+        } else {
+            Axis::Vertical
+        };
+        switcher.scroll(launcher_delta(
+            event.source(),
+            event.amount(axis),
+            event.amount_v120(axis),
+            invert,
+        ));
+        return;
+    }
     if let Some(menu) = &mut state.shell.app_menu {
         let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
         if state.swallowed_buttons.is_empty() && menu.layout(w, h).rect.contains(state.cursor) {

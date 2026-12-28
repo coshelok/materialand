@@ -34,6 +34,9 @@ pub(super) enum Control {
     Block,
 }
 pub(super) fn target(state: &State, pos: Point<f64, Logical>) -> Target {
+    if state.switcher.is_some() {
+        return Target::Shell(Control::Block);
+    }
     let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
     if let Some(menu) = &state.shell.app_menu {
         return Target::Shell(

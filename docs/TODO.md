@@ -6,6 +6,28 @@ task. Original request: collect every audit finding likely to frustrate an
 ordinary user or lead to an issue, then start fixing them. Fixes are authorized;
 publishing GitHub issues, commits, messages, and releases was not requested.
 
+## Window controls and switching — 2026-12-28
+
+The desktop-flow branch builds on the launcher work below. No new release.
+
+- U13/U22. Server-side frames used to repaint an entire transparent client
+  area on every title change. The title now has a reusable background.
+  Three narrow, independently cached strips hold the rest of the shadow.
+  At a 1918 × 979 client size, a title refresh touches 117,120 pixels
+  instead of 2,061,312. The warm title, controls and copy took a median
+  0.37 ms in a local release build. This measures CPU work only.
+- U03/U08/U10/U11. A floating server frame has a rounded header, an
+  exterior resize margin and edge cursors. Maximized and paired windows
+  have straight edges. Fullscreen and client decorations keep their own
+  surfaces. Double-click toggles maximize. Dragging out of a maximized
+  or split layout waits for the replacement buffer while tracking the
+  pointer. A [Wayland test](https://github.com/coshelok/materialand/actions/runs/52266326653/job/161632162855)
+  covers a late restore, outer resize, double-click and interrupted drag.
+- U03/U39. Alt+Tab uses a stable list of recent windows including minimized
+  ones. Focus changes only on commit. Tests cover ordering, fitting, input
+  ownership and disappearing windows. A physical keyboard, pointer, host
+  intercepts and real applications still need an interactive pass.
+
 ## Launcher and application discovery — 2026-12-28
 
 The current branch targets the application workflow after 0.8.0. No new
@@ -216,25 +238,25 @@ are needed before further speculative visual changes.
   restore implemented in T02 of `TABLET_REDESIGN.md`; focus/input are removed
   immediately. CPU checks pass; the 2026-12-12 native Wayland minimize/restore
   test also passed.
-- [ ] **U08. Maximize/fullscreen changes geometry abruptly.** Add an interruptible
+- [~] **U08. Maximize/fullscreen changes geometry abruptly.** Add an interruptible
   transition synchronized with configure/commit; test returning from fullscreen.
 - [~] **U09. The shade, launcher, and recents do not follow finger movement.**
   Continuous progress, distance/velocity settling, cancellation and ownership are
   implemented with CPU regressions. Real touchpad tracking and presentation remain
   to be checked in a direct session; see the 2026-10-28 handoff.
-- [ ] **U10. Split stretches text and window controls.** Risk identified in code:
+- [~] **U10. Split stretches text and window controls.** Risk identified in code:
   nonuniform scaling before the new buffer arrives. Reproduce with a slow client;
   coordinate transitions and resizing without distortion or incorrect clicks.
-- [ ] **U11. Window corners and shadows are inconsistent with recents.** Define a
+- [~] **U11. Window corners and shadows are inconsistent with recents.** Define a
   policy for CSD/SSD and normal/maximized/split/fullscreen states; preserve protruding
   popups and transparency, and avoid duplicate borders/shadows. Do not force borders
   on all CSD clients.
 - [x] **U12. Server-side window buttons do not respond to hover/press.** Add states,
   trigger on release inside the original button, and cancel on exit/input reset.
   Verified by the 2026-12-12 native Wayland titlebar release/cancellation test.
-- [ ] **U13. Resizing or changing a title causes stutters.** SSD decorations cover
-  the entire window with a large transparent area. Measure and split the titlebar
-  and shadow into small cacheable elements; test narrow windows and long titles.
+- [x] **U13. Resizing or changing a title causes stutters.** The window controls
+  checkpoint above records the split frame and CPU benchmark. Regression
+  tests cover narrow windows, long titles, control bounds and buffer sizes.
 - [ ] **U14. The shell is dark, but apps remain light.** Propagate theme preferences
   through proper session-local Settings portal/toolkit integration; do not change
   the parent desktop's settings when running nested.
