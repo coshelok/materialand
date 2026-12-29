@@ -187,7 +187,7 @@ pub(super) fn paint(
     if let Some((buffer, loc)) =
         state
             .shell
-            .render_launch_error(&theme, &mut state.fonts, win_w, win_h, state.cursor)
+            .render_banner(&theme, &mut state.fonts, win_w, win_h, state.cursor)
     {
         push_buffer(&mut elements, renderer, &buffer, (loc.x, loc.y), None);
     }

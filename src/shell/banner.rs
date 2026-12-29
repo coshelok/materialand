@@ -1,11 +1,12 @@
-//! Transient, non-focusable launch feedback. Details stay in the notification shade.
+//! Transient, non-focusable shell feedback. Details stay in the notification shade.
 use super::*;
 use std::time::{Duration, Instant};
 
 const HEIGHT: f32 = 76.;
 const MARGIN: f32 = 16.;
 
-pub(super) struct LaunchError {
+pub(super) struct Banner {
+    positive: bool,
     summary: String,
     detail: String,
     expires: Instant,
@@ -13,8 +14,9 @@ pub(super) struct LaunchError {
 }
 
 impl Shell {
-    pub fn show_launch_error(&mut self, notice: &crate::notifications::Notice) {
-        self.launch_error = Some(LaunchError {
+    pub fn show_banner(&mut self, notice: &crate::notifications::Notice, positive: bool) {
+        self.banner = Some(Banner {
+            positive,
             summary: notice.summary.clone(),
             detail: notice.body.clone(),
             expires: Instant::now() + Duration::from_secs(5),
@@ -22,19 +24,19 @@ impl Shell {
         });
     }
 
-    pub fn expire_launch_error(&mut self, now: Instant) -> bool {
-        if self.launch_error.as_ref().is_some_and(|error| {
+    pub fn expire_banner(&mut self, now: Instant) -> bool {
+        if self.banner.as_ref().is_some_and(|banner| {
             self.notifications.quiet
                 || (self.quick_settings_open && self.notifications_open)
-                || now >= error.expires
+                || now >= banner.expires
         }) {
-            self.launch_error = None;
+            self.banner = None;
             return true;
         }
         false
     }
 
-    pub fn render_launch_error(
+    pub fn render_banner(
         &mut self,
         theme: &Theme,
         fonts: &mut Fonts,
@@ -42,7 +44,7 @@ impl Shell {
         h: f32,
         cursor: Point<f64, Logical>,
     ) -> Option<(MemoryRenderBuffer, Point<f64, Logical>)> {
-        let error = self.launch_error.as_mut()?;
+        let banner = self.banner.as_mut()?;
         let width = (w - 2. * MARGIN).clamp(1., 440.).floor();
         // Keep the pointer target unobscured. A compact display without room
         // for either position can still show the full notice in the shade.
@@ -66,21 +68,23 @@ impl Shell {
             .u64(theme.cache_key())
             .i32(width as i32)
             .finish();
-        if !error.cache.select(key) {
+        if !banner.cache.select(key) {
             let mut surface = Surface::new(width as u32, HEIGHT as u32);
             surface.fill_round_rect(0., 0., width, HEIGHT, 22., theme.inverse_surface);
-            surface.circle(38., HEIGHT / 2., 20., theme.error_container);
-            fonts.draw_icon_centered(
-                &mut surface,
-                38.,
-                HEIGHT / 2.,
-                "error_outline",
-                24.,
-                theme.on_error_container,
-            );
+            let (bg, fg, icon) = if banner.positive {
+                (theme.primary_container, theme.on_primary_container, "check")
+            } else {
+                (
+                    theme.error_container,
+                    theme.on_error_container,
+                    "error_outline",
+                )
+            };
+            surface.circle(38., HEIGHT / 2., 20., bg);
+            fonts.draw_icon_centered(&mut surface, 38., HEIGHT / 2., icon, 24., fg);
             for (text, style, y) in [
-                (&error.summary, TextStyle::title_medium(), 14.),
-                (&error.detail, TextStyle::body_medium(), 42.),
+                (&banner.summary, TextStyle::title_medium(), 14.),
+                (&banner.detail, TextStyle::body_medium(), 42.),
             ] {
                 let fitted = fit_text(fonts, style, text, width - 90.);
                 fonts.draw_text_role(
@@ -93,14 +97,14 @@ impl Shell {
                 );
             }
             let buffer = surface.to_memory_buffer();
-            error.cache.store(CachedLayer {
+            banner.cache.store(CachedLayer {
                 key,
                 surface,
                 buffer,
             });
         }
         Some((
-            error.cache.as_ref()?.buffer.clone(),
+            banner.cache.as_ref()?.buffer.clone(),
             (f64::from(rect.x), f64::from(rect.y)).into(),
         ))
     }
@@ -119,27 +123,27 @@ mod tests {
             body: "Program or interpreter not found".into(),
             ..Default::default()
         };
-        shell.show_launch_error(&notice);
+        shell.show_banner(&notice, false);
         shell.notifications.items.push(notice.clone());
         let cursor = (0., 0.).into();
         let (_, loc) = shell
-            .render_launch_error(&shell.spec.light(), &mut fonts, 1920., 1080., cursor)
+            .render_banner(&shell.spec.light(), &mut fonts, 1920., 1080., cursor)
             .unwrap();
         let (_, shifted) = shell
-            .render_launch_error(&shell.spec.dark(), &mut fonts, 1920., 1080., loc)
+            .render_banner(&shell.spec.dark(), &mut fonts, 1920., 1080., loc)
             .unwrap();
         assert!(shifted.y + f64::from(HEIGHT) < loc.y);
         assert!(shell
-            .render_launch_error(&shell.spec.dark(), &mut fonts, 120., 100., cursor)
+            .render_banner(&shell.spec.dark(), &mut fonts, 120., 100., cursor)
             .is_none());
-        let expiry = shell.launch_error.as_ref().unwrap().expires;
-        assert!(!shell.expire_launch_error(expiry - Duration::from_secs(1)));
-        assert!(shell.expire_launch_error(expiry));
-        assert!(shell.launch_error.is_none());
-        shell.show_launch_error(&notice);
+        let expiry = shell.banner.as_ref().unwrap().expires;
+        assert!(!shell.expire_banner(expiry - Duration::from_secs(1)));
+        assert!(shell.expire_banner(expiry));
+        assert!(shell.banner.is_none());
+        shell.show_banner(&notice, false);
         shell.notifications.quiet = true;
-        assert!(shell.expire_launch_error(Instant::now()));
-        assert!(shell.launch_error.is_none());
+        assert!(shell.expire_banner(Instant::now()));
+        assert!(shell.banner.is_none());
         assert_eq!(shell.notifications.items, [notice]);
     }
 }

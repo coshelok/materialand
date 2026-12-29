@@ -129,6 +129,8 @@ pub enum DecorHit {
 /// Identity of an interactive chrome control, used for press/ripple motion.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PressKey {
+    Timer,
+    Player,
     Home(usize),
     Top(TopAction),
     Dock(usize),

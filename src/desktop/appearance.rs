@@ -48,6 +48,12 @@ impl State {
         if let Some(clock) = changes.clock {
             next.android.clock = clock.into();
         }
+        if let Some(show) = changes.show_timer {
+            next.android.show_timer = show;
+        }
+        if let Some(show) = changes.show_player {
+            next.android.show_player = show;
+        }
         if let Some(mode) = changes.color_mode {
             next.appearance.color_mode = mode.into();
         }

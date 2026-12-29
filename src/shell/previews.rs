@@ -134,15 +134,7 @@ fn write_motion_scenarios(names: &[&str]) {
             shell.sync_home_context(w as f32, h as f32, true, false);
             let area = home::home_layout(w as f32, h as f32).area;
             let home = shell.render_home(&theme, &mut fonts, w as f32, h as f32);
-            for (i, (layer, alpha)) in home.pieces.iter().enumerate() {
-                let size = if i == 0 {
-                    (area.w.ceil() as u32, area.h.ceil() as u32)
-                } else {
-                    let side = config::design().launcher.tile_size.ceil() as u32;
-                    (side, side)
-                };
-                paint_preview_layer(&mut canvas, layer, *alpha, size);
-            }
+            paint_home_preview(&mut canvas, &home, area, 1.);
             paint_preview_taskbar(&mut canvas, &mut shell, &mut fonts, &theme, w, h);
             if progress > 0.001 {
                 let frame = if name.starts_with("shade") {
@@ -281,15 +273,7 @@ fn write_tablet_design_previews() {
             shell.sync_home_context(w as f32, h as f32, true, false);
             let area = home::home_layout(w as f32, h as f32).area;
             let frame = shell.render_home(&theme, &mut fonts, w as f32, h as f32);
-            for (i, (layer, alpha)) in frame.pieces.iter().enumerate() {
-                let size = if i == 0 {
-                    (area.w.ceil() as u32, area.h.ceil() as u32)
-                } else {
-                    let side = config::design().launcher.tile_size.ceil() as u32;
-                    (side, side)
-                };
-                paint_preview_layer(&mut canvas, layer, *alpha, size);
-            }
+            paint_home_preview(&mut canvas, &frame, area, 1.);
             let home_canvas = canvas.pixmap.clone();
             paint_preview_taskbar(&mut canvas, &mut shell, &mut fonts, &theme, w, h);
             let wallpaper = wallpaper_surface.pixmap;
@@ -584,6 +568,21 @@ fn shade_preview_size(shell: &Shell, layer: &LayerFrame, w: f32, h: f32) -> (u32
         &shell.qs_layer.as_ref().unwrap().surface
     };
     (surface.width(), surface.pixmap.height())
+}
+
+fn paint_home_preview(canvas: &mut Surface, frame: &OverlayFrame, area: RectF, opacity: f32) {
+    let side = config::design().launcher.tile_size.ceil() as u32;
+    for (i, (layer, alpha)) in frame.pieces.iter().enumerate() {
+        let size = if i == 0 {
+            (area.w.ceil() as u32, area.h.ceil() as u32)
+        } else if let Some(full) = layer.source.filter(|r| r.w > side as f32) {
+            // Home cards have independent rectangular buffers, even under a drawer transform.
+            (full.w as u32, full.h as u32)
+        } else {
+            (side, side)
+        };
+        paint_preview_layer(canvas, layer, *alpha * opacity, size);
+    }
 }
 
 fn paint_preview_layer(canvas: &mut Surface, layer: &LayerFrame, alpha: f32, size: (u32, u32)) {

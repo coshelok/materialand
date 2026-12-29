@@ -12,12 +12,15 @@ Linux windows. Smart Dock, tablet and classic desktop layouts remain selectable.
 
 | Android Home | Android control center |
 | --- | --- |
-| ![Home with Bloom, a digital clock, search and favorites](docs/images/android-home-light.jpg) | ![Dark control center with sliders, quick settings, media and notifications](docs/images/android-shade-dark.jpg) |
+| ![Home with a live focus timer, playback controls, search and favorites](docs/images/android-home-light.jpg) | ![Dark control center with sliders, quick settings, media and notifications](docs/images/android-shade-dark.jpg) |
 
-[Watch the drawer, shade and tile transitions (6 s, MP4)](docs/images/android-motion.mp4) · [Dark Home](docs/images/android-home-dark.jpg)
+[Watch Home widgets, the calendar, All apps and quick settings (9 s, MP4)](docs/images/android-motion.mp4) · [Dark Home](docs/images/android-home-dark.jpg)
 
-Right-click empty space on Home or choose **Style** in the shade to change
-the wallpaper, clock and local palette.
+Start a [focus timer](docs/USAGE.md#home-widgets) on Home and pause it
+from the status strip while working. Click the clock to pick a date in
+the [calendar](docs/images/android-calendar-dark.jpg) and see how many
+days away it is. Right-click the background for widget switches, clock
+styles, wallpapers and colors.
 
 | Wallpaper & style | Recents |
 | --- | --- |

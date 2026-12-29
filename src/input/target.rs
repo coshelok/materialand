@@ -69,6 +69,9 @@ pub(super) fn target(state: &State, pos: Point<f64, Logical>) -> Target {
             .shell
             .statusbar_visible(fullscreen, state.overview.visible())
     {
+        if state.shell.focus_chip(w).is_some_and(|r| r.contains(pos)) {
+            return Target::Shell(Control::Status(shell::StatusAction::Focus));
+        }
         if let Some(action) = shell::system_area_hit(w, h, pos) {
             return Target::Shell(Control::Status(action));
         }
@@ -529,6 +532,10 @@ pub(super) fn press(state: &mut State, control: Control, pos: Point<f64, Logical
         }
         Control::Home(hit) => {
             state.shell.home.pressed = Some(hit);
+            if let Some(key) = hit.widget_key() {
+                state.shell.press_begin(key, (0., 0.), 0., 0.966);
+                return;
+            }
             if let shell::HomeHit::App(i) = hit {
                 (PressKey::Home(i), state.shell.home_tile_rect(w, h, i))
             } else {

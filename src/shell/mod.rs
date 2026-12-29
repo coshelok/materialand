@@ -64,7 +64,7 @@ pub struct Shell {
     pub system_status: crate::system::Status,
     pub notifications: crate::notifications::Snapshot,
     pub notifications_open: bool,
-    launch_error: Option<launch_error::LaunchError>,
+    banner: Option<banner::Banner>,
     statusbar_cache: LayerCache,
     navigation_handle: LayerCache,
     pub(crate) navigation_pressed: Option<SystemKey>,
@@ -230,6 +230,8 @@ mod shade_reveal;
 mod calendar;
 pub use calendar::{calendar_hit, calendar_rect, CalendarAction};
 
+mod focus;
+pub use focus::{FocusAction, FocusTimer};
 mod home;
 pub use home::{home_layout, HomeHit};
 
@@ -256,7 +258,7 @@ mod previews;
 
 mod statusbar;
 pub use statusbar::*;
-mod launch_error;
+mod banner;
 mod media;
 mod notifications;
 pub use notifications::NotificationHit;

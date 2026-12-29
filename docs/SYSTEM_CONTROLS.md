@@ -17,10 +17,11 @@ device can keep playing there. Volume control uses `wpctl` when available.
 
 ## Media
 
-The shade shows the active MPRIS player above notifications: title, artist and
-play/pause, previous and next buttons. A button stays disabled when the player
-does not advertise that capability. Commands go to the player's session-bus
-owner; the compositor stops querying MPRIS while the shade is hidden.
+The Android Home widget and notification shade show the active MPRIS
+player with title, artist and previous, play/pause and next controls.
+Each button requires the corresponding player capability. Commands go
+to the player's unique session-bus owner. A change of player cancels a
+pending Home click. MPRIS polling stops when both surfaces are hidden.
 
 ## Wi-Fi
 

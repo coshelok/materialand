@@ -12,16 +12,50 @@ impl Shell {
         let design = crate::config::design();
         let card = calendar_rect(w, h);
         let pad = design.shadow.padding;
+        let now = &self.calendar.now;
+        let picker = android_mode();
         let key = KeyHash::new()
             .u64(theme.cache_key())
-            .str(&format!("{:?}", self.calendar.now))
+            .i32(now.year)
+            .u32(now.month)
+            .u32(now.day)
+            .u32(now.weekday as u32)
+            .u32(now.hour)
+            .u32(now.minute)
+            .u32(if picker { 0 } else { now.second })
+            .str(&now.zone)
             .i32(self.calendar.year)
             .u32(self.calendar.month)
             .u32(card.w as u32)
             .u32(card.h as u32)
-            .i32(self.calendar.pressed.map_or(-1, |a| a as i32))
+            .u32(self.calendar.selected_day.unwrap_or(0))
+            .u32(match self.calendar.pressed {
+                None => 0,
+                Some(CalendarAction::Previous) => 1,
+                Some(CalendarAction::Today) => 2,
+                Some(CalendarAction::Next) => 3,
+                Some(CalendarAction::Cell(i)) => 4 + u32::from(i),
+            })
             .finish();
-        if !self.calendar_layer.select(key) {
+        let missing = !self.calendar_layer.select(key);
+        if missing && picker {
+            let mut s = Surface::new(
+                (card.w + 2.0 * pad).ceil() as u32,
+                (card.h + 2.0 * pad).ceil() as u32,
+            );
+            picker::Picker::new(RectF {
+                x: pad,
+                y: pad,
+                ..card
+            })
+            .paint(&self.calendar, &mut s, fonts, theme);
+            let buffer = s.to_memory_buffer();
+            self.calendar_layer.store(CachedLayer {
+                key,
+                surface: s,
+                buffer,
+            });
+        } else if missing {
             let mut s = Surface::new(
                 (card.w + 2.0 * pad).ceil() as u32,
                 (card.h + 2.0 * pad).ceil() as u32,

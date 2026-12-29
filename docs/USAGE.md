@@ -52,6 +52,28 @@ stay available separately. A horizontal three-finger swipe switches between
 the last two tasks. Back cancels the first selection in split setup before
 closing recent apps.
 
+### Home widgets
+
+On a wide Android desktop, the [timer and media controls](images/android-home-light.jpg)
+sit beside the clock. Right-click the background and use **Wallpaper & style**
+to hide either widget. Your shortcuts keep their positions.
+
+- **Focus timer**. Choose 15, 25 or 45 minutes and press Play. Pause before
+  choosing another duration. Reset returns to the start of the selected
+  interval. While you work in a window, click the countdown beside the
+  status clock to pause or resume. It shows seconds in the last minute.
+  Hiding the widget keeps a running timer going until it finishes or the
+  session ends. Completion adds a notification. Do not disturb silences
+  the banner. Starting a timer leaves your notification preferences alone.
+- **Media player**. When an MPRIS player is available, use Previous,
+  Play/Pause or Next. The player determines which controls are available.
+  Hiding the widget leaves the shade controls available.
+- **Calendar**. Click the clock or date to open the [date picker](images/android-calendar-dark.jpg).
+  Select a day to see the ISO week and distance from today. Dim dates
+  lead into adjacent months. Left and Right move one day, Up and Down
+  move a week, and Page Up and Page Down change the month. Press Home
+  or click **Today** to return to the current date. Escape closes the panel.
+
 ### Other layouts
 
 Smart Dock, tablet and classic desktop remain selectable in Settings.
@@ -220,8 +242,8 @@ collapse, named and default actions, and quiet mode. See
 [System controls](SYSTEM_CONTROLS.md) for dependencies and connection setup.
 
 When a media player is active, the shade shows its title and artist above the
-notifications. Use previous, play/pause and next; unavailable transport controls
-stay disabled. The player is not queried while the shade is closed.
+notifications. The [Home media widget](#home-widgets) shares the same controls.
+Polling stops when neither surface needs media information.
 
 ## App icons
 

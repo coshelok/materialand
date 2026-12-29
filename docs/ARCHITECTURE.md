@@ -136,9 +136,18 @@ Smithay continues to own protocol validation, buffer/surface-tree handling, keyb
 
 `system::worker` owns one persistent system-bus connection for NetworkManager
 and BlueZ, publishes revisioned snapshots and wakes the event loop through
-`app::Wake`. Audio output selection and MPRIS media use their own workers; MPRIS
-queries run only while the shade is visible. External radio commands still share
+`app::Wake`. Audio output selection and MPRIS use separate workers. MPRIS
+queries run while the media area of the shade or the Home player slot is
+visible. Home verifies the media revision again on release.
+External radio commands still share
 the system worker, so one slow command can delay another action.
+
+The session focus timer tracks an Instant deadline. A delayed tick catches
+up to that deadline. The Home dial and media transport use separate
+buffers. At Full HD a countdown change updates the 392 × 200 dial while
+preserving the wallpaper, clock, shortcuts and player. With the card
+hidden, only changes to the status label need a redraw. Completion
+queues a local notification until the notification store is available.
 
 `app::catalog` scans desktop metadata once for initial identities. The worker
 decodes artwork, coalesces inotify events for 180 ms and sends complete

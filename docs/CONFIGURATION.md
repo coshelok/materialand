@@ -15,6 +15,8 @@ mode = "android"
 navigation = "buttons" # or "gestures"
 wallpaper = "bloom" # or "horizon" or "tonal"
 clock = "digital" # or "analog"
+show_timer = true
+show_player = true
 language = "auto" # en or ru
 ```
 
@@ -23,8 +25,11 @@ Right-click an empty area on Home or choose **Style** in the shade to open
 same painters as the desktop. Choosing a wallpaper or clock updates
 `android.wallpaper` or `android.clock` immediately and saves the choice in
 the background. An explicit wallpaper choice survives the change to Bloom
-as the default. Use `home.show_clock` and `home.show_date` to hide or show
-the widgets.
+as the default. The timer and media switches write `android.show_timer`
+and `android.show_player` independently. These [widgets](USAGE.md#home-widgets)
+share the clock and date area on wide screens. Disabling both
+`home.show_clock` and `home.show_date` removes that entire area.
+The timer's remaining time belongs to the current session.
 
 With an active system palette, the **Dark theme** tile selects `light` or
 `dark` in `appearance.color_mode`. Set it back to `auto` to follow the

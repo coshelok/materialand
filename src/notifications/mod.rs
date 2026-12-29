@@ -10,6 +10,7 @@ use std::{
 };
 #[derive(Default)]
 pub struct Notifications {
+    local: Vec<Notice>,
     store: Arc<Mutex<Store>>,
     revision: Option<u64>,
     changed: Option<tokio::sync::mpsc::Sender<()>>,
@@ -38,6 +39,7 @@ impl Notifications {
             }
         });
         Self {
+            local: Vec::new(),
             store,
             revision: None,
             changed: Some(tx),
@@ -48,6 +50,10 @@ impl Notifications {
             let _ = tx.try_send(());
         }
     }
+    /// A busy worker must not lose local events such as timer completion.
+    pub fn enqueue_local(&mut self, notice: Notice) {
+        self.local.push(notice);
+    }
     pub fn poll(&mut self) -> Option<Snapshot> {
         self.poll_with(std::iter::empty())
     }
@@ -56,7 +62,7 @@ impl Notifications {
     pub fn poll_with(&mut self, incoming: impl Iterator<Item = Notice>) -> Option<Snapshot> {
         let mut store = self.store.try_lock().ok()?;
         let previous = store.view.revision;
-        for mut notice in incoming {
+        for mut notice in self.local.drain(..).chain(incoming) {
             notice.local = true;
             store.publish(0, notice, 0);
         }

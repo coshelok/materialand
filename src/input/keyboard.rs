@@ -238,6 +238,10 @@ pub(super) fn on_key(
     if state.shell.calendar.open {
         state.swallowed_keys.insert(code);
         match sym {
+            Keysym::Left if shell::android_mode() => state.shell.calendar.step_day(-1),
+            Keysym::Right if shell::android_mode() => state.shell.calendar.step_day(1),
+            Keysym::Up if shell::android_mode() => state.shell.calendar.step_day(-7),
+            Keysym::Down if shell::android_mode() => state.shell.calendar.step_day(7),
             Keysym::Left | Keysym::Page_Up => state
                 .shell
                 .calendar

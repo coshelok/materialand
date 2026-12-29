@@ -154,17 +154,23 @@ pub(in crate::config) fn write_preferences(
     parse_document(&merged)?;
     let mut changed = false;
     for (table, key, setting) in [
-        ("android", "wallpaper", edits.wallpaper),
-        ("android", "clock", edits.clock),
-        ("appearance", "color_mode", edits.color_mode),
-        ("appearance", "palette_source", edits.palette_source),
+        ("android", "wallpaper", edits.wallpaper.map(value)),
+        ("android", "clock", edits.clock.map(value)),
+        ("android", "show_timer", edits.show_timer.map(value)),
+        ("android", "show_player", edits.show_player.map(value)),
+        ("appearance", "color_mode", edits.color_mode.map(value)),
+        (
+            "appearance",
+            "palette_source",
+            edits.palette_source.map(value),
+        ),
     ] {
         if let Some(setting) = setting {
             if !doc.as_table().contains_key(table) {
                 doc.as_table_mut().insert(table, Item::Table(Table::new()));
             }
-            replace_value(&mut doc[table][key], value(setting));
-            replace_value(&mut merged[table][key], value(setting));
+            replace_value(&mut doc[table][key], setting.clone());
+            replace_value(&mut merged[table][key], setting);
             changed = true;
         }
     }

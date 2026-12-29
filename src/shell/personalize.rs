@@ -8,6 +8,8 @@ pub enum StyleChoice {
     Tonal,
     Analog,
     Digital,
+    Timer(bool),
+    Player(bool),
     Dark(bool),
 }
 
@@ -20,6 +22,8 @@ impl StyleChoice {
             Self::Tonal => edits.wallpaper = Some("tonal"),
             Self::Analog => edits.clock = Some("analog"),
             Self::Digital => edits.clock = Some("digital"),
+            Self::Timer(show) => edits.show_timer = Some(show),
+            Self::Player(show) => edits.show_player = Some(show),
             Self::Dark(dark) => edits.color_mode = Some(if dark { "dark" } else { "light" }),
         }
         edits
@@ -31,15 +35,18 @@ impl StyleChoice {
             Self::Tonal => ui("Tonal", "Тон"),
             Self::Analog => ui("Analog clock", "Со стрелками"),
             Self::Digital => ui("Digital clock", "Цифровые часы"),
+            Self::Timer(_) => ui("Focus timer", "Таймер"),
+            Self::Player(_) => ui("Media player", "Плеер"),
             Self::Dark(_) => ui("Dark theme", "Тёмная тема"),
         }
     }
 }
 
-pub(super) const STYLE_HEIGHT: f32 = 262.;
-fn choices(panel: RectF) -> [(StyleChoice, RectF); 5] {
+pub(super) const STYLE_HEIGHT: f32 = 328.;
+fn choices(panel: RectF) -> [(StyleChoice, RectF); 7] {
     use StyleChoice::*;
-    let pad = config::design().quick_settings.padding;
+    let d = config::design();
+    let pad = d.quick_settings.padding;
     let gap = 12.;
     let width = (panel.w - 2. * pad).max(1.);
     let picture_w = ((width - 2. * gap) / 3.).max(1.);
@@ -56,6 +63,8 @@ fn choices(panel: RectF) -> [(StyleChoice, RectF); 5] {
         (Tonal, slot(2., picture_w, 24., 146.)),
         (Digital, slot(0., clock_w, 188., 54.)),
         (Analog, slot(1., clock_w, 188., 54.)),
+        (Timer(!d.android.show_timer), slot(0., clock_w, 254., 54.)),
+        (Player(!d.android.show_player), slot(1., clock_w, 254., 54.)),
     ]
 }
 
@@ -141,6 +150,54 @@ impl Shell {
                         material::label(),
                         &name,
                         if active { t.primary } else { t.on_surface },
+                    );
+                } else if let StyleChoice::Timer(enable) | StyleChoice::Player(enable) = choice {
+                    let cy = r.y + r.h / 2.;
+                    let enabled = !enable;
+                    let (bg, ink, track, knob) = if enabled {
+                        (
+                            t.secondary_container,
+                            t.on_secondary_container,
+                            t.primary,
+                            t.on_primary,
+                        )
+                    } else {
+                        (
+                            t.surface_container_high,
+                            t.on_surface_variant,
+                            t.outline,
+                            t.surface,
+                        )
+                    };
+                    s.fill_round_rect(r.x, r.y, r.w, r.h, 18., bg);
+                    let icon = if matches!(choice, StyleChoice::Player(_)) {
+                        "music_note"
+                    } else {
+                        "timer"
+                    };
+                    let inset = if r.w >= 200. {
+                        fonts.draw_icon_centered(&mut s, r.x + 27., cy, icon, 23., ink);
+                        50.
+                    } else {
+                        12.
+                    };
+                    let style = TextStyle::title_medium();
+                    let name = fit_text(fonts, style, choice.label(), (r.w - inset - 72.).max(1.));
+                    fonts.draw_text_role(
+                        &mut s,
+                        r.x + inset,
+                        cy - style.line_height / 2.,
+                        style,
+                        &name,
+                        ink,
+                    );
+                    let x = r.right() - 42.;
+                    s.fill_round_rect(x - 24., cy - 14., 48., 28., 14., track);
+                    s.circle(
+                        x + if enabled { 10. } else { -10. },
+                        cy,
+                        if enabled { 11. } else { 8. },
+                        knob,
                     );
                 } else {
                     let cy = r.y + r.h / 2.;

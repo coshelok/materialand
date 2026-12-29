@@ -50,6 +50,7 @@ SETTING_NAMES = {
     "android.navigation": "System navigation",
     "android.clock": "Home clock", "android.wallpaper": "Home wallpaper",
     "android.language": "Shell language",
+    "android.show_timer": "Home focus timer", "android.show_player": "Home media controls",
     "navigation.mode": "Desktop layout", "appearance.color_mode": "Color mode", "appearance.palette_source": "Color source",
     "smart_dock.tiles": "Quick settings tiles",
     "appearance.theme": "Local color mode", "appearance.seed": "Local seed color",

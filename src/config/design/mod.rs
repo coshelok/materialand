@@ -148,6 +148,7 @@ impl Design {
             self.overview.side_scale = 0.885;
             self.overview.side_offset = 0.;
             self.overview.scrim_alpha = 0.57;
+            self.quick_settings.chip_height = 64.;
             self.shade.fullscreen = true;
             self.shade.width = 1464.;
             self.shade.height = 722.;

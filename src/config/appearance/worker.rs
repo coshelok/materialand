@@ -42,6 +42,8 @@ impl AppearanceWriter {
         pending.appearance = changes.appearance.or(pending.appearance);
         pending.wallpaper = changes.wallpaper.or(pending.wallpaper);
         pending.clock = changes.clock.or(pending.clock);
+        pending.show_timer = changes.show_timer.or(pending.show_timer);
+        pending.show_player = changes.show_player.or(pending.show_player);
         pending.color_mode = changes.color_mode.or(pending.color_mode);
         pending.palette_source = changes.palette_source.or(pending.palette_source);
         if self.worker.is_none() {

@@ -123,6 +123,7 @@ impl Shell {
                 frame.pieces.push((layer, 1.0));
             }
         }
+        self.append_widgets(&mut frame, layout, fonts, theme);
         // Home recedes as a single surface under All apps. All content uses the
         // same uniform transform; this follows drag progress in either direction.
         if tablet_mode() {

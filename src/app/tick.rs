@@ -79,12 +79,14 @@ impl Ticker {
             state.shell.invalidate_sound_page();
             dirty = true;
         }
-        let media_visible = state.shell.quick_settings_open
-            && (crate::shell::shade_split(state.display.size.w as f32)
-                || state.shell.notifications_open
-                || (crate::shell::smart_dock()
-                    && state.shell.connection_page.is_none()
-                    && !state.shell.appearance_page));
+        let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
+        let media_visible = state.shell.home_player_visible(w, h)
+            || state.shell.quick_settings_open
+                && (crate::shell::shade_split(state.display.size.w as f32)
+                    || state.shell.notifications_open
+                    || (crate::shell::smart_dock()
+                        && state.shell.connection_page.is_none()
+                        && !state.shell.appearance_page));
         if state
             .services
             .media
@@ -93,6 +95,7 @@ impl Ticker {
             state.shell.invalidate_media();
             dirty = true;
         }
+        dirty |= state.tick_focus(Instant::now());
         dirty |= state.poll_notifications();
         dirty |= catalog_changed || search_changed;
         dirty |= crate::input::update_decoration_hover(state);
@@ -170,10 +173,52 @@ impl Ticker {
 }
 
 impl State {
+    pub(crate) fn focus_action(&mut self, action: crate::shell::FocusAction) {
+        let now = Instant::now();
+        if self.tick_focus(now)
+            && self.shell.home.timer.finished()
+            && action == crate::shell::FocusAction::Toggle
+        {
+            // A late pause at the deadline must not start a second session.
+            return;
+        }
+        self.shell.home.timer.apply(action, now);
+    }
+
+    pub(crate) fn tick_focus(&mut self, now: Instant) -> bool {
+        let timer = &mut self.shell.home.timer;
+        if !timer.running() {
+            return false;
+        }
+        let before = timer.remaining();
+        if timer.tick(now) {
+            // A held pause must not turn into "start again" on release.
+            if let Some(crate::shell::HomeHit::Focus(_)) = self.shell.home.pressed {
+                self.shell.home.pressed = None;
+                self.shell.press_end(crate::shell::PressKey::Timer);
+            }
+            let notice = self.shell.focus_notice();
+            self.shell.show_banner(&notice, true);
+            self.notifications.enqueue_local(notice);
+            return true;
+        }
+        let after = timer.remaining();
+        if before == after {
+            return false;
+        }
+        let (w, h) = (self.display.size.w as f32, self.display.size.h as f32);
+        self.shell.home_timer_visible(w, h)
+            || (self.shell.focus_chip(w).is_some()
+                && self
+                    .shell
+                    .statusbar_visible(self.has_fullscreen_window(), self.overview.visible())
+                && (after < 60 || after.div_ceil(60) != before.div_ceil(60)))
+    }
+
     pub(crate) fn poll_notifications(&mut self) -> bool {
         let failures = self.launches.errors().map(|(id, notice)| {
             self.shell.forget_failed_launch(id);
-            self.shell.show_launch_error(&notice);
+            self.shell.show_banner(&notice, false);
             notice
         });
         let snapshot = self.notifications.poll_with(failures);
@@ -181,7 +226,7 @@ impl State {
         if let Some(snapshot) = snapshot {
             self.shell.set_notifications(snapshot);
         }
-        self.shell.expire_launch_error(Instant::now()) || changed
+        self.shell.expire_banner(Instant::now()) || changed
     }
 }
 

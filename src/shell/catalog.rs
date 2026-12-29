@@ -30,8 +30,12 @@ impl Shell {
         self.home.drop_hint = None;
         self.home.remove_target = false;
         self.hover_dock = None;
-        self.press
-            .retain(|key, _| !matches!(key, PressKey::Home(_) | PressKey::Dock(_)));
+        self.press.retain(|key, _| {
+            !matches!(
+                key,
+                PressKey::Home(_) | PressKey::Dock(_) | PressKey::Timer | PressKey::Player
+            )
+        });
         let selected = self.selected_item().and_then(|item| match item {
             SearchItem::App(i) => {
                 let id = self.apps.get(i)?.identity();

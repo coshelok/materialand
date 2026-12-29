@@ -8,6 +8,17 @@ pub enum HomeHit {
     Next,
     Search,
     Calendar,
+    Focus(FocusAction),
+    Player(crate::system::media::Command, u64),
+}
+impl HomeHit {
+    pub(crate) fn widget_key(self) -> Option<PressKey> {
+        match self {
+            Self::Focus(_) => Some(PressKey::Timer),
+            Self::Player(..) => Some(PressKey::Player),
+            _ => None,
+        }
+    }
 }
 #[derive(Clone, Copy)]
 pub struct HomeLayout {
@@ -253,6 +264,9 @@ impl Shell {
             return None;
         }
         let layout = home_layout(w, h);
+        if let Some(hit) = self.widget_hit(layout, point) {
+            return Some(hit);
+        }
         if layout.calendar_hit(point, self.home.date_width) {
             return Some(HomeHit::Calendar);
         }

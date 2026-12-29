@@ -2,6 +2,26 @@
 use super::*;
 pub fn calendar_rect(w: f32, h: f32) -> RectF {
     let design = crate::config::design();
+    if android_mode() {
+        let gap = 16.;
+        let y = top_inset() + gap;
+        let width = (w - 2. * gap).clamp(
+            1.,
+            if design.android.clock == "analog" {
+                592.
+            } else {
+                472.
+            },
+        );
+        return RectF {
+            x: (home_layout(w, h).area.x - gap)
+                .max(gap)
+                .min((w - width).max(0.)),
+            y,
+            w: width,
+            h: (h - y - gap).clamp(1., 616.),
+        };
+    }
     if smart_dock() {
         let gap = 8.0f32.min(w / 8.0).min(h / 8.0);
         let width = design.calendar.width.min((w - 2.0 * gap).max(1.0));
@@ -42,7 +62,7 @@ pub(super) fn nav_rect(card: RectF, action: CalendarAction) -> Option<RectF> {
             card.w - design.calendar.nav_right - design.calendar.nav_width,
             design.calendar.nav_width,
         ),
-        CalendarAction::Today => return None,
+        CalendarAction::Today | CalendarAction::Cell(_) => return None,
     };
     Some(RectF {
         x: card.x + x,
@@ -53,6 +73,9 @@ pub(super) fn nav_rect(card: RectF, action: CalendarAction) -> Option<RectF> {
 }
 pub fn calendar_hit(w: f32, h: f32, pos: Point<f64, Logical>) -> Option<CalendarAction> {
     let card = calendar_rect(w, h);
+    if android_mode() {
+        return picker::Picker::new(card).hit(pos);
+    }
     [CalendarAction::Previous, CalendarAction::Next]
         .into_iter()
         .find(|a| nav_rect(card, *a).is_some_and(|r| r.contains(pos)))

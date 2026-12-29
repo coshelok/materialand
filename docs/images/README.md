@@ -18,7 +18,8 @@ compatibility, input latency or frame rates on a real desktop.
 | All apps and search | [Alphabet index](android-apps-light.jpg) · [Search results](android-search-dark.jpg) |
 | Control center | [Quick settings and media](android-shade-dark.jpg) · [Wallpaper & style](android-colors-light.jpg) |
 | Recents | [Window carousel and split controls](android-recents-dark.jpg) |
-| Animation | [Drawer, shade and Do not disturb (silent MP4, 6 seconds)](android-motion.mp4) |
+| Calendar | [Date picker and idle focus timer](android-calendar-dark.jpg) |
+| Animation | [Player arrival, timer, date picker, drawer and shade (silent MP4, 9 seconds)](android-motion.mp4) |
 
 Run these commands from the repository root. The first writes light and
 dark PNGs to `target/visual-audit/`. The second samples the shell's springs
@@ -28,7 +29,7 @@ FFmpeg with libx264.
 
 ```sh
 MATERIALAND_PREVIEW_SIZE=1920x1080 MATERIALAND_PREVIEW_LANGUAGE=ru \
-  MATERIALAND_PREVIEW_SCENE=home,apps,search,shade,colors,recents \
+  MATERIALAND_PREVIEW_SCENE=home,calendar,apps,search,shade,colors,recents \
   cargo test --locked write_android_previews -- --ignored --test-threads=1
 cargo test --release --locked write_android_motion_preview -- --ignored --test-threads=1
 ```
@@ -38,7 +39,7 @@ these versions locally in the same output directory, run
 
 ```sh
 cd target/visual-audit
-for scene in home-light home-dark apps-light search-dark shade-dark colors-light recents-dark; do
+for scene in home-light home-dark calendar-dark apps-light search-dark shade-dark colors-light recents-dark; do
   ffmpeg -i "android-${scene}.png" -frames:v 1 -q:v 2 -pix_fmt yuvj444p "android-${scene}.jpg"
 done
 ffmpeg -i android-motion.mp4 -an -c:v libx264 -crf 28 -preset slow \

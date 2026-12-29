@@ -124,6 +124,9 @@ pub(crate) fn finish_compositor_press(state: &mut State, pos: Point<f64, Logical
         return;
     }
     if let Some(hit) = state.shell.home.pressed.take() {
+        if let Some(key) = hit.widget_key() {
+            state.shell.press_end(key);
+        }
         if let shell::HomeHit::App(i) = hit {
             state.shell.press_end(PressKey::Home(i));
         }
@@ -135,6 +138,12 @@ pub(crate) fn finish_compositor_press(state: &mut State, pos: Point<f64, Logical
                         let tile = state.shell.home_tile_rect(w, h, i);
                         let icon = shell::app_icon_rect(tile);
                         launch_or_focus(state, &app, Some(icon));
+                    }
+                }
+                shell::HomeHit::Focus(action) => state.focus_action(action),
+                shell::HomeHit::Player(cmd, _) => {
+                    if let Some(player) = &state.shell.player {
+                        state.services.media.command(player, cmd);
                     }
                 }
                 shell::HomeHit::Previous => state.shell.turn_home_page(w, h, -1),

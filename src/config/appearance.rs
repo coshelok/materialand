@@ -21,6 +21,8 @@ pub struct AppearanceEdits {
     pub appearance: Option<Appearance>,
     pub wallpaper: Option<&'static str>,
     pub clock: Option<&'static str>,
+    pub show_timer: Option<bool>,
+    pub show_player: Option<bool>,
     pub color_mode: Option<&'static str>,
     pub palette_source: Option<&'static str>,
 }

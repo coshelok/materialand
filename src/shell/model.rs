@@ -58,7 +58,7 @@ impl Shell {
             system_status: Default::default(),
             notifications: Default::default(),
             notifications_open: false,
-            launch_error: None,
+            banner: None,
             statusbar_cache: LayerCache::default(),
             navigation_handle: LayerCache::default(),
             navigation_pressed: None,

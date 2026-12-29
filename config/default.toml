@@ -12,6 +12,8 @@ schema_version = 3  # Materialand Android desktop.
 navigation = "buttons"  # buttons for Back, Home and Recents, or gestures for a single handle.
 wallpaper = "bloom"  # bloom, horizon or tonal. Each follows the light and dark palette.
 clock = "digital"  # digital or analog. home.show_clock controls visibility.
+show_timer = true  # Show the focus timer on wide Home screens.
+show_player = true  # Show controls on Home when a media player is available.
 language = "auto"  # auto uses the session locale. Choose en or ru to override.
 
 # Material palette source and local appearance preferences.

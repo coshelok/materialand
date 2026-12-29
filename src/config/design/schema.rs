@@ -50,6 +50,8 @@ pub struct Design {
 pub struct Android {
     pub navigation: String,
     pub clock: String,
+    pub show_timer: bool,
+    pub show_player: bool,
     pub wallpaper: String,
     pub language: String,
 }

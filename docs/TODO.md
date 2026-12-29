@@ -107,6 +107,23 @@ The review branch includes those checks. Physical touch, direct DRM,
 host audio hardware and laptop-specific input remain manual follow-ups.
 The [user guide](USAGE.md) covers navigation and split controls.
 
+- [x] A08. Add Android Home widgets and interactive date selection, 2026-12-29.
+  The focus timer supports pause, reset, a status-strip control and one
+  completion notice. The player shares the shade's MPRIS worker. The
+  style panel saves the visibility of each widget separately. The date
+  picker shows the ISO week and the number of days from today.
+
+At 1920 × 1080, the local pointer tests cover the widget switches,
+saved settings, pausing in the status strip, cancelling a press and a
+held pause across the deadline. The cache regression verifies that a
+tick changes only the 392 × 200 dial and that a replacement player
+invalidates a pending click. Calendar coverage includes dates in
+adjacent months and a week spanning New Year. Strict Clippy passed.
+The [new nine-second example](images/android-motion.mp4) and
+[calendar](images/android-calendar-dark.jpg) use sample content and
+the shell renderer. A physical output and a user's music app remain
+unverified.
+
 The earlier window and launcher checkpoints below describe the foundation.
 They do not count as verification of this new shell.
 

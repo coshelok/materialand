@@ -1,4 +1,4 @@
-//! MPRIS on the compositor's private session bus. No queries while the shade is hidden.
+//! MPRIS on the compositor's private session bus. Query only while a player surface is visible.
 use super::bus::Properties;
 use std::{sync::mpsc, time::Duration};
 use tokio::time::timeout;

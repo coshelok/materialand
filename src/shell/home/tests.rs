@@ -409,3 +409,65 @@ fn android_only_suggests_shortcuts_for_a_new_workspace() {
     assert!(shell.home.apps.is_empty());
     std::fs::remove_dir_all(path).unwrap();
 }
+
+#[test]
+fn android_widget_layers_full_hd() {
+    if !config::android_test() {
+        return;
+    }
+    use crate::system::media::{Command, Player};
+    let mut shell = Shell::new_pending_icons(vec![], ThemeSpec::default());
+    let mut fonts = Fonts::load().unwrap();
+    let (w, h) = (1920., 1080.);
+    let theme = shell.spec.dark();
+    shell.sync_home_context(w, h, true, false);
+    assert!(shell.home_player_visible(w, h));
+    assert_eq!(shell.home_hit(w, h, (1160., 231.).into()), None);
+    shell.player = Some(Player {
+        title: "One".into(),
+        enabled: [false, true, true],
+        ..Default::default()
+    });
+    shell.invalidate_media();
+    assert_eq!(
+        shell.home_hit(w, h, (1160., 231.).into()),
+        None,
+        "not yet visible"
+    );
+    for _ in 0..90 {
+        shell.tick(1. / 60.);
+    }
+    assert_eq!(shell.home_hit(w, h, (1044., 231.).into()), None);
+    let hit = |s: &Shell| s.home_hit(w, h, (1160., 231.).into());
+    let play = hit(&shell);
+    assert_eq!(
+        play,
+        Some(HomeHit::Player(Command::PlayPause, shell.media_revision))
+    );
+    let now = std::time::Instant::now();
+    shell.home.timer.apply(FocusAction::Toggle, now);
+    shell.render_home(&theme, &mut fonts, w, h);
+    let pixels = |cache: &LayerCache| cache.as_ref().unwrap().surface.pixmap.data().as_ptr();
+    let home = pixels(&shell.home.cache);
+    let music = pixels(&shell.home.music_cache);
+    let timer = pixels(&shell.home.timer_cache);
+    shell
+        .home
+        .timer
+        .tick(now + std::time::Duration::from_secs(2));
+    shell.render_home(&theme, &mut fonts, w, h);
+    assert_eq!(home, pixels(&shell.home.cache));
+    assert_eq!(music, pixels(&shell.home.music_cache));
+    assert_ne!(timer, pixels(&shell.home.timer_cache));
+    let s = &shell.home.timer_cache.as_ref().unwrap().surface;
+    assert_eq!((s.width(), s.pixmap.height()), (392, 200));
+    shell.player.as_mut().unwrap().owner = "replacement".into();
+    shell.invalidate_media();
+    assert_ne!(
+        hit(&shell),
+        play,
+        "never send a release to a replacement player"
+    );
+    shell.launcher_open = true;
+    assert!(!shell.home_player_visible(w, h));
+}

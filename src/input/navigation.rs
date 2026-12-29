@@ -163,6 +163,11 @@ fn program_available(program: &str) -> bool {
 
 pub(super) fn status_action(state: &mut State, action: shell::StatusAction) {
     match action {
+        shell::StatusAction::Focus => {
+            if state.shell.home.timer.engaged() {
+                state.focus_action(shell::FocusAction::Toggle);
+            }
+        }
         shell::StatusAction::Clock => {
             super::prepare_shell_overlay(state);
             state.overview.close(state.shell.reduce_motion);

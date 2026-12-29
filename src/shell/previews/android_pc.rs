@@ -49,20 +49,38 @@ fn write_android_previews() {
         canvas.blit(&wallpaper, SkTransform::identity(), 1., None);
         shell.sync_home_context(wf, hf, true, false);
         let area = home_layout(wf, hf).area;
-        let side = config::design().launcher.tile_size as u32;
-        let frame = shell.render_home(&t, &mut fonts, wf, hf);
-        for (i, (layer, alpha)) in frame.pieces.iter().enumerate() {
-            let size = if i == 0 {
-                (area.w.ceil() as u32, area.h.ceil() as u32)
-            } else {
-                (side, side)
-            };
-            paint_preview_layer(&mut canvas, layer, *alpha, size);
+        if name == "light" {
+            preview_controls(&mut shell);
+            let start = std::time::Instant::now();
+            shell.home.timer.apply(FocusAction::Toggle, start);
+            shell
+                .home
+                .timer
+                .tick(start + std::time::Duration::from_secs(508));
         }
+        let frame = shell.render_home(&t, &mut fonts, wf, hf);
+        paint_home_preview(&mut canvas, &frame, area, 1.);
         paint_preview_taskbar(&mut canvas, &mut shell, &mut fonts, &t, w, h);
         paint_preview_bars(&mut canvas, &mut shell, &mut fonts, &t, w, h);
         if include("home") {
             output(&canvas, "home", name);
+        }
+        if include("calendar") {
+            shell.set_calendar_open(true);
+            shell.calendar.navigate(CalendarAction::Cell(21));
+            let calendar = shell.render_calendar(&t, &mut fonts, wf, hf, None);
+            let mut view = canvas.duplicate();
+            let surface = &shell.calendar_layer.as_ref().unwrap().surface;
+            for (layer, alpha) in &calendar.pieces {
+                paint_preview_layer(
+                    &mut view,
+                    layer,
+                    *alpha,
+                    (surface.width(), surface.pixmap.height()),
+                );
+            }
+            output(&view, "calendar", name);
+            shell.set_calendar_open(false);
         }
         let recent_scenes = ["recents", "choose", "no-recents"];
         if recent_scenes.iter().any(|scene| include(scene)) {
@@ -258,6 +276,7 @@ fn preview_controls(shell: &mut Shell) {
         failed: false,
         enabled: [true; 3],
     });
+    shell.invalidate_media();
     if android::russian() {
         for (n, (summary, body)) in shell.notifications.items.iter_mut().zip([
             (
@@ -309,11 +328,9 @@ fn write_android_motion_preview() {
     let (w, h) = (1920u32, 1080u32);
     let (wf, hf) = (w as f32, h as f32);
     let mut shell = preview_shell(wf, hf, spec);
-    preview_controls(&mut shell);
     shell.sync_home_context(wf, hf, true, false);
     let wallpaper = super::super::wallpaper::paint_wallpaper(&theme, w, h.div_ceil(64) * 64);
     let area = home_layout(wf, hf).area;
-    let side = config::design().launcher.tile_size as u32;
     let mut home = Surface::new(w, h);
     paint_preview_taskbar(&mut home, &mut shell, &mut fonts, &theme, w, h);
     shell.set_reduce_motion(false);
@@ -350,8 +367,24 @@ fn write_android_motion_preview() {
         .spawn()
         .unwrap();
     let mut input = encoder.stdin.take().unwrap();
-    for frame_index in 0..180 {
+    let start = std::time::Instant::now();
+    for frame_index in -90i32..180 {
+        let now = start + std::time::Duration::from_secs_f64(f64::from(frame_index + 90) / 30.);
+        shell.home.timer.tick(now);
         match frame_index {
+            -84 => preview_controls(&mut shell),
+            -69 => {
+                shell.home.pressed = Some(HomeHit::Focus(FocusAction::Toggle));
+                shell.press_begin(PressKey::Timer, (0., 0.), 0., 0.966);
+            }
+            -64 => {
+                shell.home.pressed = None;
+                shell.press_end(PressKey::Timer);
+                shell.home.timer.apply(FocusAction::Toggle, now);
+            }
+            -51 => shell.set_calendar_open(true),
+            -34 => shell.calendar.navigate(CalendarAction::Cell(21)),
+            -12 => shell.set_calendar_open(false),
             13..=26 => shell.drag_launcher((frame_index - 12) as f32 * 0.042),
             27 => shell.release_launcher_drag(true, 1.4),
             56 => shell.release_launcher_drag(false, 0.),
@@ -373,15 +406,20 @@ fn write_android_motion_preview() {
         let visibility = shell.shade_background_visibility();
         if visibility > 0.001 && shell.launcher_progress() < 1. {
             let frame = shell.render_home(&theme, &mut fonts, wf, hf);
-            for (i, (layer, alpha)) in frame.pieces.iter().enumerate() {
-                let size = if i == 0 {
-                    (area.w.ceil() as u32, area.h.ceil() as u32)
-                } else {
-                    (side, side)
-                };
-                paint_preview_layer(&mut view, layer, *alpha * visibility, size);
-            }
+            paint_home_preview(&mut view, &frame, area, visibility);
             paint_preview_taskbar(&mut view, &mut shell, &mut fonts, &theme, w, h);
+        }
+        if shell.calendar_progress() > 0.001 {
+            let frame = shell.render_calendar(&theme, &mut fonts, wf, hf, None);
+            let surface = &shell.calendar_layer.as_ref().unwrap().surface;
+            for (layer, alpha) in &frame.pieces {
+                paint_preview_layer(
+                    &mut view,
+                    layer,
+                    *alpha,
+                    (surface.width(), surface.pixmap.height()),
+                );
+            }
         }
         if shell.launcher_progress() > 0.001 {
             let frame =

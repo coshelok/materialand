@@ -3,6 +3,7 @@ use super::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StatusAction {
     Clock,
+    Focus,
     Notifications,
     Wifi,
     Bluetooth,
@@ -30,6 +31,7 @@ pub fn statusbar_button(w: f32, action: StatusAction) -> RectF {
             / items.iter().map(|key| width(key)).sum::<f32>().max(1.0))
         .min(1.0);
         let key = match action {
+            StatusAction::Focus => "", // Not a Smart Dock tray item.
             StatusAction::Clock => "clock",
             StatusAction::Notifications => "notifications",
             StatusAction::Wifi => "wifi",
@@ -65,6 +67,7 @@ pub fn statusbar_button(w: f32, action: StatusAction) -> RectF {
     let (x, width) = match action {
         StatusAction::Clock => (d.padding, clock),
         StatusAction::Notifications => (d.padding + clock, item),
+        StatusAction::Focus => (d.padding + clock + item + 10., 96.),
         StatusAction::Wifi => (w - d.padding - battery - 2.0 * item, item),
         StatusAction::Bluetooth => (w - d.padding - battery - item, item),
         StatusAction::Shade => (w - d.padding - battery, battery),
@@ -108,6 +111,13 @@ pub fn statusbar_hit(w: f32, pos: Point<f64, Logical>) -> Option<StatusAction> {
     )
 }
 impl Shell {
+    pub(crate) fn focus_chip(&self, w: f32) -> Option<RectF> {
+        (android_mode()
+            && w >= 460.
+            && self.home.timer.engaged()
+            && !self.home_timer_visible(w, self.home.last_height()))
+        .then(|| statusbar_button(w, StatusAction::Focus))
+    }
     pub fn statusbar_visible(&self, fullscreen: bool, overview: bool) -> bool {
         tablet_mode()
             && (!fullscreen
@@ -146,7 +156,19 @@ impl Shell {
         let over_scrim = android_mode()
             && (self.recents_visible || self.quick_settings_progress() > 0.48)
             && self.launcher_progress() < 0.48;
+        let chip = self.focus_chip(w);
+        let seconds = self.home.timer.remaining();
+        let minutes = seconds.div_ceil(60);
         let key = KeyHash::new()
+            .bool(chip.is_some())
+            .bool(chip.is_some() && self.home.timer.running())
+            .u32(if chip.is_none() {
+                0
+            } else if seconds < 60 {
+                seconds
+            } else {
+                minutes * 60
+            })
             .u64(theme.cache_key())
             .bool(over_scrim)
             .u32(w.to_bits())
@@ -202,6 +224,30 @@ impl Shell {
             &text,
             theme.on_surface,
         );
+        if let Some(r) = chip {
+            let run = self.home.timer.running();
+            let (bg, ink, icon) = if run {
+                (
+                    colors.primary_container,
+                    colors.on_primary_container,
+                    "pause",
+                )
+            } else {
+                (
+                    colors.tertiary_container,
+                    colors.on_tertiary_container,
+                    "play_arrow",
+                )
+            };
+            let time = if seconds < 60 {
+                format!("{seconds} {}", ui("s", "с"))
+            } else {
+                format!("{minutes} {}", ui("min", "мин"))
+            };
+            s.fill_round_rect(r.x, 3., r.w, r.h - 6., 15., bg);
+            fonts.draw_icon_centered(&mut s, r.x + 19., r.h / 2., icon, 19., ink);
+            fonts.draw_text_centered(&mut s, (r.x + 59., r.h / 2.), text_style, &time, ink);
+        }
         for (action, glyph, active) in [
             (
                 StatusAction::Notifications,
