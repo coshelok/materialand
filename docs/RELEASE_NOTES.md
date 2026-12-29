@@ -1,3 +1,28 @@
+# MateriaLand 0.10.0
+
+Android Workspace Update. This release refines the Android desktop introduced
+in 0.9.0, with a more interactive Home, quick controls and native window carousel.
+
+- Home: combined search and favorites on wide displays, focus timer and media
+  widgets, interactive calendar, wallpaper previews, clock styles and colors.
+- All apps: reversible sheet motion, changing corner radius, staged cached rows
+  and direct scrolling between icons.
+- Quick controls: separate volume and brightness sliders, radio toggles and
+  detail pages, Night light, Do not disturb, Reduce motion and Style actions.
+- Recents: swipeable live window previews, preserved client aspect ratios,
+  split pairing, side swaps and task closing.
+- Validation: shorter display geometry and gesture ownership regressions;
+  automated nested Wayland sessions with two GTK clients, plus Full HD
+  renderer previews and a motion sample.
+
+The legacy desktop layouts remain selectable. Direct DRM startup, physical
+laptop gestures, brightness and audio hardware still require on-device checks.
+XWayland and multi-monitor layouts are not implemented.
+
+[Installation](INSTALLATION.md) · [Controls](USAGE.md) · [Validation](VALIDATION.md)
+
+---
+
 # MateriaLand 0.9.0
 
 Android on PC Update. The new Android-inspired shell is the default, with the

@@ -8,7 +8,7 @@ Linux windows. Smart Dock, tablet and classic desktop layouts remain selectable.
 
 [![Rust checks and integration tests](https://github.com/coshelok/materialand/actions/workflows/ci.yml/badge.svg)](https://github.com/coshelok/materialand/actions/workflows/ci.yml)
 
-[What's new in 0.9.0](docs/RELEASE_NOTES.md) · [Install](docs/INSTALLATION.md) · [Controls](docs/USAGE.md) · [Configure](docs/CONFIGURATION.md)
+[What's new in 0.10.0](docs/RELEASE_NOTES.md) · [Install](docs/INSTALLATION.md) · [Controls](docs/USAGE.md) · [Configure](docs/CONFIGURATION.md)
 
 | Android Home | Android control center |
 | --- | --- |
@@ -108,7 +108,7 @@ layouts are not implemented. Hardware brightness, Night light, and touchpad gest
 require a direct session and compatible hardware.
 
 The [0.9.0 release](docs/RELEASE_NOTES.md) introduced the Android layout.
-The previews above show the current development version. Physical touchpad
+The previews above show the 0.10.0 release. Physical touchpad
 gestures, audio switching, direct DRM startup and logout from a local TTY still
 need checks on the target laptop. See the [current work list](docs/TODO.md).
 
