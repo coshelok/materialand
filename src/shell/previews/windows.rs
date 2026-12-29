@@ -8,7 +8,7 @@ fn rgb(r: u8, g: u8, b: u8) -> Color {
     Color::from_rgba8(r, g, b, 255)
 }
 
-fn client(index: usize, fonts: &mut Fonts, t: &Theme) -> Surface {
+pub(super) fn client(index: usize, fonts: &mut Fonts, t: &Theme) -> Surface {
     let mut s = Surface::new(SIZE.0 as u32, SIZE.1 as u32);
     let title = TextStyle::headline_small();
     let body = TextStyle::body_large();

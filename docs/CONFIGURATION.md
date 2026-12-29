@@ -13,14 +13,37 @@ mode = "android"
 
 [android]
 navigation = "buttons" # or "gestures"
-wallpaper = "horizon" # bloom or tonal
+wallpaper = "bloom" # or "horizon" or "tonal"
 clock = "digital" # or "analog"
+show_timer = true
+show_player = true
 language = "auto" # en or ru
 ```
 
-Generated legacy navigation profiles migrate with an exact backup named
-`config.toml.pre-android`. Explicit custom layouts and saved shortcuts are
-preserved. Smart Dock, tablet and classic desktop remain selectable.
+Right-click an empty area on Home or choose **Style** in the shade to open
+[Wallpaper & style](images/android-colors-light.jpg). The previews use the
+same painters as the desktop. Choosing a wallpaper or clock updates
+`android.wallpaper` or `android.clock` immediately and saves the choice in
+the background. An explicit wallpaper choice survives the change to Bloom
+as the default. The timer and media switches write `android.show_timer`
+and `android.show_player` independently. These [widgets](USAGE.md#home-widgets)
+share the clock and date area on wide screens. Disabling both
+`home.show_clock` and `home.show_date` removes that entire area.
+The timer's remaining time belongs to the current session.
+
+With an active system palette, the **Dark theme** tile selects `light` or
+`dark` in `appearance.color_mode`. Set it back to `auto` to follow the
+system. With local colors the tile switches `appearance.theme`. The
+palette swatches select the local `appearance.variant` and switch an active
+system palette to `appearance.palette_source = "local"`. Return to
+**Settings → Appearance → Color source → System palette** to use system
+colors again. The **Reduce motion** tile controls `appearance.reduce_motion`.
+
+The schema 3 migration saves the original as `config.toml.pre-android`.
+Schema 1 tablet layouts and older generated Smart Dock profiles with
+`visual_profile = "pixel_tablet_2025"` move to Android. Saved shortcuts and
+explicit classic desktop layouts are preserved. Smart Dock, tablet and
+classic desktop remain selectable in Settings.
 
 ## Smart Dock desktop (optional)
 
@@ -49,7 +72,8 @@ Tray order runs from left to right. Tiles fill the Smart Dock shade row by row. 
 
 The compositor follows the system palette export in the user cache. Automatic mode follows the export. Choose `light` or `dark` to use that scheme from the same file. Startup uses the local Material seed until a valid export is available. If an update is incomplete, the compositor retains the last valid colors. Set `palette_source = "local"` to use the local seed and palette variant.
 
-Earlier palette keys are accepted and converted on the next save. Schema 2 was the previous Smart Dock default. The first launch with schema 1 saves the original as `config.toml.pre-smart-dock`, then upgrades the file. The old tablet default moves to Smart Dock. An explicit `desktop` remains classic. Select `tablet` after migration to keep using the tablet layout.
+Earlier palette keys are accepted and converted on the next save. See
+[Android desktop](#android-desktop) for migration from older layouts.
 
 ## Optional Pixel Tablet layout
 
@@ -145,7 +169,12 @@ Files live in `$XDG_CONFIG_HOME/materialand/`, or `~/.config/materialand/` when 
 | `home-apps` | Legacy ordered home shortcuts; imported if no workspace exists, then preserved |
 | `pinned-apps` | Dock pin identities, in display order |
 
-Manage these through an application's context menu. Drag home shortcuts into free cells or onto another shortcut to swap positions. Hold an icon near the right edge to create another page. Empty cells remain empty. The dock pin action is available in `navigation.mode = "desktop"`. Home shortcuts and dock pins are independent; empty files preserve an intentionally empty selection. Missing application identities remain saved for reinstalls. Unpinning the terminal leaves `Super+Enter` available.
+Manage these through an application's context menu. Drag Home shortcuts
+into free cells or onto another shortcut to swap positions. Hold an icon
+near the right edge to create another page. Home shortcuts and dock pins
+are independent. Empty files preserve an intentionally empty selection.
+Missing application identities remain saved for reinstalls. Unpinning
+the terminal leaves `Super+Enter` available.
 
 ## Navigation and system services
 
@@ -163,10 +192,10 @@ cells are retained, with overflow remapped when the available grid changes.
 
 ### Panel entrance and dismissal
 
-`motion.sheet_stiffness` and `motion.sheet_damping` control shade/drawer entrance
-in tablet mode. Dismissal derives its spring from these values: stiffness × 1.8,
-with damping at least 1.0 to avoid oscillation. Recents follows the same rule using
-`overview.transition_stiffness` and `overview.transition_damping`; desktop panels
+`motion.sheet_stiffness` and `motion.sheet_damping` control shade and drawer
+entrance in Android and tablet modes. Dismissal multiplies the stiffness by
+1.8 and uses damping of at least 1.0 to avoid oscillation. Recents follows the
+same rule using `overview.transition_stiffness` and `overview.transition_damping`. Desktop panels
 use the spatial motion values. Reversing a transition preserves its current pose
 and velocity. Reduce motion still snaps directly to the requested state.
 

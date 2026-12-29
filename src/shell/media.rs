@@ -15,6 +15,13 @@ fn button(width: f32, index: usize) -> RectF {
 
 impl Shell {
     pub fn invalidate_media(&mut self) {
+        self.home.player_changed(
+            self.player.is_some(),
+            self.reduce_motion
+                || !self.home_active
+                || self.quick_settings_open
+                || self.launcher_open,
+        );
         self.media_revision = self.media_revision.wrapping_add(1);
         self.player_layer = LayerCache::default();
     }

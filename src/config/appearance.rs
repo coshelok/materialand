@@ -14,6 +14,27 @@ pub struct Appearance {
     pub variant: ColorVariant,
     pub reduce_motion: bool,
 }
+/// Only explicitly selected keys are included in an asynchronous save.
+/// Keep Home selections independent from the local fallback color scheme.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct AppearanceEdits {
+    pub appearance: Option<Appearance>,
+    pub wallpaper: Option<&'static str>,
+    pub clock: Option<&'static str>,
+    pub show_timer: Option<bool>,
+    pub show_player: Option<bool>,
+    pub color_mode: Option<&'static str>,
+    pub palette_source: Option<&'static str>,
+}
+
+impl From<Appearance> for AppearanceEdits {
+    fn from(appearance: Appearance) -> Self {
+        Self {
+            appearance: Some(appearance),
+            ..Self::default()
+        }
+    }
+}
 #[derive(Clone, Default)]
 pub struct AppearanceStore {
     path: Option<PathBuf>,
@@ -42,7 +63,7 @@ impl AppearanceStore {
             reduce_motion: design.appearance.reduce_motion,
         })
     }
-    pub fn save(&self, appearance: Appearance) -> io::Result<()> {
+    pub fn save(&self, appearance: impl Into<AppearanceEdits>) -> io::Result<()> {
         if let Some(path) = &self.path {
             write_preferences(path, appearance)?;
         }

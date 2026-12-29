@@ -13,6 +13,7 @@ model and visuals of the everyday desktop to look and feel like Android
 on a PC. The work was merged into `main` for the 0.9.0 release checkpoint. Keep the Wayland
 compositor, native clients and the user's saved data. Make the new shell
 the default and keep the older layouts selectable for existing setups.
+Further work builds on f82c553 in `feature/android-workspace`.
 
 - [x] A01. Establish the Android session, migration and a reversible layout
   choice. Preserve appearance preferences, pins and sparse Home positions.
@@ -23,11 +24,11 @@ the default and keep the older layouts selectable for existing setups.
   keyboard equivalents. Honor grabs, cancellation and reduced motion.
 - [x] A04. Rebuild All apps around browsing and instant search, with a
   clear way to launch, return to a task, pin and place a shortcut.
-- [ ] A05. Recompose quick controls, media and notifications. Keep device
+- [x] A05. Recompose quick controls, media and notifications. Keep device
   controls truthful about availability. Make Settings easy to reach.
-- [ ] A06. Rework task presentation and multitasking. Exercise restore,
+- [x] A06. Rework task presentation and multitasking. Exercise restore,
   split choice, divider movement and application close behavior.
-- [ ] A07. Check transitions and input ownership, inspect both palettes at
+- [x] A07. Check transitions and input ownership, inspect both palettes at
   1920 × 1080 and test real clients separately from renderer fixtures.
   Update the user guide, README and GitHub review branch.
 
@@ -61,6 +62,67 @@ Reviewed light and dark drawer, search and Home fixtures. GitHub run
 52314207949 passed all 26 integration tests including the new Android
 Back sequence, focus transfer and matching keyboard events with two
 real in-process Wayland surfaces.
+
+A05 checkpoint. The 0.9.0 release added a two-column control center,
+brightness and volume strips, MPRIS controls and swipe dismissal. The
+fixed controls could obscure all the tiles on short outputs. Sliders now
+scroll with the list below 480 logical pixels of usable height. A new
+gesture can begin in a gap. The Android palette has a smaller header.
+Verified matching targets at seven sizes from 320 × 640 through Full HD,
+interrupted volume edits, notification replacement, outside taps and
+dragging. At 1920 × 1080 both column rasters survive slider changes and
+notification swipes. The levels raster occupies at most 672 × 130 pixels.
+Inspected both palettes at 720 × 420. Strict Clippy and 15 focused tests
+passed. System volume and physical touch remain unverified.
+
+A06 checkpoint. Recents centers the selected live window and preserves
+each client's aspect ratio. Drag sideways from a card or the backdrop,
+swipe a card up to dismiss, or use the action strip for split, swap and
+cancel. The empty state leads to All apps. Local checks passed 16 Android
+tests including portrait cards and reachable controls at four sizes.
+Added a three-client integration test. GitHub run 52368055998 previously
+verified the keyboard switcher, tiling and restoration with two GTK clients
+inside a private nested desktop. That run predates the new carousel.
+
+A05–07 visual pass, 2026-12-29. The review branch now pairs the desktop
+layout of BlissOS with rounded Pixel-style controls. Home has a single row
+for search and favorites. Bloom is the new default. Explicit choices stay
+in place. A right-click on the background opens Wallpaper & style. The
+drawer reveals its rows in sequence. Both shade columns follow the drag,
+with separate controls for switching a radio and opening its device list.
+The two compact toggles control quiet mode and reduced motion.
+
+The user limited this visual pass to 1920 × 1080. The [preview gallery](images/README.md)
+contains renderer fixtures and a six-second animation sampled from the
+shell's own springs. Reviewed both palettes, including a dark wallpaper
+thumbnail that triggered a tiny-skia assertion before the subpixel glow
+fix. The Full HD style regression follows pointer presses from Home,
+selects a wallpaper and clock, waits for the writer and inspects a temporary
+TOML file. It also checks that choosing a local swatch with an active
+system palette persists the new source. Strict Clippy passed.
+
+[Run 52369716632](https://github.com/coshelok/materialand/actions/runs/52369716632)
+on d2fe19f covered the three-client Recents flow and the nested GTK session.
+The review branch includes those checks. Physical touch, direct DRM,
+host audio hardware and laptop-specific input remain manual follow-ups.
+The [user guide](USAGE.md) covers navigation and split controls.
+
+- [x] A08. Add Android Home widgets and interactive date selection, 2026-12-29.
+  The focus timer supports pause, reset, a status-strip control and one
+  completion notice. The player shares the shade's MPRIS worker. The
+  style panel saves the visibility of each widget separately. The date
+  picker shows the ISO week and the number of days from today.
+
+At 1920 × 1080, the local pointer tests cover the widget switches,
+saved settings, pausing in the status strip, cancelling a press and a
+held pause across the deadline. The cache regression verifies that a
+tick changes only the 392 × 200 dial and that a replacement player
+invalidates a pending click. Calendar coverage includes dates in
+adjacent months and a week spanning New Year. Strict Clippy passed.
+The [new nine-second example](images/android-motion.mp4) and
+[calendar](images/android-calendar-dark.jpg) use sample content and
+the shell renderer. A physical output and a user's music app remain
+unverified.
 
 The earlier window and launcher checkpoints below describe the foundation.
 They do not count as verification of this new shell.

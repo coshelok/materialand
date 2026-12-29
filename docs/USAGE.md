@@ -29,19 +29,22 @@
 
 ## Layout and navigation
 
-The default Android layout has a status strip, Home with favorites and search,
-a floating dock, and Back / Home / Recents controls (or a gesture handle).
-Drag down from the status strip to open the control center; on wide displays
-quick controls and notifications have separate columns. Drag horizontally on
-a notification to dismiss it. Hold app icons for actions, or drag shortcuts
-between All apps, Home and the dock. On Home, typing opens search.
+In the default Android layout, press **Super** to return to
+[Home](images/android-home-light.jpg). On a wide screen, search and
+favorites share a row above Back, Home and Recents. When an app opens,
+the taskbar moves to the center and the three buttons move to the right.
+You can switch to a gesture handle in [Settings](CONFIGURATION.md#android-desktop).
 
-The following older layouts remain selectable in Settings.
-
-
-Smart Dock places apps on the left and system controls on the right. Click the battery area to open quick settings, or press `Super+S`. Choose **Settings** for desktop, input and hardware preferences. A maximized client fits above the bottom panel. An application requesting fullscreen gets the complete output. The panel returns when the client exits fullscreen.
-
-The optional tablet layout uses a compact Android-style status strip at the top (time, notifications, radios and battery), with a floating taskbar for pinned and running applications at the bottom. A bare Super press returns home on release; using Super in a shortcut does not trigger Home. Ordinary windows reserve space for the status strip and taskbar; fullscreen applications hide both. The taskbar slides away as the shade or app drawer opens, and remains usable in recent apps. Right-click an app and choose Pin to taskbar or Unpin from taskbar; home shortcuts remain independent. Escape dismisses the current overlay.
+- Start typing on Home to search, or drag up from empty space for All apps.
+- Right-click empty space on Home for [Wallpaper & style](images/android-colors-light.jpg).
+  Choose Bloom, Horizon or Tonal, pick a digital or analog clock, and
+  select a color palette. Picking a swatch while the system palette is
+  active switches to local colors. To follow the system again, choose
+  **Settings → Appearance → Color source → System palette**. Back returns
+  to quick settings.
+- Drag down from the status strip for [quick settings and notifications](#quick-settings-and-notifications).
+- Hold an app icon for actions or drag shortcuts between All apps, Home
+  and the dock.
 
 Selecting an app from its pin, desktop shortcut or launcher entry brings back
 its most recently used window, including after Home. Other windows of that app
@@ -49,12 +52,47 @@ stay available separately. A horizontal three-finger swipe switches between
 the last two tasks. Back cancels the first selection in split setup before
 closing recent apps.
 
+### Home widgets
+
+On a wide Android desktop, the [timer and media controls](images/android-home-light.jpg)
+sit beside the clock. Right-click the background and use **Wallpaper & style**
+to hide either widget. Your shortcuts keep their positions.
+
+- **Focus timer**. Choose 15, 25 or 45 minutes and press Play. Pause before
+  choosing another duration. Reset returns to the start of the selected
+  interval. While you work in a window, click the countdown beside the
+  status clock to pause or resume. It shows seconds in the last minute.
+  Hiding the widget keeps a running timer going until it finishes or the
+  session ends. Completion adds a notification. Do not disturb silences
+  the banner. Starting a timer leaves your notification preferences alone.
+- **Media player**. When an MPRIS player is available, use Previous,
+  Play/Pause or Next. The player determines which controls are available.
+  Hiding the widget leaves the shade controls available.
+- **Calendar**. Click the clock or date to open the [date picker](images/android-calendar-dark.jpg).
+  Select a day to see the ISO week and distance from today. Dim dates
+  lead into adjacent months. Left and Right move one day, Up and Down
+  move a week, and Page Up and Page Down change the month. Press Home
+  or click **Today** to return to the current date. Escape closes the panel.
+
+### Other layouts
+
+Smart Dock, tablet and classic desktop remain selectable in Settings.
+
+Smart Dock places apps on the left and system controls on the right. Click the battery area to open quick settings, or press `Super+S`. Choose **Settings** for desktop, input and hardware preferences. A maximized client fits above the bottom panel. An application requesting fullscreen gets the complete output. The panel returns when the client exits fullscreen.
+
+The optional tablet layout uses a compact Android-style status strip at the top (time, notifications, radios and battery), with a floating taskbar for pinned and running applications at the bottom. A bare Super press returns home on release; using Super in a shortcut does not trigger Home. Ordinary windows reserve space for the status strip and taskbar; fullscreen applications hide both. The taskbar slides away as the shade or app drawer opens, and remains usable in recent apps. Right-click an app and choose Pin to taskbar or Unpin from taskbar; home shortcuts remain independent. Escape dismisses the current overlay.
+
 ## Search
 
 Press **Super+P** to browse the app grid. **Windows** shows open and
 minimized windows in recent-use order. **Settings** lists the available
 pages. Start typing from the grid to search all three categories, or open
 Windows or Settings first to search just that category.
+
+In the [Android drawer](images/android-apps-light.jpg), drag along the
+alphabet on the right to jump to a group of installed apps. Drag vertically
+in a gap between icons to scroll a long list. At the top, drag down to
+close the drawer.
 
 Try `звук` for Sound or `dark theme` for Color mode. A query can combine
 words from the name and keywords in any order. Exact and prefix matches
@@ -99,9 +137,10 @@ Release settles it using distance and recent velocity; a pause clears the fling.
 Cancelling the gesture restores its starting state. With Reduce motion enabled,
 the action happens at the end of the gesture without intermediate motion.
 
-The shade reveals downward from its top edge: header, brightness, tile rows, then
-notification content. These phases follow expansion progress, including reversal;
-text and icons keep their native size.
+The drawer's leading corners flatten as it reaches the status strip, and
+rows of icons appear in sequence. The shade reveals its header, sliders,
+tile rows and notifications as you pull down. Both transitions follow the
+drag in either direction. [Watch the Full HD preview](images/android-motion.mp4)
 
 ## Touchpad input
 
@@ -125,6 +164,17 @@ application. In a nested session the host may reserve Alt+Tab. Use
 
 ## Recent apps and split screen
 
+Open [Android Recents](images/android-recents-dark.jpg) with the square
+navigation button or **Super+Tab**. The center card shows the selected
+window in its original proportions.
+
+| Action | How |
+| --- | --- |
+| Browse | Drag a card or the backdrop sideways, scroll, or use the arrows. **Home** and **End** jump to the first and last cards. |
+| Restore | Click a preview or press **Enter** for the selected window. With no recent windows, **Enter** opens All apps. |
+| Close | Drag a card up, choose **Close** below the selected card, or press **Delete**. A short drag springs back. The app can ask to save work or decline the close request. |
+| Pair windows | Choose **Split screen** beneath the first window. Choose **Swap sides** to move it to the other side, then click a second preview or press **Enter**. **Cancel** clears the first choice. |
+
 For a keyboard split, open two windows and press **Super+←** to put the
 current window on the left. The overview suggests another window. Press
 **Enter** to accept, or use the arrows to pick a different partner. A
@@ -137,7 +187,12 @@ Add **Shift** to move the divider. Each app's minimum and maximum sizes
 limit how far it can move. A fixed-size dialog may be unable to share
 the screen. Pick another partner or cancel.
 
-On wide, sufficiently tall outputs, recent apps use a two-row tablet grid; compact outputs use a carousel. Scroll or use arrow keys, click a preview to restore it, and use its close button or drag it upward to close it. The card continues upward after release; once it leaves the screen, the app receives a normal close request and neighboring cards slide into the gap. A short drag returns smoothly. Applications may still ask to save work; a card returns if its app ignores or cancels closing. Click the split icon under one preview, then click another preview or its split icon to complete the pair. Click the first icon again to cancel. If the apps need more room, the first selection stays active so you can choose another app. Drag the divider or either adjacent inner window edge to resize both panes; right-click the divider or maximize either app to leave split screen.
+Drag the divider or either adjacent inner window edge to resize both
+panes. Right-click the divider or maximize either app to leave split screen.
+
+The other layouts retain a two-row grid when space permits and a carousel
+on compact outputs. Use the split icon under a preview, then click a second
+preview or its split icon. Click the first icon again to cancel.
 
 ## App shortcuts and windows
 
@@ -162,13 +217,33 @@ Right-click an app to add/remove its home shortcut. Drag an icon to any free cel
 
 ## Quick settings and notifications
 
+Press **Super+S** or pull down from the status strip. On wide screens
+the [Android control center](images/android-shade-dark.jpg) has two
+independently scrollable columns.
+
+- Drag the brightness or volume slider. Click the speaker to mute or
+  unmute. Choose **Audio output** to change the playback device. A
+  control can be unavailable if its service or device is missing.
+- Click Wi-Fi or Bluetooth to toggle the radio. The arrow at the right of
+  each tile opens its network or device list. **Dark theme** switches
+  the color mode.
+- The four smaller controls are **Night light**, **Do not disturb**,
+  **Reduce motion** and **Style**. Active switches change color and
+  become more square. **Style** opens Wallpaper & style.
+- Drag a notification sideways to dismiss it, use **Clear all** for the
+  list, or choose **Manage** to open notification preferences. On compact
+  screens, use the bell in the status strip to open the notification page.
+
 In Smart Dock, open **Settings → Notifications & controls** to [rearrange tiles or hide them](images/smart-dock-tiles.png). The **Taskbar** page has the same controls for tray icons. Choose **Sound** in the shade to see the current playback device, select a different output or open full sound settings. Back returns to the tiles.
 
-Wi-Fi and Bluetooth tiles show actual service state. Click a tile to toggle the radio; its chevron opens available Wi-Fi networks or paired Bluetooth devices. The shade also shows battery percentage and charging state. In the wide tablet layout, quick settings and notifications sit side by side with independent scrolling. On compact outputs, the status-strip bell opens the notification page. Notifications support individual dismissal, Clear all, named and default actions, grouping by app, collapse/expand and quiet mode. See [System controls](SYSTEM_CONTROLS.md) for dependencies and connection setup.
+The tablet layout also shows quick settings and notifications side by side
+when space permits. Notifications support grouping by app, expand and
+collapse, named and default actions, and quiet mode. See
+[System controls](SYSTEM_CONTROLS.md) for dependencies and connection setup.
 
 When a media player is active, the shade shows its title and artist above the
-notifications. Use previous, play/pause and next; unavailable transport controls
-stay disabled. The player is not queried while the shade is closed.
+notifications. The [Home media widget](#home-widgets) shares the same controls.
+Polling stops when neither surface needs media information.
 
 ## App icons
 

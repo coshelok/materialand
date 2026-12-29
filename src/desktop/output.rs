@@ -44,6 +44,10 @@ impl State {
             return;
         }
         crate::input::cancel_swipe(self);
+        self.overview.cancel_press(self.shell.reduce_motion);
+        if matches!(self.interaction, Interaction::ShadeVolume { .. }) {
+            self.finish_interaction(0x110);
+        }
         self.shell.clear_departures();
         self.display.size = mode.size.to_logical(1);
         self.display.handle.change_current_state(

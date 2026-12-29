@@ -200,13 +200,20 @@ impl Shell {
             store(&mut self.drawer.background, bg, s);
         }
         // Keep the bottom covered when the spatial spring overshoots.
-        pieces.push(piece(
-            &self.drawer.background,
-            RectF {
-                h: anim.h + (-delta).max(0.),
-                ..anim
-            },
-        ));
+        let bounds = RectF {
+            h: anim.h + (-delta).max(0.),
+            ..anim
+        };
+        let (mut sheet, alpha) = piece(&self.drawer.background, bounds);
+        // Only the leading corners are visible. Flatten the sheet into the
+        // status bar as it settles, including a reversed pull from the top.
+        if delta > 0.5 {
+            sheet.rounded = Some(RoundedClip {
+                rect: bounds,
+                radius: (delta * 0.42).min(56.),
+            });
+        }
+        pieces.push((sheet, alpha));
         let field = search_rect(w, h);
         let left = (field.x - 82.).max(0.);
         let view = self.result_layout(w, h).viewport;
@@ -221,7 +228,9 @@ impl Shell {
             self.paint_search_header(&mut s, fonts, t, (w, h), (toolbar.x, toolbar.y));
             store(&mut self.drawer.header, key, s);
         }
-        pieces.push(piece(&self.drawer.header, moved(toolbar)));
+        let visible = (1. - delta / card.h).clamp(0., 1.);
+        let (header, _) = piece(&self.drawer.header, moved(toolbar));
+        pieces.push((header, crate::motion::smooth_opacity(visible * 3.2)));
         if self.search_results().is_empty() && view.h >= 40. {
             let (width, height) = (view.w.min(620.), view.h.min(220.));
             let bounds = RectF {

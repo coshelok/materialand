@@ -500,3 +500,157 @@ fn three_finger_swipes_open_and_close_the_launcher_without_stale_toggles() {
         "a concurrent keyboard action is not undone by an old gesture"
     );
 }
+
+#[test]
+fn android_home_style_full_hd() {
+    if !config::android_test() {
+        return;
+    }
+    use crate::input::{on_pointer_motion, pointer_button};
+    let dir = std::env::temp_dir().join(format!("materialand-style-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("config.toml");
+    std::fs::write(
+        &path,
+        "[android]\nwallpaper = \"bloom\" # favorite\nlanguage = \"en\"\n",
+    )
+    .unwrap();
+    let (_display, mut state) = fresh();
+    state.display.size = (1920, 1080).into();
+    state.restore_appearance(config::AppearanceStore::at(Some(path.clone())));
+    state.shell.sync_home_context(1920., 1080., true, false);
+    state.shell.set_reduce_motion(true);
+    let click = |state: &mut State, x, y, button| {
+        on_pointer_motion(state, (x, y).into(), 100);
+        pointer_button(state, button, true, 101);
+        pointer_button(state, button, false, 102);
+        assert!(state.swallowed_buttons.is_empty());
+    };
+    click(&mut state, 970., 440., 0x111);
+    assert!(state.shell.quick_settings_open && state.shell.appearance_page);
+    // Centers of the middle preview and right clock in the Full HD sheet.
+    click(&mut state, 588., 252., 0x110);
+    click(&mut state, 758., 380., 0x110);
+    assert_eq!(config::design().android.wallpaper, "horizon");
+    assert_eq!(config::design().android.clock, "analog");
+    click(&mut state, 417., 444., 0x110);
+    click(&mut state, 758., 444., 0x110);
+    assert!(!config::design().android.show_timer);
+    assert!(!config::design().android.show_player);
+    state.appearance_writer.flush();
+    let saved = std::fs::read_to_string(&path).unwrap();
+    assert!(
+        saved.contains("wallpaper = \"horizon\" # favorite"),
+        "{saved}"
+    );
+    assert!(saved.contains("clock = \"analog\"") && saved.contains("language = \"en\""));
+    assert!(saved.contains("show_timer = false") && saved.contains("show_player = false"));
+    assert!(!saved.contains("[appearance]"));
+    // An imported scheme can have a different appearance from the local
+    // fallback, even when the chosen variant has the same name.
+    state.shell.using_system_palette = true;
+    let selected = crate::theme::VARIANTS
+        .iter()
+        .position(|v| *v == state.theme_spec.variant)
+        .unwrap();
+    let chip = crate::shell::palette_chip_rect_in(
+        crate::shell::quick_settings_rect(1920., 1080.),
+        selected,
+    );
+    click(
+        &mut state,
+        f64::from(chip.x + chip.w / 2.),
+        f64::from(chip.y + chip.h / 2.),
+        0x110,
+    );
+    assert!(!state.shell.using_system_palette);
+    assert_eq!(config::design().appearance.palette_source, "local");
+    state.appearance_writer.flush();
+    let saved = std::fs::read_to_string(&path).unwrap();
+    assert!(saved.contains("palette_source = \"local\""), "{saved}");
+    assert!(saved.contains("clock = \"analog\""));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn android_widgets_full_hd() {
+    if !config::android_test() {
+        return;
+    }
+    use crate::input::{on_pointer_motion, pointer_button};
+    use crate::shell::{FocusAction, HomeHit};
+    use std::time::{Duration, Instant};
+    let (_display, mut state) = fresh();
+    let (w, h) = (1920., 1080.);
+    state.display.size = (1920, 1080).into();
+    state.shell.sync_home_context(w, h, true, false);
+    state.shell.set_reduce_motion(true);
+    let click = |state: &mut State, x, y| {
+        on_pointer_motion(state, (x, y).into(), 110);
+        pointer_button(state, 0x110, true, 111);
+        pointer_button(state, 0x110, false, 112);
+        assert!(state.swallowed_buttons.is_empty());
+    };
+    // Default Full HD geometry, right of the clock. Dismiss a press outside its target.
+    let (play, reset) = (1608., 1699.);
+    click(&mut state, 1583., 158.);
+    assert_eq!(state.shell.home.timer.minutes(), 15);
+    on_pointer_motion(&mut state, (play, 231.).into(), 100);
+    pointer_button(&mut state, 0x110, true, 101);
+    assert_eq!(
+        state.shell.home.pressed,
+        Some(HomeHit::Focus(FocusAction::Toggle))
+    );
+    on_pointer_motion(&mut state, (play, 460.).into(), 102);
+    pointer_button(&mut state, 0x110, false, 103);
+    assert!(!state.shell.home.timer.running());
+
+    click(&mut state, play, 231.);
+    assert!(state.shell.home.timer.running());
+    assert!(state.shell.focus_chip(w).is_none());
+    click(&mut state, 1703., 158.);
+    assert_eq!(
+        state.shell.home.timer.minutes(),
+        15,
+        "don't reset a running session"
+    );
+    assert!(state.tick_focus(Instant::now() + Duration::from_secs(8)));
+    assert_eq!(state.shell.home.timer.remaining(), 892);
+
+    // In a window the status chip replaces the card and only redraws on label changes.
+    state.shell.sync_home_context(w, h, false, false);
+    let chip = state.shell.focus_chip(w).unwrap();
+    assert!(!state.tick_focus(Instant::now() + Duration::from_secs(10)));
+    let x = f64::from(chip.x + chip.w / 2.);
+    click(&mut state, x, 18.);
+    assert!(!state.shell.home.timer.running());
+    assert!(state.shell.focus_chip(w).is_some());
+    click(&mut state, x, 18.);
+    assert!(state.shell.home.timer.running());
+    state.shell.sync_home_context(w, h, true, false);
+    click(&mut state, reset, 231.);
+    assert_eq!(state.shell.home.timer.remaining(), 900);
+    assert!(!state.shell.home.timer.running());
+
+    state.notifications.toggle_quiet();
+    state.poll_notifications();
+    click(&mut state, play, 231.);
+    // Hold pause through the deadline. The release must not restart the session.
+    pointer_button(&mut state, 0x110, true, 120);
+    let end = Instant::now() + Duration::from_secs(901);
+    assert!(state.tick_focus(end));
+    pointer_button(&mut state, 0x110, false, 121);
+    assert!(!state.tick_focus(end));
+    state.poll_notifications();
+    assert!(state.shell.home.timer.finished());
+    assert_eq!(state.shell.notifications.items.len(), 1);
+    let notice = &state.shell.notifications.items[0];
+    assert!(notice.local && notice.body.contains("15 minutes"));
+    assert!(state
+        .shell
+        .render_banner(&state.theme, &mut state.fonts, w, h, state.cursor)
+        .is_none());
+    assert!(state.shell.focus_chip(w).is_none());
+    click(&mut state, play, 231.);
+    assert!(state.shell.home.timer.running());
+}

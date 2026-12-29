@@ -43,6 +43,11 @@ pub(super) fn paint_wallpaper(theme: &Theme, w: u32, h: u32) -> Surface {
             _ => {}
         }
     }
+    tonal(theme, w, h)
+}
+
+pub(super) fn tonal(theme: &Theme, w: u32, h: u32) -> Surface {
+    let design = config::design();
     let mut s = Surface::new(w, h);
     s.clear(theme.background);
     let base = Theme::mix(

@@ -16,8 +16,10 @@ enum Origin {
     Bottom,
     Status(StatusAction),
     Workspace,
-    Drawer,
+    Drawer(bool),
     Shade,
+    ShadeOutside,
+    ShadeList(bool),
     Side,
 }
 
@@ -32,6 +34,7 @@ enum Action {
     PullShade,
     Dismiss(u32, u64),
     ScrollControls,
+    ScrollApps,
     ScrollNotices,
 }
 
@@ -82,6 +85,7 @@ fn origin(state: &State) -> Option<Origin> {
             | Control::ShadeHeader(_)
             | Control::ShadeSettings
             | Control::AppearancePage
+            | Control::Style(_)
             | Control::AppearanceRetry),
         ) => Some(Origin::ShadeItem(control, 0)),
         Target::Window(_) => None,
@@ -101,13 +105,50 @@ fn origin(state: &State) -> Option<Origin> {
         {
             Some(Origin::Workspace)
         }
-        Target::Shell(Control::Launcher(LauncherHit::Inside)) => Some(Origin::Drawer),
+        Target::Shell(Control::Launcher(LauncherHit::Inside)) => {
+            let (w, h) = (w as f32, h as f32);
+            let local = state
+                .shell
+                .launcher_placement(w, h, state.shell.launcher_progress())
+                .unmap(p);
+            Some(Origin::Drawer(
+                state.shell.launcher_scroll() > 0.
+                    && state.shell.result_layout(w, h).viewport.contains(local),
+            ))
+        }
         Target::Shell(Control::Block)
             if state.shell.quick_settings_open
                 && !state.shell.calendar.open
                 && !state.shell.brightness_open =>
         {
-            Some(Origin::Shade)
+            let (w, h) = (w as f32, h as f32);
+            if !state.shell.shade_visible_contains(w, h, p) {
+                return Some(Origin::ShadeOutside);
+            }
+            let split = shell::shade_split(w);
+            let notices = if split {
+                shell::notification_panel(w, h).contains(p)
+            } else {
+                state.shell.notifications_open
+            };
+            let r = shell::quick_settings_rect(w, h);
+            let top = if notices {
+                shell::notification_top(w)
+            } else if state.shell.connection_page.is_some() {
+                shell::connection_content_top()
+            } else {
+                shell::controls_header(r, state.shell.appearance_page)
+            };
+            let limit = if notices {
+                state.shell.notification_scroll_max(w, h)
+            } else {
+                state.shell.shade_scroll_limit(w, h)
+            };
+            if limit > 0. && p.y >= f64::from(r.y + top) {
+                Some(Origin::ShadeList(notices))
+            } else {
+                Some(Origin::Shade)
+            }
         }
         _ => None,
     }
@@ -170,15 +211,19 @@ impl Drag {
                 | Control::Chip(_)
                 | Control::Connection(_)
                 | Control::ConnectionPage(_)
-                | Control::AppearancePage,
+                | Control::AppearancePage
+                | Control::Style(_),
                 _,
             ) if vertical => ScrollControls,
             Origin::Workspace if horizontal => Page,
             Origin::Workspace if vertical => Panel,
             Origin::Status(_) if vertical && !up && on_desktop => Panel,
             Origin::Status(_) if vertical && !up && context == SwipeContext::Launcher => PullShade,
-            Origin::Drawer if vertical && !up => Panel,
-            Origin::Shade if vertical && up => Panel,
+            Origin::Drawer(false) if vertical && !up => Panel,
+            Origin::Drawer(_) if vertical => ScrollApps,
+            Origin::ShadeList(true) if vertical => ScrollNotices,
+            Origin::ShadeList(false) if vertical => ScrollControls,
+            Origin::Shade | Origin::ShadeOutside if vertical && up => Panel,
             Origin::Side if horizontal => Back,
             Origin::Bottom | Origin::Button(SystemKey::Home) if vertical && up && on_desktop => {
                 *fingers = 4;
@@ -250,6 +295,12 @@ pub(in crate::input) fn motion(state: &mut State, time: u32) -> bool {
         state.launcher_swipe.direct = Some(drag);
     }
     let (w, h) = (drag.size.0 as f32, drag.size.1 as f32);
+    if matches!(drag.action, Action::ScrollApps) {
+        let dy = state.launcher_swipe.y - delta.y;
+        state.shell.scroll_launcher(w, h, dy as f32);
+        state.shell.follow_touchpad_scroll();
+        state.launcher_swipe.y = delta.y;
+    }
     if matches!(drag.action, Action::ScrollControls | Action::ScrollNotices) {
         let dy = state.launcher_swipe.y - delta.y;
         let right = matches!(drag.action, Action::ScrollNotices) && shell::shade_split(w);
@@ -303,6 +354,7 @@ pub(in crate::input) fn end(state: &mut State, time: u32) -> bool {
             }
             Origin::Button(key) => navigation::system(state, key, time),
             Origin::Status(action) => navigation::status_action(state, action),
+            Origin::ShadeOutside => state.shell.set_quick_settings_open(false),
             _ => {}
         },
         Action::Dismiss(id, revision)

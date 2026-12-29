@@ -1,6 +1,6 @@
 //! Merge partial TOML, migrate legacy appearance and preserve user formatting.
 use super::*;
-use crate::config::Appearance;
+use crate::config::AppearanceEdits;
 use crate::theme::{parse_seed, ColorVariant};
 use std::path::Path;
 use toml_edit::{value, DocumentMut, Item, Table, TableLike};
@@ -132,7 +132,11 @@ pub(in crate::config) fn parse_document(doc: &DocumentMut) -> io::Result<Design>
     Ok(design)
 }
 
-pub(in crate::config) fn write_preferences(path: &Path, appearance: Appearance) -> io::Result<()> {
+pub(in crate::config) fn write_preferences(
+    path: &Path,
+    edits: impl Into<AppearanceEdits>,
+) -> io::Result<()> {
+    let edits = edits.into();
     let _guard = super::super::storage::config_lock(path)?;
     let mut doc = match fs::read_to_string(path) {
         Ok(text) => text.parse::<DocumentMut>().map_err(invalid)?,
@@ -148,19 +152,46 @@ pub(in crate::config) fn write_preferences(path: &Path, appearance: Appearance) 
         .expect("built-in TOML");
     merge(merged.as_table_mut(), doc.as_table());
     parse_document(&merged)?;
-    if !doc.as_table().contains_key("appearance") {
-        doc.as_table_mut()
-            .insert("appearance", Item::Table(Table::new()));
-    }
-    for (key, val) in [
+    let mut changed = false;
+    for (table, key, setting) in [
+        ("android", "wallpaper", edits.wallpaper.map(value)),
+        ("android", "clock", edits.clock.map(value)),
+        ("android", "show_timer", edits.show_timer.map(value)),
+        ("android", "show_player", edits.show_player.map(value)),
+        ("appearance", "color_mode", edits.color_mode.map(value)),
         (
-            "theme",
-            value(if appearance.dark { "dark" } else { "light" }),
+            "appearance",
+            "palette_source",
+            edits.palette_source.map(value),
         ),
-        ("variant", value(appearance.variant.name())),
-        ("reduce_motion", value(appearance.reduce_motion)),
     ] {
-        replace_value(&mut doc["appearance"][key], val);
+        if let Some(setting) = setting {
+            if !doc.as_table().contains_key(table) {
+                doc.as_table_mut().insert(table, Item::Table(Table::new()));
+            }
+            replace_value(&mut doc[table][key], setting.clone());
+            replace_value(&mut merged[table][key], setting);
+            changed = true;
+        }
+    }
+    if changed {
+        parse_document(&merged)?;
+    }
+    if let Some(appearance) = edits.appearance {
+        if !doc.as_table().contains_key("appearance") {
+            doc.as_table_mut()
+                .insert("appearance", Item::Table(Table::new()));
+        }
+        for (key, val) in [
+            (
+                "theme",
+                value(if appearance.dark { "dark" } else { "light" }),
+            ),
+            ("variant", value(appearance.variant.name())),
+            ("reduce_motion", value(appearance.reduce_motion)),
+        ] {
+            replace_value(&mut doc["appearance"][key], val);
+        }
     }
     atomic_write(path, &doc.to_string())
 }

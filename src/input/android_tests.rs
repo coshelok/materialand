@@ -247,3 +247,219 @@ fn android_hold_opens_a_menu_or_continues_into_remove_without_unpinning() {
     assert!(state.shell.is_pinned(&app));
     assert!(state.swallowed_buttons.is_empty());
 }
+
+#[test]
+fn android_shade_defers_volume_and_cancels_without_touching_a_device() {
+    if !config::android_test() {
+        return;
+    }
+    let (_display, mut state) = tablet_state();
+    let (w, h) = (1920., 1080.);
+    state.display.size = (w as i32, h as i32).into();
+    state.shell.set_reduce_motion(true);
+    state.shell.set_quick_settings_open(true);
+    let r = shell::android_shade::shade_brightness_rect(w, h);
+    let y = f64::from(r.bottom() + 14. + r.h / 2.);
+    let x = f64::from(r.x + r.w / 2.);
+    let end = f64::from(r.right() - 8.);
+    let volume = crate::system::audio::Volume {
+        percent: 31,
+        muted: false,
+    };
+    state.shell.sound.current = "test-only".into();
+    on_pointer_motion(&mut state, (x, y).into(), 100);
+    pointer_button(&mut state, BTN_LEFT, true, 101);
+    assert!(matches!(state.interaction, Interaction::None));
+    pointer_button(&mut state, BTN_LEFT, false, 102);
+    state.shell.sound.volume = Some(volume);
+    for pass in 0..2 {
+        on_pointer_motion(&mut state, (x, y).into(), 110);
+        pointer_button(&mut state, BTN_LEFT, true, 111);
+        assert!(matches!(
+            state.interaction,
+            Interaction::ShadeVolume { mute: None, .. }
+        ));
+        on_pointer_motion(&mut state, (end, y).into(), 112);
+        assert_eq!(state.shell.volume_preview, Some(100));
+        assert!(state.shell.sound.pending.is_none());
+        if pass == 0 {
+            test_key(&mut state, 9, true);
+            test_key(&mut state, 9, false);
+            assert!(state.shell.quick_settings_open);
+            assert!(state.shell.volume_preview.is_none());
+        } else {
+            // The server changed its default during a drag.
+            state.shell.sound.current = "other-test-device".into();
+        }
+        pointer_button(&mut state, BTN_LEFT, false, 140);
+        assert_eq!(state.shell.sound.volume, Some(volume));
+        assert!(state.shell.sound.pending.is_none());
+        assert!(state.shell.volume_preview.is_none());
+        assert!(state.swallowed_buttons.is_empty());
+    }
+    let mute = f64::from(r.x + r.h / 2.);
+    drag(&mut state, (mute, y), (end, y));
+    assert!(state.shell.sound.pending.is_none());
+    assert_eq!(state.shell.sound.volume, Some(volume));
+}
+
+#[test]
+fn android_shade_resizes_and_scrolls_with_matching_targets() {
+    if !config::android_test() {
+        return;
+    }
+    use crate::input::target::{target, Control, Target};
+    let (_display, mut state) = tablet_state();
+    state.shell.set_reduce_motion(true);
+    state.shell.set_quick_settings_open(true);
+    for (width, height) in [
+        (320, 640),
+        (720, 420),
+        (880, 520),
+        (1024, 600),
+        (1280, 720),
+        (1366, 768),
+        (1920, 1080),
+    ] {
+        let (w, h) = (width as f32, height as f32);
+        state.display.size = (width, height).into();
+        state.shell.reset_shade_scroll();
+        let card = shell::quick_settings_rect(w, h);
+        let header = shell::controls_header(card, false);
+        let max = state.shell.shade_scroll_limit(w, h);
+        if w >= 1280. {
+            assert!(max < 0.01, "{width}×{height} {max}");
+        }
+        let mut positions = vec![];
+        for action in [
+            QuickAction::Wifi,
+            QuickAction::Bluetooth,
+            QuickAction::Sound,
+            QuickAction::NightLight,
+            QuickAction::DarkMode,
+            QuickAction::Quiet,
+            QuickAction::ReduceMotion,
+        ] {
+            let r = shell::quick_setting_tile_rect(w, h, action).unwrap();
+            assert!(r.right() <= card.right() && r.x >= card.x);
+            let cy = r.y + r.h / 2.;
+            let center = ((cy - card.y) - (card.h + header) / 2.).clamp(0., max);
+            state.shell.reset_shade_scroll();
+            state.shell.scroll_shade(center, max);
+            let p = (f64::from(r.x + r.w / 2.), f64::from(cy - center)).into();
+            assert!(
+                matches!(target(&state,p),Target::Shell(Control::Quick(a)) if a==action),
+                "{action:?} {width}×{height} {p:?}"
+            );
+            assert!(!positions.contains(&(r.x, r.y)));
+            positions.push((r.x, r.y));
+        }
+        let r = shell::shade_style_button(card);
+        state.shell.reset_shade_scroll();
+        state.shell.scroll_shade(max, max);
+        let p = (f64::from(r.x + r.w / 2.), f64::from(r.y + r.h / 2. - max)).into();
+        assert!(
+            matches!(target(&state, p), Target::Shell(Control::AppearancePage)),
+            "{width}×{height}"
+        );
+        let power = shell::shade_header_button(card, 0);
+        let settings = shell::shade_header_button(card, 1);
+        let center =
+            |r: shell::RectF| (f64::from(r.x + r.w / 2.), f64::from(r.y + r.h / 2.)).into();
+        assert!(matches!(
+            target(&state, center(power)),
+            Target::Shell(Control::ShadeHeader(TopAction::Power))
+        ));
+        assert!(matches!(
+            target(&state, center(settings)),
+            Target::Shell(Control::ShadeSettings)
+        ));
+        if max > 0. && h <= 480. {
+            state.shell.reset_shade_scroll();
+            let x = f64::from(card.x + 12.);
+            let y = f64::from(card.bottom() - 38.);
+            drag(&mut state, (x, y), (x, y - 95.));
+            assert_eq!(state.shell.shade_scroll, 95f32.min(max));
+            assert!(state.shell.quick_settings_open);
+        }
+        if !shell::shade_split(w) {
+            let bell = shell::shade_header_button(card, 2);
+            let (x, y) = (
+                f64::from(bell.x + bell.w / 2.),
+                f64::from(bell.y + bell.h / 2.),
+            );
+            tap(&mut state, x, y);
+            assert!(state.shell.notifications_open);
+            tap(&mut state, x, y);
+            assert!(!state.shell.notifications_open && state.shell.quick_settings_open);
+        }
+    }
+}
+
+#[test]
+fn android_notice_swipes_are_local_to_the_card_and_generation() {
+    if !config::android_test() {
+        return;
+    }
+    let (_display, mut state) = tablet_state();
+    state.display.size = (1280, 720).into();
+    state.shell.set_reduce_motion(true);
+    state.shell.set_quick_settings_open(true);
+    let sample = |n| crate::notifications::Notice {
+        app: format!("Demo {n}"),
+        summary: format!("Item {n}"),
+        ..Default::default()
+    };
+    state.shell.notifications = state.notifications.poll_with((0..8).map(sample)).unwrap();
+    let r = shell::notification_panel(1280., 720.);
+    let (x, y) = (
+        f64::from(r.x + 160.),
+        f64::from(r.y + shell::notification_top(1280.) + 78.),
+    );
+    let id = state.shell.notifications.items.last().unwrap().id;
+    let hit = |s: &State| {
+        s.shell
+            .notification_hit(1280., 720., (x, y).into())
+            .and_then(|hit| hit.card())
+    };
+    assert_eq!(hit(&state), Some(id));
+    drag(&mut state, (x, y), (x + 40., y));
+    assert_eq!(hit(&state), Some(id));
+    on_pointer_motion(&mut state, (x, y).into(), 200);
+    pointer_button(&mut state, BTN_LEFT, true, 201);
+    on_pointer_motion(&mut state, (x + 100., y).into(), 202);
+    assert_eq!(
+        state.shell.notice_drag,
+        Some((id, state.shell.notifications.revision, 100.))
+    );
+    state.shell.notifications = state
+        .notifications
+        .poll_with(std::iter::once(sample(9)))
+        .unwrap();
+    pointer_button(&mut state, BTN_LEFT, false, 220);
+    assert_eq!(state.shell.notifications.items.len(), 9);
+    assert!(state.shell.notice_drag.is_none());
+    drag(&mut state, (x, y), (x - 120., y));
+    assert_eq!(hit(&state), Some(id));
+    assert_eq!(state.shell.notifications.items.len(), 8);
+    drag(&mut state, (x, y + 165.), (x, y + 15.));
+    assert!(state.shell.quick_settings_open);
+    assert_ne!(hit(&state), Some(id));
+    assert_eq!(state.shell.notifications.items.len(), 8);
+    assert_eq!(state.shell.shade_scroll, 0.);
+}
+
+#[test]
+fn android_shade_tap_outside_and_short_drag_have_distinct_results() {
+    if !config::android_test() {
+        return;
+    }
+    let (_display, mut state) = tablet_state();
+    state.display.size = (1920, 1080).into();
+    state.shell.set_reduce_motion(true);
+    state.shell.set_quick_settings_open(true);
+    drag(&mut state, (485., 880.), (585., 880.));
+    assert!(state.shell.quick_settings_open);
+    tap(&mut state, 485., 880.);
+    assert!(!state.shell.quick_settings_open);
+}

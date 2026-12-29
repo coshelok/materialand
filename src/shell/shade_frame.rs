@@ -71,6 +71,7 @@ impl Shell {
             .bool(self.notifications_open)
             .bool(split)
             .bool(self.appearance_page)
+            .bool(self.using_system_palette)
             .str(&format!("{:?}", self.connection_page))
             .str(variant.name())
             .f32(if android_mode() { 0. } else { brightness })
@@ -144,7 +145,7 @@ impl Shell {
         } else if self.connection_page.is_some() {
             connection_content_top() + 48.0
         } else {
-            quick_tiles_top()
+            controls_header(rect, self.appearance_page)
         })
         .min(rect.h);
         for (y, height, scroll) in [
@@ -184,9 +185,20 @@ impl Shell {
             && self.connection_page.is_none()
             && !self.appearance_page
         {
-            frame
-                .pieces
-                .push((self.render_levels(theme, fonts, w, h, brightness), 1.));
+            let mut levels = self.render_levels(theme, fonts, w, h, brightness);
+            if header < quick_tiles_top() {
+                let top = rect.y + header;
+                let y = levels.loc.y as f32 - local_scroll;
+                let crop = (top - y).max(0.);
+                let source = levels.source.as_mut().unwrap();
+                source.y += crop;
+                source.h = (source.h - crop).min(rect.bottom() - y.max(top));
+                levels.loc.y = f64::from(y.max(top));
+                levels.size.as_mut().unwrap().h = source.h.round() as i32;
+            }
+            if levels.size.is_some_and(|s| s.h > 0) {
+                frame.pieces.push((levels, 1.));
+            }
         }
         self.notifications_open = notifications_open;
         if split {

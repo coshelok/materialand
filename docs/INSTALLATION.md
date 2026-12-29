@@ -33,6 +33,10 @@ Look for a connected display with a usable mode. The second command starts
 the compositor directly. Press `Super+Enter` to open a terminal, then use
 `Super+S` → power menu → **Log out** to return to the TTY.
 
+For a nested session on an X11 host, install the xkbcommon X11 library
+(`libxkbcommon-x11-0` on Ubuntu). Winit loads it at startup. The desktop
+inside the window still runs native Wayland clients.
+
 Inside an existing graphical session, run `./target/release/materialand --nested`
 to try the desktop in a window.
 

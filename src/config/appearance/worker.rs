@@ -1,5 +1,5 @@
 //! One ordered writer, with a bounded slot for the latest requested preferences.
-use super::{Appearance, AppearanceStore};
+use super::{AppearanceEdits, AppearanceStore};
 use std::{
     io,
     sync::{Arc, Condvar, Mutex},
@@ -11,10 +11,11 @@ pub struct AppearanceWriter {
     store: AppearanceStore,
     worker: Option<Worker>,
     revision: u64,
+    unsaved: AppearanceEdits,
 }
 #[derive(Default)]
 struct Pending {
-    next: Option<(u64, Appearance)>,
+    next: Option<(u64, AppearanceEdits)>,
     completed: Option<(u64, io::Result<()>)>,
     processed: u64,
     closed: bool,
@@ -30,10 +31,21 @@ impl AppearanceWriter {
             ..Self::default()
         }
     }
-    pub fn request(&mut self, appearance: Appearance) -> io::Result<()> {
+    pub fn request(&mut self, changes: impl Into<AppearanceEdits>) -> io::Result<()> {
         if self.store.path.is_none() {
             return Ok(());
         }
+        // A second click can arrive before an earlier save has even started.
+        // Coalesce per setting so selecting a clock cannot lose a wallpaper.
+        let changes = changes.into();
+        let pending = &mut self.unsaved;
+        pending.appearance = changes.appearance.or(pending.appearance);
+        pending.wallpaper = changes.wallpaper.or(pending.wallpaper);
+        pending.clock = changes.clock.or(pending.clock);
+        pending.show_timer = changes.show_timer.or(pending.show_timer);
+        pending.show_player = changes.show_player.or(pending.show_player);
+        pending.color_mode = changes.color_mode.or(pending.color_mode);
+        pending.palette_source = changes.palette_source.or(pending.palette_source);
         if self.worker.is_none() {
             let store = self.store.clone();
             self.worker = Some(Worker::start(move |value| store.save(value))?);
@@ -42,7 +54,7 @@ impl AppearanceWriter {
         self.worker
             .as_ref()
             .unwrap()
-            .request(self.revision, appearance);
+            .request(self.revision, self.unsaved);
         Ok(())
     }
     /// Old write results must not clear an error belonging to a newer request.
@@ -50,7 +62,13 @@ impl AppearanceWriter {
         let worker = self.worker.as_ref()?;
         let mut pending = worker.shared.0.try_lock().ok()?;
         let (revision, result) = pending.completed.take()?;
-        (revision == self.revision).then_some(result)
+        if revision != self.revision {
+            return None;
+        }
+        if result.is_ok() {
+            self.unsaved = AppearanceEdits::default();
+        }
+        Some(result)
     }
     #[cfg(test)]
     pub fn flush(&self) {
@@ -61,7 +79,7 @@ impl AppearanceWriter {
 }
 impl Worker {
     fn start(
-        mut save: impl FnMut(Appearance) -> io::Result<()> + Send + 'static,
+        mut save: impl FnMut(AppearanceEdits) -> io::Result<()> + Send + 'static,
     ) -> io::Result<Self> {
         let shared = Arc::new((Mutex::new(Pending::default()), Condvar::new()));
         let writer = shared.clone();
@@ -97,7 +115,7 @@ impl Worker {
             thread: Some(thread),
         })
     }
-    fn request(&self, revision: u64, appearance: Appearance) {
+    fn request(&self, revision: u64, appearance: AppearanceEdits) {
         self.shared.0.lock().unwrap().next = Some((revision, appearance));
         self.shared.1.notify_one();
     }
@@ -135,12 +153,13 @@ impl Drop for Worker {
 mod tests {
     use super::*;
     use std::{sync::mpsc, time::Duration};
-    fn value(dark: bool) -> Appearance {
-        Appearance {
+    fn value(dark: bool) -> AppearanceEdits {
+        crate::config::Appearance {
             dark,
             variant: crate::theme::ColorVariant::TonalSpot,
             reduce_motion: false,
         }
+        .into()
     }
 
     #[test]
@@ -182,7 +201,7 @@ mod tests {
         let worker = Worker::start(move |appearance| {
             started.send(()).unwrap();
             gate.recv_timeout(Duration::from_secs(5)).unwrap();
-            if appearance.dark {
+            if appearance.appearance.unwrap().dark {
                 Ok(())
             } else {
                 Err(io::Error::from(io::ErrorKind::PermissionDenied))
@@ -193,6 +212,7 @@ mod tests {
             store: AppearanceStore::at(Some("unused".into())),
             worker: Some(worker),
             revision: 0,
+            unsaved: Default::default(),
         };
         writer.request(value(false)).unwrap();
         entered.recv_timeout(Duration::from_secs(5)).unwrap();

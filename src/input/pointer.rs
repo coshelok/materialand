@@ -40,9 +40,13 @@ pub fn on_pointer_motion(state: &mut State, location: Point<f64, Logical>, time:
     if super::shortcut_drag::motion(state, location) {
         return;
     }
-    if state.overview.open && state.overview.pressed.is_some() {
-        state.overview.drag_to(
-            (location.y - state.overview.drag_start.y).min(0.0) as f32,
+    if state.overview.open
+        && (state.overview.pressed.is_some() || state.overview.background_pressed)
+    {
+        state.overview.drag_pointer(
+            state.display.size.w as f32,
+            state.display.size.h as f32,
+            location,
             time,
         );
         return;
@@ -422,6 +426,13 @@ pub(crate) fn pointer_button(state: &mut State, button: u32, pressed: bool, time
             state.swallowed_buttons.insert(button);
             if button == BTN_LEFT {
                 state.focus_window(None, serial);
+            } else if button == 0x111
+                && shell::android_mode()
+                && state.windows.space.elements().next().is_none()
+                && !state.overview.open
+            {
+                super::navigation::open_shade(state, true);
+                state.shell.appearance_page = true;
             }
         }
     }

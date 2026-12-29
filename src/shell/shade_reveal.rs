@@ -35,11 +35,11 @@ impl Shell {
         } else if self.appearance_page {
             palette_top(rect.w)
         } else {
-            quick_tiles_top()
+            controls_header(rect, false)
         }
         .min(rect.h);
         let mut bands = Vec::new();
-        if main && !column {
+        if main && !column && header >= quick_tiles_top() {
             let brightness = (d.shade.brightness_y - 16.0).clamp(0.0, header);
             bands.push(Band {
                 y: 0.0,
@@ -101,6 +101,39 @@ impl Shell {
                 end: rect.h,
                 delay: 0.4,
             });
+            return bands;
+        }
+        if main && android_mode() {
+            // Keep each pair of switches and each row of tools intact, even
+            // when sliders and controls scroll together on a short screen.
+            let mut start = header;
+            let gap = d.quick_settings.tile_gap;
+            let mut row = 0;
+            let mut last_top = -1.;
+            for index in 0..8 {
+                let tile = tile_slot(rect, index);
+                if tile.y == last_top {
+                    continue;
+                }
+                last_top = tile.y;
+                let top = (tile.y - rect.y - self.shade_scroll - gap / 2.).clamp(header, rect.h);
+                if top > start {
+                    bands.push(Band {
+                        y: start,
+                        end: top,
+                        delay: (0.09 + 0.075 * row as f32).min(0.52),
+                    });
+                    start = top;
+                    row += 1;
+                }
+            }
+            if start < rect.h {
+                bands.push(Band {
+                    y: start,
+                    end: rect.h,
+                    delay: (0.09 + 0.075 * row as f32).min(0.52),
+                });
+            }
             return bands;
         }
         let stride = if self.connection_page.is_some() {
@@ -217,6 +250,8 @@ impl Shell {
         }
         let rect = quick_settings_rect(w, h);
         let mut painted = [false; 2];
+        let left_bands = self.reveal_bands(w, h, false);
+        let right_bands = shade_split(w).then(|| self.reveal_bands(w, h, true));
         for (layer, _) in pieces {
             let column = shade_split(w) && layer.loc.x >= f64::from(notification_panel(w, h).x);
             let contour = shade_contour(w, h, progress, column);
@@ -241,7 +276,12 @@ impl Shell {
             }
             let source = layer.source.unwrap();
             let top = layer.loc.y as f32;
-            for band in self.reveal_bands(w, h, column) {
+            let bands = if column {
+                right_bands.as_ref().unwrap()
+            } else {
+                &left_bands
+            };
+            for band in bands {
                 let start = top.max(rect.y + band.y);
                 let end = (top + source.h).min(rect.y + band.end);
                 let alpha = phase(progress, band.delay);

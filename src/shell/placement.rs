@@ -140,8 +140,14 @@ pub fn shade_contour(w: f32, h: f32, progress: f32, notifications: bool) -> Rect
     } else {
         quick_settings_rect(w, h)
     };
+    let p = if android_mode() && notifications {
+        // The second panel catches up at the end of the drag.
+        progress - 0.30 * progress * (1. - progress).max(0.)
+    } else {
+        progress
+    };
     RectF {
-        h: (rect.h - sheet_travel(progress, rect.h)).max(0.0),
+        h: (rect.h - sheet_travel(p, rect.h)).max(0.0),
         ..rect
     }
 }

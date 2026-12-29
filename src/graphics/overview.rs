@@ -46,27 +46,29 @@ pub(super) fn paint(
     state
         .shell
         .retain_overview_cards(&items.iter().map(|i| i.window.clone()).collect::<Vec<_>>());
-    let label = state.overview.notice.clone().unwrap_or_else(|| {
-        if let Some(choice) = &state.overview.pending_split {
-            if items.len() < 2 {
-                "Open another window to split the screen".into()
-            } else {
-                match choice.side {
-                    Side::Left => "Choose a window for the right side".into(),
-                    Side::Right => "Choose a window for the left side".into(),
+    let android = crate::shell::android_mode();
+    if !android {
+        let label = state.overview.notice.clone().unwrap_or_else(|| {
+            if let Some(choice) = &state.overview.pending_split {
+                if items.len() < 2 {
+                    "Open another window to split the screen".into()
+                } else {
+                    match choice.side {
+                        Side::Left => "Choose a window for the right side".into(),
+                        Side::Right => "Choose a window for the left side".into(),
+                    }
                 }
+            } else if !state.overview.has_cards() {
+                "No recent apps".into()
+            } else {
+                String::new()
             }
-        } else if !state.overview.has_cards() {
-            "No recent apps".into()
-        } else {
-            String::new()
-        }
-    });
-    let header = state
-        .shell
-        .overview_header(&theme, &mut state.fonts, w, &label);
-    push_buffer(&mut back_to_front, renderer, &header, (0.0, 0.0), Some(t));
-
+        });
+        let header = state
+            .shell
+            .overview_header(&theme, &mut state.fonts, w, &label);
+        push_buffer(&mut back_to_front, renderer, &header, (0.0, 0.0), Some(t));
+    }
     // Keep desktop stacking during the morph; MRU order determines card positions,
     // not which overlapping full-size window suddenly appears in front.
     let stacking: Vec<_> = state.windows.space.elements().cloned().collect();
@@ -82,22 +84,6 @@ pub(super) fn paint(
         let offset = state.overview.card_offset(i);
         let mut card = state.overview.card(w, h, i);
         card.y -= offset;
-        let meta = state.window_meta(&item.window);
-        let side = state
-            .overview
-            .pending_split
-            .as_ref()
-            .filter(|c| c.window == item.window)
-            .map(|c| c.side);
-        let buffer = state.shell.overview_card(
-            &item.window,
-            &theme,
-            &mut state.fonts,
-            &meta,
-            card_size,
-            side,
-            i == state.overview.selected,
-        );
         let geom = item.window.geometry();
         let loc = state
             .windows
@@ -130,34 +116,67 @@ pub(super) fn paint(
         let mut target = interpolate_frame(from, preview, motion);
         target.y += offset;
         let depth_scale = card.w / card_size.0.max(1.0);
-        let full_card = RectF {
-            x: card.x,
-            y: card.y - design.app_header_height * depth_scale,
-            w: card.w,
-            h: card.h + (design.app_header_height + design.footer_height) * depth_scale,
-        };
-        let chrome_source = RectF {
-            x: full_card.x,
-            y: full_card.y,
-            w: card_size.0,
-            h: card_size.1 + design.app_header_height + design.footer_height,
-        };
-        let mut chrome_target = interpolate_frame(from, full_card, motion);
-        chrome_target.y += offset;
-        if let Some(element) = buffer_element(
-            renderer,
-            &buffer,
-            (chrome_source.x as f64, chrome_source.y as f64),
-            Some(t),
-        ) {
-            back_to_front.push(UiElement::Window(transform(
-                WindowElement::Memory(element),
-                WindowPose {
-                    source: chrome_source,
-                    target: chrome_target,
-                    alpha: t,
-                },
-            )));
+
+        if android {
+            let frame = interpolate_frame(from, card, motion);
+            let area = RectF {
+                y: frame.y + offset,
+                ..frame
+            };
+            if area.right() <= 0. || area.x >= w || area.bottom() <= 0. || area.y >= h {
+                continue;
+            }
+            let background =
+                state
+                    .shell
+                    .recent_background(&theme, area, design.card_radius * t * depth_scale);
+            super::uploads::push_layer(&mut back_to_front, renderer, &background, Some(t), None);
+        } else {
+            let meta = state.window_meta(&item.window);
+            let side = state
+                .overview
+                .pending_split
+                .as_ref()
+                .filter(|c| c.window == item.window)
+                .map(|c| c.side);
+            let buffer = state.shell.overview_card(
+                &item.window,
+                &theme,
+                &mut state.fonts,
+                &meta,
+                card_size,
+                side,
+                i == state.overview.selected,
+            );
+            let full_card = RectF {
+                x: card.x,
+                y: card.y - design.app_header_height * depth_scale,
+                w: card.w,
+                h: card.h + (design.app_header_height + design.footer_height) * depth_scale,
+            };
+            let chrome_source = RectF {
+                x: full_card.x,
+                y: full_card.y,
+                w: card_size.0,
+                h: card_size.1 + design.app_header_height + design.footer_height,
+            };
+            let mut chrome_target = interpolate_frame(from, full_card, motion);
+            chrome_target.y += offset;
+            if let Some(element) = buffer_element(
+                renderer,
+                &buffer,
+                (chrome_source.x as f64, chrome_source.y as f64),
+                Some(t),
+            ) {
+                back_to_front.push(UiElement::Window(transform(
+                    WindowElement::Memory(element),
+                    WindowPose {
+                        source: chrome_source,
+                        target: chrome_target,
+                        alpha: t,
+                    },
+                )));
+            }
         }
         let alpha = if minimized {
             t
@@ -195,6 +214,34 @@ pub(super) fn paint(
                 back_to_front.push(UiElement::Window(transformed));
             }
         }
+    }
+    if android {
+        let active = items.get(state.overview.selected);
+        let app = active.map(|item| state.window_meta(&item.window));
+        let minimized = active.is_some_and(|item| state.window_props(&item.window).minimized);
+        let (index, count) = state.overview.recent_count();
+        let info = crate::shell::RecentInfo {
+            app: app.as_ref(),
+            minimized,
+            index,
+            count,
+            split: state
+                .overview
+                .pending_split
+                .as_ref()
+                .map(|choice| choice.side),
+            notice: state.overview.notice.as_deref(),
+        };
+        let layout = crate::desktop::overview::Carousel::new(w, h);
+        let controls = state
+            .shell
+            .recent_controls(&theme, &mut state.fonts, layout, info);
+        super::uploads::push_overlay(
+            &mut back_to_front,
+            renderer,
+            &controls,
+            crate::motion::smooth_opacity(t),
+        );
     }
     state.shell.end_frame();
     back_to_front

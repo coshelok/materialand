@@ -161,7 +161,9 @@ impl Shell {
         self.home.page = (self.home.page as i64 + i64::from(delta))
             .clamp(0, (self.home_pages(w, h) + extra - 1) as i64) as usize;
         self.home.position.set_target(self.home.page as f32);
-        self.home.pressed = None;
+        if let Some(key) = self.home.pressed.take().and_then(HomeHit::widget_key) {
+            self.press_end(key);
+        }
         if self.reduce_motion {
             self.home.position.finish();
         }

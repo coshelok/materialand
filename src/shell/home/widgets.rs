@@ -129,7 +129,11 @@ impl Shell {
                 fonts,
                 search_style,
                 if android_mode() {
-                    ui("Search apps and settings", "Поиск приложений и настроек")
+                    if r.w < 434. {
+                        ui("Search apps", "Поиск приложений")
+                    } else {
+                        ui("Search apps and settings", "Поиск приложений и настроек")
+                    }
                 } else {
                     "Search apps"
                 },
@@ -197,7 +201,7 @@ impl Shell {
         let date = d.home.show_date && (!l.clock_visible() || h >= 77. || analog);
         let date_size = (h * 0.22).clamp(15., 25.);
         let date_h = if date { date_size + 10. } else { 0. };
-        let digit_size = ((h - date_h) * 0.75).min(128.).min(l.glance.w * 0.33);
+        let digit_size = ((h - date_h) * 0.79).min(142.).min(l.glance.w * 0.33);
         let ink = if d.android.wallpaper == "horizon" {
             if t.is_dark {
                 Color::from_rgba8(238, 245, 255, 255)
@@ -213,7 +217,7 @@ impl Shell {
             let clock = TextStyle {
                 size: digit_size,
                 line_height: digit_size * 1.1,
-                ..TextStyle::body_large()
+                ..TextStyle::title_medium()
             };
             let width = fonts.text_width_styled(clock, &self.clock);
             fonts.draw_text_centered(
@@ -245,6 +249,13 @@ impl Shell {
             fonts.draw_text_centered(s, (x + width / 2., y), style, &label, ink);
             self.home.date_width = self.home.date_width.max(width);
         }
+    }
+
+    pub(in crate::shell) fn clock_turns(&self) -> (f32, f32) {
+        let (hour, minute) = self.clock.split_once(':').unwrap_or(("0", "0"));
+        let hour = hour.parse::<f32>().unwrap_or_default();
+        let minute = minute.parse::<f32>().unwrap_or_default() / 60.;
+        ((hour + minute) / 12., minute)
     }
 
     fn paint_tablet_clock(
@@ -290,29 +301,15 @@ impl Shell {
             );
         }
         // Clock and cache use the same minute value, including synthetic fixtures.
-        let (hour, minute) = self
-            .clock
-            .split_once(':')
-            .map(|(h, m)| {
-                (
-                    h.parse::<f32>().unwrap_or(0.0),
-                    m.parse::<f32>().unwrap_or(0.0),
-                )
-            })
-            .unwrap_or((0.0, 0.0));
+        let (hour, minute) = self.clock_turns();
         for (angle, length, width, color) in [
             (
-                (hour + minute / 60.0) * TAU / 12.0,
+                hour * TAU,
                 radius * 0.43,
                 16.0 * scale,
                 theme.on_primary_container,
             ),
-            (
-                minute * TAU / 60.0,
-                radius * 0.64,
-                10.0 * scale,
-                theme.primary,
-            ),
+            (minute * TAU, radius * 0.64, 10.0 * scale, theme.primary),
         ] {
             let a = angle - FRAC_PI_2;
             let (x, y) = (cx + length * a.cos(), cy + length * a.sin());

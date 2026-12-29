@@ -15,11 +15,22 @@ impl Shell {
     }
     pub fn update_time(&mut self, time: LocalTime) -> bool {
         let text = time.text();
-        let changed = self.clock != text || (self.calendar.open && time != self.calendar.now);
+        let now = &self.calendar.now;
+        let day_changed = (time.year, time.month, time.day) != (now.year, now.month, now.day);
+        let changed = self.clock != text
+            || if android_mode() {
+                day_changed || (self.calendar.open && time.zone != now.zone)
+            } else {
+                self.calendar.open && time != *now
+            };
         // Follow a new day only while the current month is being displayed.
-        if self.calendar.year == self.calendar.now.year
-            && self.calendar.month == self.calendar.now.month
+        if self.calendar.year == now.year
+            && self.calendar.month == now.month
+            && self.calendar.selected_day.is_none()
         {
+            if (time.year, time.month) != (now.year, now.month) {
+                self.calendar.pressed = None;
+            }
             self.calendar.year = time.year;
             self.calendar.month = time.month;
         }

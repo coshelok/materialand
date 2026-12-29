@@ -159,10 +159,16 @@ pub(super) fn on_key(
                     .overview
                     .navigate(sign * step, state.shell.reduce_motion);
             }
+            Keysym::Home => state.overview.navigate(i32::MIN, state.shell.reduce_motion),
+            Keysym::End => state.overview.navigate(i32::MAX, state.shell.reduce_motion),
             Keysym::Return | Keysym::KP_Enter => {
                 state.overview_action(crate::desktop::overview::OverviewHit {
                     index: state.overview.selected,
-                    action: crate::desktop::overview::OverviewAction::Select,
+                    action: if shell::android_mode() && state.overview.recent_count().1 == 0 {
+                        crate::desktop::overview::OverviewAction::AllApps
+                    } else {
+                        crate::desktop::overview::OverviewAction::Select
+                    },
                 })
             }
             Keysym::Delete => state.overview_action(crate::desktop::overview::OverviewHit {
@@ -232,6 +238,10 @@ pub(super) fn on_key(
     if state.shell.calendar.open {
         state.swallowed_keys.insert(code);
         match sym {
+            Keysym::Left if shell::android_mode() => state.shell.calendar.step_day(-1),
+            Keysym::Right if shell::android_mode() => state.shell.calendar.step_day(1),
+            Keysym::Up if shell::android_mode() => state.shell.calendar.step_day(-7),
+            Keysym::Down if shell::android_mode() => state.shell.calendar.step_day(7),
             Keysym::Left | Keysym::Page_Up => state
                 .shell
                 .calendar

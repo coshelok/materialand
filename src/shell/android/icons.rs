@@ -130,6 +130,23 @@ impl Shell {
                 s.stroke_path(&p.finish().unwrap(), 0.14 * r, ink(0x80f6d2));
                 rect(s, 0., 0.265, 0.53, 0.125, 0.05, white);
             }
+            "schedule" => {
+                let (hour, minute) = self.clock_turns();
+                s.circle(x, y, r * 0.76, white);
+                for (turn, len, weight, c) in [
+                    (hour, 0.38, 0.135, ink(0x243b62)),
+                    (minute, 0.59, 0.093, ink(0x3274eb)),
+                ] {
+                    let (u, v) = (turn * std::f32::consts::TAU).sin_cos();
+                    let (ex, ey) = (x + r * len * u, y - r * len * v);
+                    let mut p = PathBuilder::new();
+                    p.move_to(x, y);
+                    p.line_to(ex, ey);
+                    s.stroke_path(&p.finish().unwrap(), r * weight, c);
+                    s.circle(ex, ey, r * weight * 0.5, c);
+                }
+                s.circle(x, y, r * 0.104, ink(0xff8167));
+            }
             "calendar_month" => {
                 rect(s, -0.57, -0.55, 1.14, 1.15, 0.16, white);
                 rect(s, -0.57, -0.55, 1.14, 0.36, 0.1, ink(0xef5350));

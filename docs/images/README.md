@@ -5,12 +5,46 @@ described as synthetic previews rather than live Wayland screenshots or evidence
 of hardware compatibility. The Settings captures noted below come from a nested
 session and are not hardware evidence either.
 
-## Android 0.9.0 previews
+## Android desktop previews
 
-The Android Home, shade, app drawer and search JPGs are Full HD synthetic
-renderer frames, compressed for the repository. Generate originals with
-`cargo test --locked write_android_previews -- --ignored --nocapture`.
-They are not hardware acceptance evidence.
+The current previews use a 1920 × 1080 canvas, Russian shell labels and
+sample apps, window contents, notifications and device readings. They
+illustrate the layout and animation. They cannot establish hardware
+compatibility, input latency or frame rates on a real desktop.
+
+| Scene | Preview |
+| --- | --- |
+| Home with Bloom | [Light](android-home-light.jpg) · [Dark](android-home-dark.jpg) |
+| All apps and search | [Alphabet index](android-apps-light.jpg) · [Search results](android-search-dark.jpg) |
+| Control center | [Quick settings and media](android-shade-dark.jpg) · [Wallpaper & style](android-colors-light.jpg) |
+| Recents | [Window carousel and split controls](android-recents-dark.jpg) |
+| Calendar | [Date picker and idle focus timer](android-calendar-dark.jpg) |
+| Animation | [Player arrival, timer, date picker, drawer and shade (silent MP4, 9 seconds)](android-motion.mp4) |
+
+Run these commands from the repository root. The first writes light and
+dark PNGs to `target/visual-audit/`. The second samples the shell's springs
+at 30 frames per second and writes `target/visual-audit/android-motion.mp4`.
+The video generator uses Russian labels and Full HD directly and needs
+FFmpeg with libx264.
+
+```sh
+MATERIALAND_PREVIEW_SIZE=1920x1080 MATERIALAND_PREVIEW_LANGUAGE=ru \
+  MATERIALAND_PREVIEW_SCENE=home,calendar,apps,search,shade,colors,recents \
+  cargo test --locked write_android_previews -- --ignored --test-threads=1
+cargo test --release --locked write_android_motion_preview -- --ignored --test-threads=1
+```
+
+The repository copies use JPEG and a smaller H.264 encode. To produce
+these versions locally in the same output directory, run
+
+```sh
+cd target/visual-audit
+for scene in home-light home-dark calendar-dark apps-light search-dark shade-dark colors-light recents-dark; do
+  ffmpeg -i "android-${scene}.png" -frames:v 1 -q:v 2 -pix_fmt yuvj444p "android-${scene}.jpg"
+done
+ffmpeg -i android-motion.mp4 -an -c:v libx264 -crf 28 -preset slow \
+  -pix_fmt yuv420p -movflags +faststart android-motion-small.mp4
+```
 
 ## Windows and Alt+Tab
 
@@ -38,10 +72,9 @@ Generate all six previews locally with
 MATERIALAND_SAVE_PREVIEWS=1 cargo test --locked launcher_full_hd_visual_regression
 ```
 
-The PNGs are written to `target/visual-audit/`. Only the two files named
-above are used in the overview.
+The PNGs are written to `target/visual-audit/`.
 
-## Current README captures
+## Earlier Smart Dock and tablet captures
 
 `smart-dock-home.png` is a synthetic Smart Dock preview. `smart-dock-settings.png`
 and `smart-dock-tiles.png` are nested-session Settings captures from the 0.8.0

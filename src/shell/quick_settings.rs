@@ -56,6 +56,7 @@ impl Shell {
                 .u64(self.notifications.revision)
                 .bool(self.notifications_open)
                 .bool(self.appearance_page)
+                .bool(self.using_system_palette)
                 .u32(
                     self.connection_page
                         .map_or(0, |p| quick_action_index(p) as u32 + 1),
@@ -363,10 +364,9 @@ impl Shell {
                 );
                 self.paint_player(&mut body, fonts, theme, r);
             }
-            let tiles = tiles();
-            for (icon, label, action) in &tiles {
-                let i = quick_action_index(*action);
-                let Some(tile) = quick_setting_tile(rect, *action) else {
+            for (icon, label, action) in tiles() {
+                let i = quick_action_index(action);
+                let Some(tile) = quick_setting_tile(rect, action) else {
                     continue;
                 };
                 // The painter and input share the final tile geometry.
@@ -383,7 +383,7 @@ impl Shell {
                             w: tile.w,
                             h: tile.h,
                         },
-                        *action,
+                        action,
                         label,
                         icon,
                         i,
@@ -397,7 +397,7 @@ impl Shell {
                     theme,
                     RectF { x, y, ..tile },
                     i,
-                    (*icon, *label, *action),
+                    (icon, label, action),
                     brightness,
                     (0.0, 0.0),
                 );
@@ -414,7 +414,7 @@ impl Shell {
                         theme,
                         RectF { x, y, ..button },
                         None,
-                        ui("Personalize", "Оформление"),
+                        ui("Style", "Стиль"),
                         "palette",
                     );
                 } else {
@@ -467,7 +467,9 @@ impl Shell {
                 }
             }
         } else {
-            if tablet_mode() {
+            if android_mode() {
+                self.paint_styles(&mut body, fonts, theme, rect, pad);
+            } else if tablet_mode() {
                 let description = fit_text(
                     fonts,
                     TextStyle::body_large(),
@@ -483,6 +485,21 @@ impl Shell {
                     theme.on_surface_variant,
                 );
             }
+            let imported = android_mode() && self.using_system_palette;
+            let heading = if imported {
+                ui(
+                    "Choose a local palette to replace system colors",
+                    "Выберите палитру вместо системных цветов",
+                )
+            } else {
+                ui("Color palette", "Палитра цветов")
+            };
+            let heading = fit_text(
+                fonts,
+                TextStyle::title_medium(),
+                heading,
+                rect.w - 2. * design.quick_settings.padding,
+            );
             fonts.draw_text_role(
                 &mut body,
                 pad + design.quick_settings.padding,
@@ -490,7 +507,7 @@ impl Shell {
                     - design.quick_settings.palette_title_gap
                     - self.shade_scroll,
                 TextStyle::title_medium(),
-                "Color palette",
+                &heading,
                 theme.on_surface,
             );
             let swatches = *self.swatches(theme.is_dark);
@@ -503,7 +520,7 @@ impl Shell {
                 let ch = chip.h * scale;
                 let x = chip.x - rect.x + pad + (chip.w - cw) / 2.0;
                 let y = chip.y - rect.y + pad + (chip.h - ch) / 2.0 - self.shade_scroll;
-                let selected = *variant_i == variant;
+                let selected = !imported && *variant_i == variant;
                 let (fill, on) = if selected {
                     (theme.secondary_container, theme.on_secondary_container)
                 } else {
@@ -545,7 +562,21 @@ impl Shell {
                 let name = fit_text(
                     fonts,
                     material::body(),
-                    variant_i.name(),
+                    if android::russian() {
+                        match variant_i {
+                            ColorVariant::TonalSpot => "Пастель",
+                            ColorVariant::Vibrant => "Яркая",
+                            ColorVariant::Expressive => "Контраст",
+                            ColorVariant::Content => "Гармония",
+                            ColorVariant::Fidelity => "Точная",
+                            ColorVariant::Rainbow => "Радуга",
+                            ColorVariant::FruitSalad => "Фрукты",
+                            ColorVariant::Neutral => "Спокойная",
+                            ColorVariant::Monochrome => "Моно",
+                        }
+                    } else {
+                        variant_i.name()
+                    },
                     cw - design.quick_settings.chip_label_x
                         - design.quick_settings.chip_label_padding,
                 );
@@ -571,11 +602,16 @@ impl Shell {
                 self.draw_ripple(&mut body, key, &clip, on);
             }
         }
+        let body_top = if self.appearance_page {
+            controls_header(rect, true)
+        } else {
+            quick_tiles_top()
+        };
         let viewport = round_rect_path(
             pad,
-            pad + quick_tiles_top(),
+            pad + body_top,
             rect.w,
-            (rect.h - quick_tiles_top()).max(1.0),
+            (rect.h - body_top).max(1.0),
             0.0,
         );
         let rounded = round_rect_path(pad, pad, rect.w, rect.h, config::design().shape.extra_large);
@@ -627,7 +663,19 @@ impl Shell {
     }
 }
 
-pub(super) fn tiles() -> [(&'static str, &'static str, QuickAction); 6] {
+pub(super) fn tiles() -> impl Iterator<Item = (&'static str, &'static str, QuickAction)> {
+    let extra = [
+        (
+            "notifications_paused",
+            ui("Do not disturb", "Не беспокоить"),
+            QuickAction::Quiet,
+        ),
+        (
+            "animation",
+            ui("Reduce motion", "Меньше движения"),
+            QuickAction::ReduceMotion,
+        ),
+    ];
     [
         if android_mode() {
             (
@@ -656,6 +704,8 @@ pub(super) fn tiles() -> [(&'static str, &'static str, QuickAction); 6] {
         ("wifi", "Wi-Fi", QuickAction::Wifi),
         ("bluetooth", "Bluetooth", QuickAction::Bluetooth),
     ]
+    .into_iter()
+    .chain(extra.into_iter().take(if android_mode() { 2 } else { 0 }))
 }
 impl Shell {
     #[allow(clippy::too_many_arguments)]

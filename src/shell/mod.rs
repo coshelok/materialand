@@ -26,12 +26,15 @@ pub struct Shell {
     pub apps: Vec<AppEntry>,
     overview_cards: HashMap<Window, Vec<Piece>>,
     overview_header: LayerCache,
+    recent_actions: LayerCache,
+    recent_backdrop: LayerCache,
     pub home: home::Home,
     pub pinned: Vec<AppEntry>,
     pins: config::Pins,
     dock_motion: dock_motion::DockMotion,
     home_taskbar: bool,
     home_active: bool,
+    recents_visible: bool,
     home_visibility: Spring,
     taskbar_surface: Spring,
     /// Command that opens a terminal (the pinned one, or a fallback).
@@ -51,7 +54,7 @@ pub struct Shell {
     search_source: Option<std::rc::Weak<[DockItem]>>,
     pub(crate) dock_items: std::cell::OnceCell<std::rc::Rc<[DockItem]>>,
     pub brightness_open: bool,
-    desktop_tiles: [Option<(u64, MemoryRenderBuffer)>; 6],
+    desktop_tiles: [Option<(u64, MemoryRenderBuffer)>; 8],
     pub(crate) status_revision: u64,
     pub sound: crate::system::audio::Snapshot,
     pub player: Option<crate::system::media::Player>,
@@ -61,7 +64,7 @@ pub struct Shell {
     pub system_status: crate::system::Status,
     pub notifications: crate::notifications::Snapshot,
     pub notifications_open: bool,
-    launch_error: Option<launch_error::LaunchError>,
+    banner: Option<banner::Banner>,
     statusbar_cache: LayerCache,
     navigation_handle: LayerCache,
     pub(crate) navigation_pressed: Option<SystemKey>,
@@ -88,6 +91,7 @@ pub struct Shell {
     pub calendar: calendar::Calendar,
     calendar_layer: LayerCache,
     pub(crate) spec: ThemeSpec,
+    pub(crate) using_system_palette: bool,
     /// Caches for the static chrome. Rebuilding these with tiny-skia on every
     /// frame dominates the frame cost, so each buffer is keyed by its inputs and
     /// only regenerated when they change. The lists keep a couple of entries so
@@ -104,6 +108,7 @@ pub struct Shell {
     app_tiles: HashMap<String, Vec<Piece>>,
     /// Cached quick-settings sheet content (settled state only).
     qs_layer: LayerCache,
+    style_previews: Option<(u64, Surface)>,
     shade_levels: LayerCache,
     pub volume_preview: Option<u8>,
     shade_backdrop: LayerCache,
@@ -138,7 +143,7 @@ pub struct Shell {
     /// Output white-balance progress in `[0, 1]`.
     night_light: Spring,
     /// M3 switch positions, indexed by quick-settings tile.
-    switches: [Spring; 6],
+    switches: [Spring; 8],
     /// Brightness slider handle growth, `0` idle .. `1` grabbed.
     slider: Spring,
     /// Window entrance springs, `0` (hidden) .. `1` (rest).
@@ -225,10 +230,14 @@ mod shade_reveal;
 mod calendar;
 pub use calendar::{calendar_hit, calendar_rect, CalendarAction};
 
+mod focus;
+pub use focus::{FocusAction, FocusTimer};
 mod home;
 pub use home::{home_layout, HomeHit};
 
 pub(crate) mod android_shade;
+mod personalize;
+pub use personalize::{style_hit, StyleChoice};
 mod shade_controls;
 pub use android_shade::{shade_brightness_hit, shade_brightness_value, shade_page_button};
 pub use shade_controls::{shade_header_button, shade_volume_hit, shade_volume_value, LevelHit};
@@ -239,6 +248,8 @@ pub use system_bar::*;
 
 mod overview;
 pub use overview::recent_action_rects;
+mod recent_strip;
+pub(crate) use recent_strip::RecentInfo;
 
 mod shortcut_drag;
 
@@ -247,7 +258,7 @@ mod previews;
 
 mod statusbar;
 pub use statusbar::*;
-mod launch_error;
+mod banner;
 mod media;
 mod notifications;
 pub use notifications::NotificationHit;

@@ -74,6 +74,14 @@ pub(crate) fn finish_compositor_press(state: &mut State, pos: Point<f64, Logical
         && state.shell.press_top.is_none()
         && state.shell.app_menu.is_none()
     {
+        if state.overview.finish_pan(
+            state.display.size.w as f32,
+            state.display.size.h as f32,
+            pos,
+            state.shell.reduce_motion,
+        ) {
+            return;
+        }
         if let Some(mut hit) = state.overview.pressed.take() {
             if state.overview.drag_y < -config::design().overview.dismiss_threshold {
                 hit.action = crate::desktop::overview::OverviewAction::Close;
@@ -116,6 +124,9 @@ pub(crate) fn finish_compositor_press(state: &mut State, pos: Point<f64, Logical
         return;
     }
     if let Some(hit) = state.shell.home.pressed.take() {
+        if let Some(key) = hit.widget_key() {
+            state.shell.press_end(key);
+        }
         if let shell::HomeHit::App(i) = hit {
             state.shell.press_end(PressKey::Home(i));
         }
@@ -127,6 +138,12 @@ pub(crate) fn finish_compositor_press(state: &mut State, pos: Point<f64, Logical
                         let tile = state.shell.home_tile_rect(w, h, i);
                         let icon = shell::app_icon_rect(tile);
                         launch_or_focus(state, &app, Some(icon));
+                    }
+                }
+                shell::HomeHit::Focus(action) => state.focus_action(action),
+                shell::HomeHit::Player(cmd, _) => {
+                    if let Some(player) = &state.shell.player {
+                        state.services.media.command(player, cmd);
                     }
                 }
                 shell::HomeHit::Previous => state.shell.turn_home_page(w, h, -1),
@@ -149,7 +166,13 @@ pub(crate) fn finish_compositor_press(state: &mut State, pos: Point<f64, Logical
         .launcher_placement(w, h, state.shell.launcher_progress())
         .unmap(pos);
     let qs_body_contains = qs_pos.y
-        >= f64::from(shell::quick_settings_rect(w, h).y + shell::quick_tiles_top())
+        >= f64::from(
+            shell::quick_settings_rect(w, h).y
+                + shell::controls_header(
+                    shell::quick_settings_rect(w, h),
+                    state.shell.appearance_page,
+                ),
+        )
         && shell::quick_settings_rect(w, h).contains(qs_pos);
     qs_pos.y += f64::from(state.shell.shade_scroll - state.shell.tile_inset());
     let power_pos = state
@@ -352,11 +375,18 @@ pub(super) fn perform_quick_action(state: &mut State, action: QuickAction) {
                 state.shell.set_system_status(state.services.status.clone());
             }
         }
-        QuickAction::DarkMode => {
-            if state.using_system_palette {
-                state.shell.set_quick_settings_open(false);
+        QuickAction::Quiet => {
+            state.notifications.toggle_quiet();
+            if let Some(snapshot) = state.notifications.poll() {
+                state.shell.set_notifications(snapshot);
             }
-            state.toggle_theme(state.cursor);
+        }
+        QuickAction::DarkMode => {
+            if state.shell.using_system_palette {
+                state.edit_style(shell::StyleChoice::Dark(!state.theme.is_dark));
+            } else {
+                state.toggle_theme(state.cursor);
+            }
         }
         QuickAction::Sound => {
             state.shell.connection_page = Some(QuickAction::Sound);
