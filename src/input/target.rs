@@ -10,6 +10,7 @@ pub(super) enum Target {
 pub(super) enum Control {
     AppearanceRetry,
     AppearancePage,
+    Style(shell::StyleChoice),
     Status(shell::StatusAction),
     System(shell::SystemKey),
     Notification(shell::NotificationHit),
@@ -289,6 +290,9 @@ pub(super) fn target(state: &State, pos: Point<f64, Logical>) -> Target {
         }
         qs_pos.y += f64::from(state.shell.shade_scroll - state.shell.tile_inset());
         if state.shell.appearance_page {
+            if let Some(choice) = shell::style_hit(shell::quick_settings_rect(w, h), qs_pos) {
+                return Target::Shell(Control::Style(choice));
+            }
             let chip = if state.shell.shade_scroll == 0.0 {
                 shell::palette_chip_hit(w, h, qs_pos)
             } else {
@@ -417,6 +421,11 @@ pub(super) fn press(state: &mut State, control: Control, pos: Point<f64, Logical
     let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
     super::shortcut_drag::candidate(state, control, pos);
     let (key, rect) = match control {
+        Control::Style(choice) => {
+            state.edit_style(choice);
+            state.shell.consume_menu_release = true;
+            return;
+        }
         Control::AppearancePage => {
             state.shell.appearance_page = true;
             state.shell.notifications_open = false;
@@ -492,6 +501,10 @@ pub(super) fn press(state: &mut State, control: Control, pos: Point<f64, Logical
                 Dismiss(id) => state
                     .notifications
                     .dismiss(Some(id), &state.shell.notifications),
+                Preferences => {
+                    state.shell.set_quick_settings_open(false);
+                    crate::app::settings::open_target(state, "notifications");
+                }
                 Quiet => state.notifications.toggle_quiet(),
                 Group(id) => state.notifications.toggle_group(id),
                 More(id) => state.notifications.more(id),
@@ -502,7 +515,7 @@ pub(super) fn press(state: &mut State, control: Control, pos: Point<f64, Logical
                 }
             }
             if let Some(snapshot) = state.notifications.poll() {
-                state.shell.notifications = snapshot;
+                state.shell.set_notifications(snapshot);
             }
             state.shell.consume_menu_release = true;
             return;

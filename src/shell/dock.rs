@@ -24,6 +24,7 @@ impl Shell {
             .i32(rect.w.round() as i32)
             .bool(self.home_taskbar)
             .bool(self.home_active)
+            .str(&self.clock)
             .u32(self.calendar.now.day)
             .i32(self.hover_dock.map_or(-1, |i| i as i32));
         for item in items {
@@ -62,6 +63,18 @@ impl Shell {
             let cx = pad + item_rect.x - rect.x + icon_size / 2.0;
             let key = PressKey::Dock(i);
             let scale = self.press_scale(key);
+            if android_mode() && self.home_taskbar {
+                let r = icon_size * scale * 0.5;
+                s.shadow_round_rect(
+                    cx - r,
+                    cy - r + 2.,
+                    r * 2.,
+                    r * 2.,
+                    r,
+                    5.,
+                    Theme::with_alpha(theme.shadow, 0.30),
+                );
+            }
 
             if tablet_mode() && !android_mode() {
                 s.circle(
@@ -75,14 +88,19 @@ impl Shell {
             match item {
                 DockItem::Launcher if android_mode() => {
                     let r = icon_size * scale / 2.;
-                    s.circle(cx, cy, r, theme.primary);
+                    let (bg, fg) = if self.home_taskbar {
+                        (theme.primary_container, theme.on_primary_container)
+                    } else {
+                        (theme.primary, theme.on_primary)
+                    };
+                    s.circle(cx, cy, r, bg);
                     for i in -1..=1 {
                         for j in -1..=1 {
                             s.circle(
                                 cx + i as f32 * r * 0.36,
                                 cy + j as f32 * r * 0.36,
                                 r * 0.095,
-                                theme.on_primary,
+                                fg,
                             );
                         }
                     }

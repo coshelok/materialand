@@ -71,6 +71,7 @@ impl Shell {
             .bool(self.notifications_open)
             .bool(split)
             .bool(self.appearance_page)
+            .bool(self.using_system_palette)
             .str(&format!("{:?}", self.connection_page))
             .str(variant.name())
             .f32(if android_mode() { 0. } else { brightness })

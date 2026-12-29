@@ -159,15 +159,15 @@ impl Design {
             self.shade.brightness_y = 112.;
             self.shade.brightness_height = 58.;
             self.shade.brightness_icon_x = 29.;
-            self.shade.header_height = 264.;
+            self.shade.header_height = 260.;
             self.shade.tile_label_x = 88.;
             self.quick_settings.padding = 24.;
             self.quick_settings.title_y = 15.;
             self.quick_settings.subtitle_y = 74.;
             self.quick_settings.icon_x = 44.;
             self.quick_settings.icon_size = 28.;
-            self.quick_settings.tile_height = 134.;
-            self.quick_settings.tile_gap = 16.;
+            self.quick_settings.tile_height = 120.;
+            self.quick_settings.tile_gap = 14.;
             return;
         }
         if self.navigation.mode == "smart_dock" {

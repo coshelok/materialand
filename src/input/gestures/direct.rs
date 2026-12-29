@@ -16,7 +16,7 @@ enum Origin {
     Bottom,
     Status(StatusAction),
     Workspace,
-    Drawer,
+    Drawer(bool),
     Shade,
     ShadeOutside,
     ShadeList(bool),
@@ -34,6 +34,7 @@ enum Action {
     PullShade,
     Dismiss(u32, u64),
     ScrollControls,
+    ScrollApps,
     ScrollNotices,
 }
 
@@ -84,6 +85,7 @@ fn origin(state: &State) -> Option<Origin> {
             | Control::ShadeHeader(_)
             | Control::ShadeSettings
             | Control::AppearancePage
+            | Control::Style(_)
             | Control::AppearanceRetry),
         ) => Some(Origin::ShadeItem(control, 0)),
         Target::Window(_) => None,
@@ -103,7 +105,17 @@ fn origin(state: &State) -> Option<Origin> {
         {
             Some(Origin::Workspace)
         }
-        Target::Shell(Control::Launcher(LauncherHit::Inside)) => Some(Origin::Drawer),
+        Target::Shell(Control::Launcher(LauncherHit::Inside)) => {
+            let (w, h) = (w as f32, h as f32);
+            let local = state
+                .shell
+                .launcher_placement(w, h, state.shell.launcher_progress())
+                .unmap(p);
+            Some(Origin::Drawer(
+                state.shell.launcher_scroll() > 0.
+                    && state.shell.result_layout(w, h).viewport.contains(local),
+            ))
+        }
         Target::Shell(Control::Block)
             if state.shell.quick_settings_open
                 && !state.shell.calendar.open
@@ -199,14 +211,16 @@ impl Drag {
                 | Control::Chip(_)
                 | Control::Connection(_)
                 | Control::ConnectionPage(_)
-                | Control::AppearancePage,
+                | Control::AppearancePage
+                | Control::Style(_),
                 _,
             ) if vertical => ScrollControls,
             Origin::Workspace if horizontal => Page,
             Origin::Workspace if vertical => Panel,
             Origin::Status(_) if vertical && !up && on_desktop => Panel,
             Origin::Status(_) if vertical && !up && context == SwipeContext::Launcher => PullShade,
-            Origin::Drawer if vertical && !up => Panel,
+            Origin::Drawer(false) if vertical && !up => Panel,
+            Origin::Drawer(_) if vertical => ScrollApps,
             Origin::ShadeList(true) if vertical => ScrollNotices,
             Origin::ShadeList(false) if vertical => ScrollControls,
             Origin::Shade | Origin::ShadeOutside if vertical && up => Panel,
@@ -281,6 +295,12 @@ pub(in crate::input) fn motion(state: &mut State, time: u32) -> bool {
         state.launcher_swipe.direct = Some(drag);
     }
     let (w, h) = (drag.size.0 as f32, drag.size.1 as f32);
+    if matches!(drag.action, Action::ScrollApps) {
+        let dy = state.launcher_swipe.y - delta.y;
+        state.shell.scroll_launcher(w, h, dy as f32);
+        state.shell.follow_touchpad_scroll();
+        state.launcher_swipe.y = delta.y;
+    }
     if matches!(drag.action, Action::ScrollControls | Action::ScrollNotices) {
         let dy = state.launcher_swipe.y - delta.y;
         let right = matches!(drag.action, Action::ScrollNotices) && shell::shade_split(w);

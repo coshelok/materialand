@@ -337,6 +337,8 @@ fn android_shade_resizes_and_scrolls_with_matching_targets() {
             QuickAction::Sound,
             QuickAction::NightLight,
             QuickAction::DarkMode,
+            QuickAction::Quiet,
+            QuickAction::ReduceMotion,
         ] {
             let r = shell::quick_setting_tile_rect(w, h, action).unwrap();
             assert!(r.right() <= card.right() && r.x >= card.x);

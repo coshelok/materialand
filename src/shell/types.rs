@@ -82,7 +82,9 @@ pub fn quick_action_index(action: QuickAction) -> usize {
     match action {
         QuickAction::Settings | QuickAction::DarkMode => 0,
         QuickAction::NightLight => 1,
-        QuickAction::ReduceMotion | QuickAction::Sound => 2,
+        QuickAction::ReduceMotion => 2,
+        QuickAction::Sound => 6,
+        QuickAction::Quiet => 7,
         QuickAction::Brightness => 3,
         QuickAction::Wifi => 4,
         QuickAction::Bluetooth => 5,

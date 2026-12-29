@@ -366,11 +366,18 @@ pub(super) fn perform_quick_action(state: &mut State, action: QuickAction) {
                 state.shell.set_system_status(state.services.status.clone());
             }
         }
-        QuickAction::DarkMode => {
-            if state.using_system_palette {
-                state.shell.set_quick_settings_open(false);
+        QuickAction::Quiet => {
+            state.notifications.toggle_quiet();
+            if let Some(snapshot) = state.notifications.poll() {
+                state.shell.set_notifications(snapshot);
             }
-            state.toggle_theme(state.cursor);
+        }
+        QuickAction::DarkMode => {
+            if state.shell.using_system_palette {
+                state.edit_style(shell::StyleChoice::Dark(!state.theme.is_dark));
+            } else {
+                state.toggle_theme(state.cursor);
+            }
         }
         QuickAction::Sound => {
             state.shell.connection_page = Some(QuickAction::Sound);

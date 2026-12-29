@@ -4,6 +4,7 @@ use super::*;
 pub enum NotificationHit {
     Clear,
     Quiet,
+    Preferences,
     Body(u32),
     Group(u32),
     Invoke(u32, u64, Option<usize>),
@@ -18,7 +19,7 @@ impl NotificationHit {
             | Self::More(id)
             | Self::Group(id)
             | Self::Invoke(id, _, _) => Some(id),
-            Self::Clear | Self::Quiet => None,
+            Self::Clear | Self::Quiet | Self::Preferences => None,
         }
     }
 }
@@ -73,6 +74,15 @@ pub(super) fn stride(actions: usize) -> f32 {
 }
 
 impl Shell {
+    pub fn set_notifications(&mut self, snapshot: crate::notifications::Snapshot) {
+        let spring = &mut self.switches[quick_action_index(QuickAction::Quiet)];
+        spring.set_target(if snapshot.quiet { 1. } else { 0. });
+        if self.reduce_motion {
+            spring.finish();
+        }
+        self.notifications = snapshot;
+    }
+
     pub fn notification_scroll_max(&self, w: f32, h: f32) -> f32 {
         (notification_top(w)
             + self.media_height()
@@ -99,7 +109,11 @@ impl Shell {
         let footer = notification_footer_height();
         if pos.y as f32 >= rect.bottom() - footer {
             if quiet_button(rect).contains_rounded(pos, 28.) {
-                return Some(NotificationHit::Quiet);
+                return Some(if android_mode() {
+                    NotificationHit::Preferences
+                } else {
+                    NotificationHit::Quiet
+                });
             }
             return (!self.notifications.items.is_empty()
                 && clear_button(rect).contains_rounded(pos, 28.0))
@@ -198,7 +212,7 @@ impl Shell {
     ) {
         let d = &config::design().quick_settings;
         let footer = notification_footer_height();
-        let quiet = self.notifications.quiet;
+        let quiet = !android_mode() && self.notifications.quiet;
         let button = quiet_button(rect);
         let x = pad + button.x - rect.x;
         let y = pad + button.y - rect.y;
@@ -223,7 +237,9 @@ impl Shell {
             layer,
             x + 26.,
             y + 28.,
-            if quiet {
+            if android_mode() {
+                "tune"
+            } else if quiet {
                 "notifications_paused"
             } else {
                 "notifications_none"
@@ -231,7 +247,9 @@ impl Shell {
             22.,
             on,
         );
-        let label = if button.w < 168. {
+        let label = if android_mode() {
+            ui("Manage", "Настроить")
+        } else if button.w < 168. {
             if quiet {
                 ui("DND on", "Тихо")
             } else {

@@ -54,7 +54,8 @@ impl Shell {
 
         // Container transform: the card morphs from the control that opened it
         // into its final rectangle while it fades in.
-        let anim = self.launcher_placement(win_w, win_h, progress).target;
+        let placement = self.launcher_placement(win_w, win_h, progress);
+        let anim = placement.target;
         let sx = (anim.w / card.w).clamp(0.01, design.motion.overshoot_limit);
         let sy = (anim.h / card.h).clamp(0.01, design.motion.overshoot_limit);
 
@@ -178,13 +179,26 @@ impl Shell {
                 self.highlight(slot, selected),
                 layout,
             );
-            if let Some(layer) = LayerFrame::clipped(
-                buffer,
-                tile,
-                viewport,
-                self.launcher_placement(win_w, win_h, progress),
-            ) {
-                pieces.push((layer, content_alpha));
+            if let Some(mut layer) = LayerFrame::clipped(buffer, tile, viewport, placement) {
+                let mut alpha = content_alpha;
+                if android_mode() && p < 1. {
+                    // Scale cached rows inside their own hit boxes. No raster
+                    // work on a drag, and no separate timeline on reversal.
+                    let reveal = layout.row_reveal(tile, p);
+                    if reveal <= 0.001 {
+                        continue;
+                    }
+                    alpha *= reveal;
+                    let size = layer.size.as_mut().unwrap();
+                    let shrink = (1. - reveal) * if layout.grid { 0.24 } else { 0.05 };
+                    let dx = (size.w as f32 * shrink / 2.).round() as i32;
+                    let dy = (size.h as f32 * shrink / 2.).round() as i32;
+                    size.w = (size.w - 2 * dx).max(1);
+                    size.h = (size.h - 2 * dy).max(1);
+                    layer.loc.x += f64::from(dx);
+                    layer.loc.y += f64::from(dy * 2);
+                }
+                pieces.push((layer, alpha));
             }
         }
         for (press, (px, py)) in self.launcher_press_surfaces(fonts, theme, win_w, win_h) {

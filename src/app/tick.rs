@@ -25,7 +25,7 @@ impl Ticker {
         let mut palette = crate::theme::system_palette::Palette::default();
         if let Some(theme) = palette.refresh(state.theme_spec) {
             state.theme = theme;
-            state.using_system_palette = true;
+            state.shell.using_system_palette = true;
         }
         state.launches.wake = wake.clone();
         state.launches.direct_session = state.session_mode;
@@ -114,7 +114,8 @@ impl Ticker {
         if self.last_clock.elapsed().as_secs() >= 1 || generation != self.generation {
             self.generation = generation;
             let imported = self.palette.refresh(state.theme_spec);
-            state.using_system_palette = imported.is_some();
+            dirty |= state.shell.using_system_palette != imported.is_some();
+            state.shell.using_system_palette = imported.is_some();
             if let Some(theme) = imported {
                 if theme != state.theme {
                     state.theme = theme;
@@ -178,7 +179,7 @@ impl State {
         let snapshot = self.notifications.poll_with(failures);
         let changed = snapshot.is_some();
         if let Some(snapshot) = snapshot {
-            self.shell.notifications = snapshot;
+            self.shell.set_notifications(snapshot);
         }
         self.shell.expire_launch_error(Instant::now()) || changed
     }

@@ -42,7 +42,9 @@ pub fn home_layout(w: f32, h: f32) -> HomeLayout {
         w: (w - 2.0 * margin).max(1.0),
         h: (bottom - top).max(1.0),
     };
-    let footer = if smart_dock() {
+    let footer = if shelf && android_mode() {
+        d.dock.height + d.home.nav_height + 22.
+    } else if smart_dock() {
         d.home.nav_height + 2.0 * d.home.page_dot_gap
     } else {
         d.home.footer_height
@@ -90,7 +92,12 @@ pub fn home_layout(w: f32, h: f32) -> HomeLayout {
     } else {
         d.home.search_height.min(footer)
     };
-    let nav_y = grid.bottom() + (footer - search_height - d.home.nav_height).max(0.0) / 2.0;
+    let row_height = if shelf && android_mode() {
+        d.dock.height
+    } else {
+        search_height
+    };
+    let nav_y = grid.bottom() + (footer - row_height - d.home.nav_height).max(0.0) / 2.0;
     let search = if shelf {
         let (left, width, _) = home_shelf_metrics(w);
         RectF {

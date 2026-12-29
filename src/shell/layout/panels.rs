@@ -220,18 +220,21 @@ pub fn quick_setting_tile(rect: RectF, action: QuickAction) -> Option<RectF> {
             QuickAction::Sound => 2,
             QuickAction::DarkMode => 3,
             QuickAction::NightLight => 4,
-            QuickAction::Settings | QuickAction::Brightness | QuickAction::ReduceMotion => {
-                return None
-            }
+            QuickAction::Quiet => 5,
+            QuickAction::ReduceMotion => 6,
+            QuickAction::Settings | QuickAction::Brightness => return None,
         },
-        _ if action == QuickAction::DarkMode => return None,
+        _ if matches!(action, QuickAction::DarkMode | QuickAction::Quiet) => return None,
         "tablet" => match action {
             QuickAction::Wifi => 0,
             QuickAction::Bluetooth => 1,
             QuickAction::Settings => 2,
             QuickAction::NightLight => 3,
             QuickAction::ReduceMotion => 4,
-            QuickAction::Brightness | QuickAction::Sound | QuickAction::DarkMode => return None,
+            QuickAction::Brightness
+            | QuickAction::Sound
+            | QuickAction::DarkMode
+            | QuickAction::Quiet => return None,
         },
         _ if action == QuickAction::Sound => return None,
         _ => quick_action_index(action),
@@ -239,27 +242,45 @@ pub fn quick_setting_tile(rect: RectF, action: QuickAction) -> Option<RectF> {
     Some(tile_slot(rect, slot))
 }
 
-fn tile_slot(rect: RectF, index: usize) -> RectF {
+pub(in crate::shell) fn tile_slot(rect: RectF, index: usize) -> RectF {
     let design = config::design();
     let columns = quick_columns(rect.w);
+    if android_mode() {
+        // Four switches with status text, then four one-tap tools. A narrow
+        // display wraps both sets. Use the same row edges during a reveal.
+        let q = &design.quick_settings;
+        let gap = q.tile_gap;
+        let rows = 4usize.div_ceil(columns) as f32;
+        let tools = rows / 2.;
+        let space = rect.h - quick_tiles_top() - q.padding - (rows + tools - 1.) * gap;
+        let tool_h = (space / (rows + tools) + 18.)
+            .min((space - 86. * rows) / tools)
+            .clamp(98., 156.);
+        let wide_h = ((space - tools * tool_h) / rows).clamp(86., q.tile_height);
+        let (slot, count, top, height) = if index < 4 {
+            (index, columns, quick_tiles_top(), wide_h)
+        } else {
+            (
+                index - 4,
+                2 * columns,
+                quick_tiles_top() + rows * (wide_h + gap),
+                tool_h,
+            )
+        };
+        let width = ((rect.w - 2. * q.padding + gap) / count as f32 - gap).max(1.);
+        return RectF {
+            x: rect.x + q.padding + (slot % count) as f32 * (width + gap),
+            y: rect.y + top + (slot / count) as f32 * (height + gap),
+            w: width,
+            h: height,
+        };
+    }
     let tile_w = ((rect.w
         - 2.0 * design.quick_settings.padding
         - (columns - 1) as f32 * design.quick_settings.tile_gap)
         / columns as f32)
         .max(1.0);
-    let tile_h = if android_mode() {
-        let rows = 6usize.div_ceil(columns) as f32;
-        let available = rect.h
-            - quick_tiles_top()
-            - design.quick_settings.padding
-            - (rows - 1.) * design.quick_settings.tile_gap;
-        (available / rows).clamp(
-            if tile_w < 255. { 120. } else { 82. },
-            design.quick_settings.tile_height,
-        )
-    } else {
-        design.quick_settings.tile_height
-    };
+    let tile_h = design.quick_settings.tile_height;
     let x = rect.x
         + design.quick_settings.padding
         + (index % columns) as f32 * (tile_w + design.quick_settings.tile_gap);
@@ -281,13 +302,11 @@ pub fn quick_setting_tile_rect(win_w: f32, win_h: f32, action: QuickAction) -> O
 
 pub fn quick_settings_hit(win_w: f32, win_h: f32, pos: Point<f64, Logical>) -> Option<QuickAction> {
     let rect = quick_settings_rect(win_w, win_h);
-    crate::shell::quick_settings::tiles()
-        .into_iter()
-        .find_map(|(_, _, action)| {
-            quick_setting_tile(rect, action)?
-                .contains(pos)
-                .then_some(action)
-        })
+    crate::shell::quick_settings::tiles().find_map(|(_, _, action)| {
+        quick_setting_tile(rect, action)?
+            .contains(pos)
+            .then_some(action)
+    })
 }
 
 pub fn palette_columns(width: f32) -> usize {
@@ -399,7 +418,7 @@ pub fn controls_header(rect: RectF, palette: bool) -> f32 {
 
 pub fn palette_top(_width: f32) -> f32 {
     let title = if android_mode() {
-        96.
+        96. + personalize::STYLE_HEIGHT
     } else {
         quick_tiles_top()
     };
@@ -408,6 +427,9 @@ pub fn palette_top(_width: f32) -> f32 {
 /// The tablet slider owns brightness; Style occupies its former grid slot.
 pub fn shade_style_button(rect: RectF) -> RectF {
     let d = &config::design().quick_settings;
+    if android_mode() {
+        return tile_slot(rect, 7);
+    }
     if tablet_mode() {
         return tile_slot(rect, 5);
     }

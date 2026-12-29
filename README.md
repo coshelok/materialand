@@ -1,9 +1,10 @@
 # MateriaLand
 
 An Android-inspired Wayland desktop for Linux, built with Rust and Smithay.
-The default Android layout brings Home, a floating dock, an app drawer and
-a two-column control center to native Linux apps. Smart Dock, tablet and
-classic desktop layouts remain selectable.
+The default Android layout puts search and favorite apps together at the
+bottom of Home on wide displays. Swipe up for All apps, pull down for quick
+controls and notifications, or use the keyboard to switch between native
+Linux windows. Smart Dock, tablet and classic desktop layouts remain selectable.
 
 [![Rust checks and integration tests](https://github.com/coshelok/materialand/actions/workflows/ci.yml/badge.svg)](https://github.com/coshelok/materialand/actions/workflows/ci.yml)
 
@@ -11,12 +12,25 @@ classic desktop layouts remain selectable.
 
 | Android Home | Android control center |
 | --- | --- |
-| ![Light Android Home with Horizon wallpaper and favorites](docs/images/android-home-light.jpg) | ![Dark Android control center with quick settings and notifications](docs/images/android-shade-dark.jpg) |
+| ![Home with Bloom, a digital clock, search and favorites](docs/images/android-home-light.jpg) | ![Dark control center with sliders, quick settings, media and notifications](docs/images/android-shade-dark.jpg) |
 
-These are synthetic 1920 × 1080 renderer previews with fixture app and service
-data, not live hardware screenshots.
+[Watch the drawer, shade and tile transitions (6 s, MP4)](docs/images/android-motion.mp4) · [Dark Home](docs/images/android-home-dark.jpg)
+
+Right-click empty space on Home or choose **Style** in the shade to change
+the wallpaper, clock and local palette.
+
+| Wallpaper & style | Recents |
+| --- | --- |
+| ![Light style panel with wallpaper previews, clock choices and color palettes](docs/images/android-colors-light.jpg) | ![Photos centered between two windows with Split screen and Close below](docs/images/android-recents-dark.jpg) |
+
+These [Full HD previews](docs/images/README.md) use the shell renderer,
+Russian controls and sample data. Hardware behavior requires a live session.
 
 ## Pick up where you left off
+
+Press **Super+Tab** to open Recents. Drag sideways to browse windows, click
+a preview to restore it, or choose **Split screen** and pick a second
+window. [Recents and split controls](docs/USAGE.md#recent-apps-and-split-screen)
 
 Hold **Alt** and tap **Tab** to preview recent windows. Release Alt to
 switch, or press **Esc** to stay put. From Home, one chord restores your
@@ -48,7 +62,7 @@ app names when available. [Launcher controls](docs/USAGE.md#search)
 - Launch and pin apps from Home, the floating dock or All apps. Use the status strip to reach notifications and system controls.
 - Resizable apps open maximized above the taskbar. Fullscreen clients use the entire output.
 - Open **Settings** in the shade or app menu to configure the shell and PC devices. The system palette supplies light and dark colors through its local export.
-- Control MPRIS media, act on grouped notifications and enable quiet mode in the shade.
+- Control MPRIS media, dismiss notifications with a sideways drag and toggle **Do not disturb** or **Reduce motion** in the shade.
 - Reorder or hide Smart Dock tiles and tray items, and choose the default sound output.
 - Open an app's running windows and declared `.desktop` actions from its context menu.
 
@@ -90,7 +104,8 @@ Experimental: native Wayland apps, one output at scale 1. XWayland and multi-mon
 layouts are not implemented. Hardware brightness, Night light, and touchpad gestures
 require a direct session and compatible hardware.
 
-The Android layout is the 0.9.0 release checkpoint. Physical touchpad
+The [0.9.0 release](docs/RELEASE_NOTES.md) introduced the Android layout.
+The previews above show the current development version. Physical touchpad
 gestures, audio switching, direct DRM startup and logout from a local TTY still
 need checks on the target laptop. See the [current work list](docs/TODO.md).
 

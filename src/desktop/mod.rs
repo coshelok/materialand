@@ -182,7 +182,6 @@ pub struct State {
     pub theme: Theme,
     /// Palette seed + Material You variant the current `theme` was built from.
     pub theme_spec: ThemeSpec,
-    pub using_system_palette: bool,
     appearance_writer: config::AppearanceWriter,
 
     pub running: bool,

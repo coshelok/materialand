@@ -54,7 +54,7 @@ pub struct Shell {
     search_source: Option<std::rc::Weak<[DockItem]>>,
     pub(crate) dock_items: std::cell::OnceCell<std::rc::Rc<[DockItem]>>,
     pub brightness_open: bool,
-    desktop_tiles: [Option<(u64, MemoryRenderBuffer)>; 6],
+    desktop_tiles: [Option<(u64, MemoryRenderBuffer)>; 8],
     pub(crate) status_revision: u64,
     pub sound: crate::system::audio::Snapshot,
     pub player: Option<crate::system::media::Player>,
@@ -91,6 +91,7 @@ pub struct Shell {
     pub calendar: calendar::Calendar,
     calendar_layer: LayerCache,
     pub(crate) spec: ThemeSpec,
+    pub(crate) using_system_palette: bool,
     /// Caches for the static chrome. Rebuilding these with tiny-skia on every
     /// frame dominates the frame cost, so each buffer is keyed by its inputs and
     /// only regenerated when they change. The lists keep a couple of entries so
@@ -107,6 +108,7 @@ pub struct Shell {
     app_tiles: HashMap<String, Vec<Piece>>,
     /// Cached quick-settings sheet content (settled state only).
     qs_layer: LayerCache,
+    style_previews: Option<(u64, Surface)>,
     shade_levels: LayerCache,
     pub volume_preview: Option<u8>,
     shade_backdrop: LayerCache,
@@ -141,7 +143,7 @@ pub struct Shell {
     /// Output white-balance progress in `[0, 1]`.
     night_light: Spring,
     /// M3 switch positions, indexed by quick-settings tile.
-    switches: [Spring; 6],
+    switches: [Spring; 8],
     /// Brightness slider handle growth, `0` idle .. `1` grabbed.
     slider: Spring,
     /// Window entrance springs, `0` (hidden) .. `1` (rest).
@@ -232,6 +234,8 @@ mod home;
 pub use home::{home_layout, HomeHit};
 
 pub(crate) mod android_shade;
+mod personalize;
+pub use personalize::{style_hit, StyleChoice};
 mod shade_controls;
 pub use android_shade::{shade_brightness_hit, shade_brightness_value, shade_page_button};
 pub use shade_controls::{shade_header_button, shade_volume_hit, shade_volume_value, LevelHit};

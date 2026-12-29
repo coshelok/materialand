@@ -42,14 +42,7 @@ fn write_android_previews() {
             }
         }
         config::install_design(d);
-        let mut apps = tablet_preview_apps();
-        apps.retain(|app| app.icon != "settings");
-        apps.sort_by_key(|app| app.name.to_lowercase());
-        let mut shell = Shell::new_pending_icons(Shell::session_apps(apps), spec);
-        shell.clamp_home_page(wf, hf);
-        shell.set_reduce_motion(true);
-        set_tablet_preview_state(&mut shell);
-        shell.preview_new_workspace();
+        let mut shell = preview_shell(wf, hf, spec);
         let wallpaper =
             super::super::wallpaper::paint_wallpaper(&t, w.div_ceil(64) * 64, h.div_ceil(64) * 64);
         let mut canvas = Surface::new(w, h);
@@ -150,47 +143,8 @@ fn write_android_previews() {
         }
         let control_scenes = ["shade", "audio", "colors", "notices", "empty-shade"];
         if control_scenes.iter().any(|scene| include(scene)) {
-            use crate::system::audio::{Output, Snapshot, Volume};
             shell.set_quick_settings_open(true);
-            shell.sound = Snapshot {
-                current: "usb".into(),
-                outputs: vec![
-                    Output {
-                        name: "usb".into(),
-                        description: ui("Headphones", "Наушники").into(),
-                    },
-                    Output {
-                        name: "builtin".into(),
-                        description: ui("Speakers", "Динамики").into(),
-                    },
-                ],
-                volume: Some(Volume {
-                    percent: 44,
-                    muted: false,
-                }),
-                ..Default::default()
-            };
-            shell.player = Some(crate::system::media::Player {
-                owner: "preview".into(),
-                title: ui("After the rain", "После дождя").into(),
-                artist: ui("Pine Valley", "Долина сосен").into(),
-                playing: true,
-                failed: false,
-                enabled: [true; 3],
-            });
-            if android::russian() {
-                for (n, (summary, body)) in shell.notifications.items.iter_mut().zip([
-                    (
-                        "Фотографии готовы",
-                        "12 снимков добавлено в альбом «Выходные».",
-                    ),
-                    ("Кофе с Аней", "Сегодня, 15:00–16:00"),
-                    ("Саша", "Прогуляемся в субботу у озера?"),
-                ]) {
-                    n.summary = summary.into();
-                    n.body = body.into();
-                }
-            }
+            preview_controls(&mut shell);
             for scene in control_scenes {
                 if !include(scene) {
                     continue;
@@ -199,7 +153,7 @@ fn write_android_previews() {
                 shell.appearance_page = scene == "colors";
                 shell.notifications_open = scene == "notices";
                 if scene == "empty-shade" {
-                    shell.sound = Snapshot::default();
+                    shell.sound = crate::system::audio::Snapshot::default();
                     shell.invalidate_sound_page();
                     shell.player = None;
                     shell.invalidate_media();
@@ -256,21 +210,207 @@ fn write_android_previews() {
             }
             let frame = shell.render_launcher(&t, &mut fonts, wf, hf, 1., None);
             let mut view = canvas.duplicate();
-            let layout = shell.result_layout(wf, hf);
-            for (i, (layer, alpha)) in frame.pieces.iter().enumerate() {
-                let size = if i <= 1 {
-                    (1, 1)
-                } else if layer.source.is_some() {
-                    let r = layout.rect(0, 0.);
-                    (r.w.ceil() as u32, r.h.ceil() as u32)
-                } else {
-                    let dims = layer.size.unwrap();
-                    (dims.w as u32, dims.h as u32)
-                };
-                paint_preview_layer(&mut view, layer, *alpha, size);
-            }
+            paint_drawer(&mut view, &shell, frame, wf, hf);
             paint_preview_bars(&mut view, &mut shell, &mut fonts, &t, w, h);
             output(&view, scene, name);
         }
     }
+}
+
+fn preview_shell(wf: f32, hf: f32, spec: ThemeSpec) -> Shell {
+    let mut apps = tablet_preview_apps();
+    apps.retain(|app| app.icon != "settings");
+    apps.sort_by_key(|app| app.name.to_lowercase());
+    let mut shell = Shell::new_pending_icons(Shell::session_apps(apps), spec);
+    shell.clamp_home_page(wf, hf);
+    shell.set_reduce_motion(true);
+    set_tablet_preview_state(&mut shell);
+    shell.preview_new_workspace();
+
+    shell
+}
+
+fn preview_controls(shell: &mut Shell) {
+    use crate::system::audio::{Output, Snapshot, Volume};
+    shell.sound = Snapshot {
+        current: "usb".into(),
+        outputs: vec![
+            Output {
+                name: "usb".into(),
+                description: ui("Headphones", "Наушники").into(),
+            },
+            Output {
+                name: "builtin".into(),
+                description: ui("Speakers", "Динамики").into(),
+            },
+        ],
+        volume: Some(Volume {
+            percent: 44,
+            muted: false,
+        }),
+        ..Default::default()
+    };
+    shell.player = Some(crate::system::media::Player {
+        owner: "preview".into(),
+        title: ui("After the rain", "После дождя").into(),
+        artist: ui("Pine Valley", "Долина сосен").into(),
+        playing: true,
+        failed: false,
+        enabled: [true; 3],
+    });
+    if android::russian() {
+        for (n, (summary, body)) in shell.notifications.items.iter_mut().zip([
+            (
+                "Фотографии готовы",
+                "12 снимков добавлено в альбом «Выходные».",
+            ),
+            ("Кофе с Аней", "Сегодня, 15:00–16:00"),
+            ("Саша", "Прогуляемся в субботу у озера?"),
+        ]) {
+            n.summary = summary.into();
+            n.body = body.into();
+        }
+    }
+}
+
+fn paint_drawer(view: &mut Surface, shell: &Shell, frame: OverlayFrame, wf: f32, hf: f32) {
+    let layout = shell.result_layout(wf, hf);
+    for (i, (layer, alpha)) in frame.pieces.iter().enumerate() {
+        let size = if i <= 1 {
+            (1, 1)
+        } else if layer.source.is_some() {
+            let r = layout.rect(0, 0.);
+            (r.w.ceil() as u32, r.h.ceil() as u32)
+        } else {
+            let dims = layer.size.unwrap();
+            (dims.w as u32, dims.h as u32)
+        };
+        paint_preview_layer(view, layer, *alpha, size);
+    }
+}
+
+/// Sample native springs, cropped layers and input-driven progress at 30 fps.
+#[test]
+#[ignore = "writes a silent Full HD Android motion preview with ffmpeg"]
+fn write_android_motion_preview() {
+    if !config::android_test() {
+        return;
+    }
+    use std::{
+        io::Write,
+        process::{Command, Stdio},
+    };
+    let mut design = config::Design::default();
+    design.android.language = "ru".into();
+    config::install_design(design);
+    let mut fonts = Fonts::load().unwrap();
+    let spec = ThemeSpec::default();
+    let theme = spec.dark();
+    let (w, h) = (1920u32, 1080u32);
+    let (wf, hf) = (w as f32, h as f32);
+    let mut shell = preview_shell(wf, hf, spec);
+    preview_controls(&mut shell);
+    shell.sync_home_context(wf, hf, true, false);
+    let wallpaper = super::super::wallpaper::paint_wallpaper(&theme, w, h.div_ceil(64) * 64);
+    let area = home_layout(wf, hf).area;
+    let side = config::design().launcher.tile_size as u32;
+    let mut home = Surface::new(w, h);
+    paint_preview_taskbar(&mut home, &mut shell, &mut fonts, &theme, w, h);
+    shell.set_reduce_motion(false);
+    std::fs::create_dir_all("target/visual-audit").unwrap();
+    let mut encoder = Command::new("ffmpeg")
+        .args([
+            "-v",
+            "error",
+            "-f",
+            "rawvideo",
+            "-pixel_format",
+            "rgba",
+            "-video_size",
+            "1920x1080",
+            "-framerate",
+            "30",
+            "-i",
+            "pipe:0",
+            "-an",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "fast",
+            "-crf",
+            "18",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
+            "-y",
+            "target/visual-audit/android-motion.mp4",
+        ])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = encoder.stdin.take().unwrap();
+    for frame_index in 0..180 {
+        match frame_index {
+            13..=26 => shell.drag_launcher((frame_index - 12) as f32 * 0.042),
+            27 => shell.release_launcher_drag(true, 1.4),
+            56 => shell.release_launcher_drag(false, 0.),
+            83..=99 => shell.drag_shade((frame_index - 82) as f32 * 0.037),
+            100 => shell.release_shade_drag(true, 1.1),
+            120 | 142 => {
+                let mut next = shell.notifications.clone();
+                next.quiet = !next.quiet;
+                next.revision += 1;
+                shell.set_notifications(next);
+            }
+            156 => shell.release_shade_drag(false, 0.),
+            _ => {}
+        }
+        shell.tick(1. / 60.);
+        shell.tick(1. / 60.);
+        let mut view = Surface::new(w, h);
+        view.blit(&wallpaper, SkTransform::identity(), 1., None);
+        let visibility = shell.shade_background_visibility();
+        if visibility > 0.001 && shell.launcher_progress() < 1. {
+            let frame = shell.render_home(&theme, &mut fonts, wf, hf);
+            for (i, (layer, alpha)) in frame.pieces.iter().enumerate() {
+                let size = if i == 0 {
+                    (area.w.ceil() as u32, area.h.ceil() as u32)
+                } else {
+                    (side, side)
+                };
+                paint_preview_layer(&mut view, layer, *alpha * visibility, size);
+            }
+            paint_preview_taskbar(&mut view, &mut shell, &mut fonts, &theme, w, h);
+        }
+        if shell.launcher_progress() > 0.001 {
+            let frame =
+                shell.render_launcher(&theme, &mut fonts, wf, hf, shell.launcher_progress(), None);
+            paint_drawer(&mut view, &shell, frame, wf, hf);
+        }
+        if shell.quick_settings_progress() > 0.001 {
+            let frame = shell.render_quick_settings(
+                &theme,
+                &mut fonts,
+                wf,
+                hf,
+                shell.quick_settings_progress(),
+                0.72,
+                spec.variant,
+                None,
+            );
+            for (layer, alpha) in &frame.pieces {
+                paint_preview_layer(
+                    &mut view,
+                    layer,
+                    *alpha,
+                    shade_preview_size(&shell, layer, wf, hf),
+                );
+            }
+        }
+        paint_preview_bars(&mut view, &mut shell, &mut fonts, &theme, w, h);
+        input.write_all(view.pixmap.data()).unwrap();
+    }
+    drop(input);
+    assert!(encoder.wait().unwrap().success());
 }

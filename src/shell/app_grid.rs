@@ -16,6 +16,13 @@ impl Shell {
             .u64(theme.cache_key())
             .str(&app.name)
             .str(&app.icon)
+            .str(
+                if android_mode() && config::icon_for_key(&app.icon) == "schedule" {
+                    &self.clock
+                } else {
+                    ""
+                },
+            )
             .f32(scale)
             .bool(pressed)
             .bool(on_home)

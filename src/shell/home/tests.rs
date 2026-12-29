@@ -377,7 +377,23 @@ fn android_only_suggests_shortcuts_for_a_new_workspace() {
         )
             .into();
         assert_eq!(shell.home_hit(w, h, p), Some(HomeHit::Search));
-        assert!(layout.search.bottom() <= h - bottom_inset());
+        let items: Vec<_> = std::iter::once(DockItem::Launcher)
+            .chain(defaults.iter().cloned().map(DockItem::Launch))
+            .collect();
+        shell.reflow_dock(w, h, true, false, &items);
+        let dock = shell.dock_rect(w, h, items.len());
+        if w >= 1080. {
+            assert_eq!(center(dock).y, center(layout.search).y);
+            assert!(layout.search.right() + 24. <= dock.x);
+            assert!(layout.previous.bottom() <= dock.y);
+        } else {
+            assert!(layout.search.bottom() <= h - bottom_inset());
+        }
+        for i in 0..items.len() {
+            let icon = shell.dock_item_rect(w, h, items.len(), i);
+            assert_eq!(shell.dock_hit(w, h, items.len(), center(icon)), Some(i));
+            assert_ne!(shell.home_hit(w, h, center(icon)), Some(HomeHit::Search));
+        }
     }
     for app in defaults {
         shell.toggle_home_app(app).unwrap();

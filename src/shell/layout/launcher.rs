@@ -216,6 +216,12 @@ impl ResultLayout {
         start.min(count)..end.min(count)
     }
 
+    pub(in crate::shell) fn row_reveal(self, tile: RectF, progress: f32) -> f32 {
+        let row = ((tile.y - self.viewport.y) / self.viewport.h.max(1.)).clamp(0., 1.);
+        let start = 0.09 + 0.54 * row;
+        crate::motion::smooth_opacity((progress - start) / (0.82 + 0.18 * row - start))
+    }
+
     fn hit(
         self,
         w: f32,
@@ -276,7 +282,11 @@ impl Shell {
         } else {
             field.w.min(600.)
         };
-        let gap = if span < 420. { 4. } else { 8. };
+        let gap = if android_mode() || span < 420. {
+            4.
+        } else {
+            8.
+        };
         let width = ((span - (n - 1.) * gap) / n).max(1.);
         let height = if android_mode() {
             46.
@@ -318,13 +328,26 @@ impl Shell {
         if let Some((scope, _)) = self.scope_rects(w, h).find(|(_, r)| r.contains(pos)) {
             return LauncherHit::Scope(scope);
         }
-        self.result_layout(w, h).hit(
+        let layout = self.result_layout(w, h);
+        let hit = layout.hit(
             w,
             h,
             self.search_results().len(),
             self.launcher_scroll(),
             pos,
-        )
+        );
+        if let LauncherHit::Tile(slot) = hit {
+            if android_mode()
+                && self.launcher_open
+                && layout.row_reveal(
+                    layout.rect(slot, self.launcher_scroll()),
+                    self.launcher_progress(),
+                ) < 0.15
+            {
+                return LauncherHit::Inside;
+            }
+        }
+        hit
     }
 }
 

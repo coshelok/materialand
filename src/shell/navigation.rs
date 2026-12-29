@@ -63,11 +63,21 @@ pub fn navigation_handle_hit(w: f32, h: f32) -> RectF {
 
 /// Wide Home places search and the taskbar in a single bottom shelf.
 pub fn tablet_home_shelf(w: f32, h: f32) -> bool {
-    !android_mode() && tablet_mode() && w >= 900.0 && h >= 650.0
+    if android_mode() {
+        w >= 1080. && h >= 600.
+    } else {
+        tablet_mode() && w >= 900. && h >= 650.
+    }
 }
 pub(super) fn home_shelf_metrics(w: f32) -> (f32, f32, f32) {
     let d = config::design();
     let width = (w - 2.0 * d.home.margin_x).min(d.home.max_width);
+    if android_mode() {
+        // Leave room for six full-size targets, including the taskbar margins.
+        let width = width.min(1120.);
+        let search = (width - 598.).clamp(310., 504.).min(d.home.search_width);
+        return ((w - width) / 2., search, width - search - 24.);
+    }
     let search = (width * 0.37).clamp(220.0, 640.0).min(d.home.search_width);
     ((w - width) / 2.0, search, (width - search - 24.0).max(1.0))
 }

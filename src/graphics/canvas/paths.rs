@@ -31,15 +31,18 @@ pub fn round_rect_path(x: f32, y: f32, w: f32, h: f32, radius: f32) -> Path {
         pb.push_rect(rect(x, y, w, h));
         return pb.finish().unwrap();
     }
+    // Cubic quarter circles agree with the rounded shader and pointer test.
+    // Quadratics through the corner made a half-height capsule bulge out.
+    let inset = r * (1. - 0.552_284_8);
     pb.move_to(x + r, y);
     pb.line_to(x + w - r, y);
-    pb.quad_to(x + w, y, x + w, y + r);
+    pb.cubic_to(x + w - inset, y, x + w, y + inset, x + w, y + r);
     pb.line_to(x + w, y + h - r);
-    pb.quad_to(x + w, y + h, x + w - r, y + h);
+    pb.cubic_to(x + w, y + h - inset, x + w - inset, y + h, x + w - r, y + h);
     pb.line_to(x + r, y + h);
-    pb.quad_to(x, y + h, x, y + h - r);
+    pb.cubic_to(x + inset, y + h, x, y + h - inset, x, y + h - r);
     pb.line_to(x, y + r);
-    pb.quad_to(x, y, x + r, y);
+    pb.cubic_to(x, y + inset, x + inset, y, x + r, y);
     pb.close();
     pb.finish().unwrap()
 }

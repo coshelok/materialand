@@ -81,16 +81,14 @@ impl Level<'_> {
         };
         let cap = r.h.min(r.w / 3.);
         let cx = r.x + cap / 2.;
-        s.fill_round_rect(r.x, r.y, r.w, r.h, r.h / 2., t.surface_container_high);
-        if self.alternate && available {
-            s.circle(cx, cy, (cap / 2. - 5.).max(1.), fill);
+        let track = t.surface_container_highest;
+        let start_x = if self.alternate { cap + 8. } else { 0. };
+        let track_x = r.x + start_x;
+        s.fill_round_rect(track_x, r.y, r.w - start_x, r.h, r.h / 2., track);
+        if self.alternate {
+            s.circle(cx, cy, cap / 2., if available { fill } else { track });
         }
-        let icon_ink = if self.alternate && available {
-            ink
-        } else {
-            t.on_surface_variant
-        };
-        fonts.draw_icon_centered(s, cx, cy, self.glyph, 25., icon_ink);
+        let icon_ink = if available { ink } else { t.on_surface_variant };
         if let Some(percent) = self.percent {
             let from = r.x + start;
             let thumb = from + range * self.value.clamp(0., 1.);
@@ -99,20 +97,16 @@ impl Level<'_> {
             } else {
                 fill
             };
-            s.fill_round_rect(
-                from - 9.,
-                cy - 9.,
-                range + 18.,
-                18.,
-                9.,
-                t.surface_container_highest,
-            );
-            s.fill_round_rect(from - 9., cy - 9., thumb - from + 9., 18., 9., active);
-            s.fill_round_rect(thumb - 7., cy - 18., 14., 36., 7., t.surface_container_high);
-            s.fill_round_rect(thumb - 3., cy - 17., 6., 34., 3., active);
-            if self.value < 0.92 {
-                s.circle(from + range, cy, 2.5, t.on_surface_variant);
-            }
+            // Keep the leading edge semicircular and the thumb flat, even
+            // at zero. The center of the handle is the exact pointer value.
+            let left = if self.alternate { from - 10. } else { track_x };
+            let width = (thumb - left).max(0.);
+            let radius = (width / 2.).min(r.h / 2.);
+            s.fill_round_rect(left, r.y, width, r.h, radius, active);
+            s.fill_round_rect(left + radius, r.y, width - radius, r.h, 0., active);
+            s.fill_round_rect(thumb - 7., cy - 28., 14., 56., 7., t.surface_container_low);
+            s.fill_round_rect(thumb - 3., cy - 23., 6., 46., 3., active);
+            fonts.draw_icon_centered(s, cx, cy, self.glyph, 26., icon_ink);
             if self.error {
                 fonts.draw_icon_centered(s, r.right() - 34., cy, "error_outline", 21., t.error);
             } else if r.w > 205. {
@@ -125,6 +119,7 @@ impl Level<'_> {
                 );
             }
         } else {
+            fonts.draw_icon_centered(s, cx, cy, self.glyph, 26., icon_ink);
             let label = fit_text(
                 fonts,
                 material::body(),
@@ -314,7 +309,7 @@ impl Shell {
         let buttons = if root && split { 2 } else { 3 };
         let available = (shade_header_button(r, buttons - 1).x - pad - 36.).max(1.);
         let title = if self.appearance_page {
-            ui("Personalize", "Оформление")
+            ui("Wallpaper & style", "Обои и стиль")
         } else if self.notifications_open {
             ui("Notifications", "Уведомления")
         } else {
@@ -433,10 +428,12 @@ impl Shell {
             .outputs
             .iter()
             .find(|o| o.name == self.sound.current);
-        let details = matches!(action, Some(Wifi | Bluetooth | Sound) | None);
+        let details = matches!(action, Some(Wifi | Bluetooth | Sound));
         let enabled = match action {
             Some(DarkMode) => f32::from(u8::from(t.is_dark)),
-            Some(a @ (Wifi | Bluetooth | NightLight)) => self.switch_spring(a).clamp(0., 1.),
+            Some(a @ (Wifi | Bluetooth | NightLight | Quiet | ReduceMotion)) => {
+                self.switch_spring(a).clamp(0., 1.)
+            }
             _ => 0.,
         };
         let disabled = match action {
@@ -477,8 +474,8 @@ impl Shell {
         };
         let amount = if disabled { 0. } else { enabled };
         let (accent, accent_on) = match action {
-            Some(Bluetooth) => (t.secondary, t.on_secondary),
-            Some(NightLight) => (t.tertiary, t.on_tertiary),
+            Some(Bluetooth) => (t.primary, t.on_primary),
+            Some(NightLight | Quiet) => (t.tertiary, t.on_tertiary),
             _ => (t.primary, t.on_primary),
         };
         let bg = Theme::mix(t.surface_container_high, accent, amount);
@@ -492,53 +489,90 @@ impl Shell {
             amount,
         );
         let sub = Theme::mix(t.on_surface_variant, accent_on, amount);
-        let icon_bg = Theme::mix(t.surface_container_low, accent_on, amount);
-        let icon_on = Theme::mix(
-            if disabled {
-                t.on_surface_variant
-            } else {
-                accent
-            },
-            accent,
-            amount,
-        );
-        let w = r.w * scale;
-        let h = r.h * scale;
+        let tool = matches!(action, Some(NightLight | Quiet | ReduceMotion) | None);
+        let side = (r.h - 36.).min(r.w - 6.).clamp(1., 110.);
+        let w = if tool { side } else { r.w } * scale;
+        let h = if tool { side } else { r.h } * scale;
         let x = r.x + (r.w - w) / 2.;
-        let y = r.y + (r.h - h) / 2.;
-        let radius = (40. - amount * 14.).min(w / 2.).min(h / 2.);
+        let y = r.y + (r.h - h - if tool { 30. } else { 0. }) / 2.;
+        let cy = y + h / 2.;
+        // The same spring drives shape, color and the icon. Reversing the
+        // toggle while the radio is updating preserves the current pose.
+        let radius = h.min(w) * (0.50 - amount * 0.27);
+        let bg = if action.is_none() {
+            t.tertiary_container
+        } else {
+            bg
+        };
         s.fill_round_rect(x, y, w, h, radius, bg);
-        let compact = r.w < 255. && r.h >= 119.;
-        let (cx, cy, rad) = if compact {
-            (r.x + 39., r.y + 34., 21.)
+        if tool {
+            let ink = if action.is_none() {
+                t.on_tertiary_container
+            } else {
+                on
+            };
+            let size = (side * 0.43).min(36.) * scale * (1. + 0.08 * amount);
+            fonts.draw_icon_centered(s, x + w / 2., cy, glyph, size, ink);
+            let style = if r.w >= 145. {
+                TextStyle::title_medium()
+            } else {
+                material::label()
+            };
+            let label = if disabled {
+                ui("Unavailable", "Недоступно")
+            } else if r.w < 134. && action == Some(ReduceMotion) {
+                ui("Motion", "Движение")
+            } else {
+                label
+            };
+            let text = fit_text(fonts, style, label, r.w - 2.);
+            fonts.draw_text_centered(
+                s,
+                (r.x + r.w / 2., r.bottom() - 14.),
+                style,
+                &text,
+                if disabled {
+                    t.on_surface_variant
+                } else {
+                    t.on_surface
+                },
+            );
         } else {
-            (r.x + 46., r.y + r.h / 2., 26.)
-        };
-        s.circle(cx, cy, rad * scale, icon_bg);
-        fonts.draw_icon_centered(s, cx, cy, glyph, rad * scale, icon_on);
-        let tx = if compact { r.x + 20. } else { r.x + 84. };
-        let max = (r.right() - tx - if details && !compact { 41. } else { 18. }).max(1.);
-        let title = if compact {
-            TextStyle::title_medium()
-        } else {
-            material::title()
-        };
-        let body = if compact {
-            material::label()
-        } else {
-            material::body()
-        };
-        let ty = if compact {
-            r.bottom() - 67.
-        } else {
-            r.y + r.h / 2. - 27.
-        };
-        let title_text = fit_text(fonts, title, label, max);
-        fonts.draw_text_role(s, tx, ty, title, &title_text, on);
-        let status = fit_text(fonts, body, status, max);
-        fonts.draw_text_role(s, tx, ty + title.line_height + 2., body, &status, sub);
-        if details {
-            fonts.draw_icon_centered(s, r.right() - 26., cy, "chevron_right", 23., on);
+            let narrow = r.w < 256.;
+            let cx = x + if narrow { 29. } else { 43. } * scale;
+            let tx = x + if narrow { 51. } else { 74. } * scale;
+            fonts.draw_icon_centered(s, cx, cy, glyph, if narrow { 24. } else { 32. } * scale, on);
+            let title = if narrow {
+                TextStyle::title_medium()
+            } else {
+                material::title()
+            };
+            let body = if narrow {
+                material::label()
+            } else {
+                material::body()
+            };
+            let max = (x + w - tx - if details { 52. } else { 18. }).max(1.);
+            let ty = cy - (title.line_height + body.line_height) / 2.;
+            let title_text = fit_text(fonts, title, label, max);
+            fonts.draw_text_role(s, tx, ty, title, &title_text, on);
+            let status = fit_text(fonts, body, status, max);
+            fonts.draw_text_role(s, tx, ty + title.line_height, body, &status, sub);
+            if details {
+                let split = action != Some(Sound);
+                let arrow = x + w - 27.;
+                if split {
+                    s.fill_round_rect(
+                        arrow - 20.,
+                        cy - 25.,
+                        40.,
+                        50.,
+                        20.,
+                        Theme::with_alpha(on, 0.14),
+                    );
+                }
+                fonts.draw_icon_centered(s, arrow, cy, "chevron_right", 24., on);
+            }
         }
         if let Some(key) = key {
             if self.press_tile == action {

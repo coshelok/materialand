@@ -507,10 +507,12 @@ pub struct SmartDock {
 pub enum QuickAction {
     #[serde(skip)] // Fixed Android tile.
     DarkMode,
+    #[serde(skip)]
+    Quiet,
     Sound,
     Settings,
     NightLight,
-    #[serde(skip)] // Tablet and classic mode only.
+    #[serde(skip)] // Fixed layouts only.
     ReduceMotion,
     Brightness,
     Wifi,

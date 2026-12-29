@@ -36,7 +36,28 @@ impl State {
     }
 
     pub fn save_appearance(&mut self) {
-        if let Err(error) = self.appearance_writer.request(self.current_appearance()) {
+        self.queue_appearance(self.current_appearance().into());
+    }
+
+    pub fn edit_style(&mut self, choice: crate::shell::StyleChoice) {
+        let changes = choice.edits();
+        let mut next = (*config::design()).clone();
+        if let Some(name) = changes.wallpaper {
+            next.android.wallpaper = name.into();
+        }
+        if let Some(clock) = changes.clock {
+            next.android.clock = clock.into();
+        }
+        if let Some(mode) = changes.color_mode {
+            next.appearance.color_mode = mode.into();
+        }
+        config::install_design(next);
+        self.shell.mark_dirty();
+        self.queue_appearance(changes);
+    }
+
+    fn queue_appearance(&mut self, edits: config::AppearanceEdits) {
+        if let Err(error) = self.appearance_writer.request(edits) {
             tracing::warn!(%error, "could not save appearance");
             self.shell.appearance_error = Some(appearance_error(&error).into());
         }
@@ -65,7 +86,7 @@ impl State {
     }
 
     pub fn toggle_theme(&mut self, _origin: Point<f64, Logical>) {
-        if self.using_system_palette {
+        if self.shell.using_system_palette {
             crate::app::settings::open(self, false);
             return;
         }
@@ -83,18 +104,32 @@ impl State {
     }
 
     pub fn set_variant(&mut self, variant: ColorVariant) {
-        if self.theme_spec.variant == variant {
+        let take_local = crate::shell::android_mode() && self.shell.using_system_palette;
+        if !take_local && self.theme_spec.variant == variant {
             return;
         }
 
+        if take_local {
+            // The importer's next tick must not overwrite an explicit swatch.
+            let mut next = (*config::design()).clone();
+            next.appearance.palette_source = "local".into();
+            next.appearance.variant = variant.name().into();
+            config::install_design(next);
+            self.shell.using_system_palette = false;
+        }
         self.theme_spec.variant = variant;
+        self.shell.spec = self.theme_spec;
         self.theme = if self.theme.is_dark {
             self.theme_spec.dark()
         } else {
             self.theme_spec.light()
         };
 
-        self.save_appearance();
+        self.queue_appearance(config::AppearanceEdits {
+            appearance: Some(self.current_appearance()),
+            palette_source: take_local.then_some("local"),
+            ..Default::default()
+        });
     }
 }
 

@@ -171,7 +171,7 @@ impl Shell {
                 layer.fill_round_rect(cursor, cy - 11., 2., 22., 1., theme.primary);
             }
         }
-        for (scope, r) in self.scope_rects(w, h) {
+        for (index, (scope, r)) in self.scope_rects(w, h).enumerate() {
             let selected = self.scope() == scope;
             let (bg, fg) = if selected {
                 (theme.primary, theme.on_primary)
@@ -183,7 +183,28 @@ impl Shell {
             let (label, glyph) = scope.label();
             let cx = r.x - ox + r.w / 2.;
             let cy = r.y - oy + r.h / 2.;
-            layer.fill_round_rect(r.x - ox, r.y - oy, r.w, r.h, r.h / 2., bg);
+            let x = r.x - ox;
+            let y = r.y - oy;
+            if android_mode() && !selected {
+                // Short inside corners connect the inactive segments. The
+                // selected scope separates into a complete capsule.
+                let radius = r.h / 2.;
+                if r.w >= r.h && (index == 0 || index + 1 == self.scopes().len()) {
+                    let outer = if index == 0 { x } else { x + r.w - radius * 2. };
+                    layer.fill_round_rect(outer, y, radius * 2., r.h, radius, bg);
+                    let inner = if index == 0 { x + radius } else { x };
+                    layer.fill_round_rect(inner, y, r.w - radius, r.h, 8., bg);
+                } else {
+                    layer.fill_round_rect(x, y, r.w, r.h, 8., bg);
+                }
+            } else {
+                layer.fill_round_rect(x, y, r.w, r.h, r.h / 2., bg);
+            }
+            let glyph = if android_mode() && selected {
+                "check"
+            } else {
+                glyph
+            };
             let style = if android_mode() {
                 TextStyle {
                     size: 16.,
