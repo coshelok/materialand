@@ -137,6 +137,25 @@ pub(super) fn on_key(
         state.swallowed_keys.insert(code);
         return FilterResult::Intercept(());
     }
+    if state.shell.power_open && shell::android_mode() {
+        let fresh = state.swallowed_keys.insert(code);
+        if state.shell.press_power.is_none() && !mods.ctrl && !mods.logo && !mods.alt {
+            match sym {
+                Keysym::Left | Keysym::Up | Keysym::ISO_Left_Tab => {
+                    state.shell.move_power_selection(true)
+                }
+                Keysym::Tab => state.shell.move_power_selection(mods.shift),
+                Keysym::Right | Keysym::Down => state.shell.move_power_selection(false),
+                Keysym::Return | Keysym::KP_Enter | Keysym::space if fresh => {
+                    if let Some(i) = state.shell.power_selection {
+                        super::actions::activate_power_button(state, i);
+                    }
+                }
+                _ => {}
+            }
+        }
+        return FilterResult::Intercept(());
+    }
     if state.overview.open && state.shell.app_menu.is_none() {
         state.swallowed_keys.insert(code);
         match sym {

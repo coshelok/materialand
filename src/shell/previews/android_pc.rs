@@ -82,6 +82,29 @@ fn write_android_previews() {
             output(&view, "calendar", name);
             shell.set_calendar_open(false);
         }
+        for scene in ["power", "power-nested", "power-confirm"] {
+            if !include(scene) {
+                continue;
+            }
+            shell.power_direct = scene != "power-nested";
+            shell.set_power_open(true);
+            if scene == "power-confirm" {
+                shell.set_power_confirmation(Some(PowerAction::Restart));
+            }
+            let mut view = canvas.duplicate();
+            let frame = shell.render_power_menu(&t, &mut fonts, wf, hf, 1., None);
+            let surface = &shell.power_layer.as_ref().unwrap().surface;
+            for (i, (layer, alpha)) in frame.pieces.iter().enumerate() {
+                let size = if i == 0 {
+                    (1, 1)
+                } else {
+                    (surface.width(), surface.pixmap.height())
+                };
+                paint_preview_layer(&mut view, layer, *alpha, size);
+            }
+            output(&view, scene, name);
+            shell.set_power_open(false);
+        }
         let recent_scenes = ["recents", "choose", "no-recents"];
         if recent_scenes.iter().any(|scene| include(scene)) {
             use crate::desktop::{overview::Carousel, split::Side};

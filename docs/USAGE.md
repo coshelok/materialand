@@ -74,6 +74,22 @@ to hide either widget. Your shortcuts keep their positions.
   move a week, and Page Up and Page Down change the month. Press Home
   or click **Today** to return to the current date. Escape closes the panel.
 
+### Power menu
+
+Open the shade and click the power symbol in the top right of the
+controls column. In the [Android power menu](images/android-power-light.jpg)
+choose **Power settings** for the system profile or choose a session action.
+Power off, restart and sign out each open a separate
+[confirmation screen](images/android-power-confirm-dark.jpg).
+Save your work first.
+
+Use Tab, Shift+Tab or the arrows to select a button, then Enter or Space
+to activate it. Confirmation starts with **Cancel** selected. Escape or
+Back returns to the choices. Press it again or click outside to dismiss
+the menu. In [windowed mode](images/android-power-nested-dark.jpg),
+**Close window** ends only the nested session. The host power buttons
+are disabled.
+
 ### Other layouts
 
 Smart Dock, tablet and classic desktop remain selectable in Settings.
@@ -234,7 +250,7 @@ independently scrollable columns.
   list, or choose **Manage** to open notification preferences. On compact
   screens, use the bell in the status strip to open the notification page.
 
-In Smart Dock, open **Settings → Notifications & controls** to [rearrange tiles or hide them](images/smart-dock-tiles.png). The **Taskbar** page has the same controls for tray icons. Choose **Sound** in the shade to see the current playback device, select a different output or open full sound settings. Back returns to the tiles.
+In Smart Dock, open **Settings → Notifications & controls** to [rearrange tiles or hide them](https://github.com/coshelok/materialand/blob/v0.10.0/docs/images/smart-dock-tiles.png). The **Taskbar** page has the same controls for tray icons. Choose **Sound** in the shade to see the current playback device, select a different output or open full sound settings. Back returns to the tiles.
 
 The tablet layout also shows quick settings and notifications side by side
 when space permits. Notifications support grouping by app, expand and

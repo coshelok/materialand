@@ -269,10 +269,8 @@ pub(crate) fn finish_compositor_press(state: &mut State, pos: Point<f64, Logical
     if let Some(i) = state.shell.press_power.take() {
         consumed = true;
         state.shell.press_end(PressKey::Power(i));
-        if state.shell.power_open && shell::power_row_at(w, h, power_pos) == Some(i) {
-            if let Some(action) = shell::POWER_ACTIONS.get(i).copied() {
-                perform_power_action(state, action);
-            }
+        if state.shell.power_open && state.shell.power_hit(w, h, power_pos) == Some(i) {
+            activate_power_button(state, i);
         }
     }
 
@@ -334,9 +332,40 @@ pub(crate) fn perform_top_action(state: &mut State, action: TopAction) {
             state.shell.brightness_open = false;
             state.shell.set_brightness_open(false);
             state.shell.set_quick_settings_open(false);
-            state.shell.power_open = open;
+            state.shell.power_direct = state.session_mode;
             state.shell.set_power_open(open);
         }
+    }
+}
+
+pub(super) fn activate_power_button(state: &mut State, index: usize) {
+    if !state.shell.power_open {
+        return;
+    }
+    if !shell::android_mode() {
+        if let Some(&action) = shell::POWER_ACTIONS.get(index) {
+            perform_power_action(state, action);
+        }
+        return;
+    }
+    if !state.shell.power_buttons().contains(&index) {
+        return;
+    }
+    match index {
+        shell::POWER_SETTINGS => {
+            state.shell.set_power_open(false);
+            crate::app::settings::open_target(state, "power");
+        }
+        shell::POWER_CANCEL => state.shell.set_power_open(false),
+        shell::POWER_BACK => state.shell.set_power_confirmation(None),
+        shell::POWER_CONFIRM => {
+            if let Some(action) = state.shell.power_confirm {
+                perform_power_action(state, action);
+            }
+        }
+        _ => state
+            .shell
+            .set_power_confirmation(Some(shell::POWER_ACTIONS[index])),
     }
 }
 

@@ -118,7 +118,8 @@ impl Shell {
         let source = power_menu_rect(w, h);
         if tablet_mode() {
             let p = progress.clamp(0.0, config::design().motion.overshoot_limit);
-            let scale = 0.86 + 0.14 * p;
+            // The confirmation page uses the same transform for painting and input.
+            let scale = (0.86 + 0.14 * p) * self.power_page.value();
             return CardPlacement {
                 source,
                 target: RectF {

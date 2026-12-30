@@ -56,7 +56,9 @@ pub(super) fn target(state: &State, pos: Point<f64, Logical>) -> Target {
             .power_placement(w, h, state.shell.power_progress())
             .unmap(pos);
         return Target::Shell(if state.shell.power_open {
-            shell::power_row_at(w, h, point)
+            state
+                .shell
+                .power_hit(w, h, point)
                 .map(Control::Power)
                 .unwrap_or(Control::Block)
         } else {
@@ -132,7 +134,9 @@ pub(super) fn target(state: &State, pos: Point<f64, Logical>) -> Target {
         .unmap(pos);
     if state.shell.power_open && shell::power_menu_rect(w, h).contains(power_pos) {
         return Target::Shell(
-            shell::power_row_at(w, h, power_pos)
+            state
+                .shell
+                .power_hit(w, h, power_pos)
                 .map(Control::Power)
                 .unwrap_or(Control::Block),
         );

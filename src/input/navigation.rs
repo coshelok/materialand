@@ -8,7 +8,11 @@ pub(super) fn back(state: &mut State) -> bool {
     } else if state.shell.app_menu.is_some() {
         state.shell.close_app_menu();
     } else if state.shell.power_open {
-        state.shell.set_power_open(false);
+        if state.shell.power_confirm.is_some() {
+            state.shell.set_power_confirmation(None);
+        } else {
+            state.shell.set_power_open(false);
+        }
     } else if state.shell.calendar.open {
         state.shell.set_calendar_open(false);
     } else if state.shell.brightness_open {

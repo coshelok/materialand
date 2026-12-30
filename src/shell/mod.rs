@@ -85,6 +85,9 @@ pub struct Shell {
     pub quick_settings_open: bool,
     /// Session menu (top-bar user button) visibility.
     pub power_open: bool,
+    pub(crate) power_direct: bool,
+    pub(crate) power_confirm: Option<PowerAction>,
+    pub(crate) power_selection: Option<usize>,
     pub night_light_on: bool,
     pub reduce_motion: bool,
     pub clock: String,
@@ -140,6 +143,7 @@ pub struct Shell {
     quick_settings: Spring,
     /// Session-menu spatial progress.
     power: Spring,
+    power_page: Spring,
     /// Output white-balance progress in `[0, 1]`.
     night_light: Spring,
     /// M3 switch positions, indexed by quick-settings tile.
@@ -205,6 +209,7 @@ mod connections;
 mod motion;
 mod paint;
 mod power;
+pub(crate) use power::{POWER_BACK, POWER_CANCEL, POWER_CONFIRM, POWER_SETTINGS};
 mod quick_settings;
 mod shade_frame;
 mod topbar;

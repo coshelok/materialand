@@ -105,6 +105,10 @@ impl Shell {
     }
 
     pub fn set_power_open(&mut self, open: bool) {
+        if open {
+            self.set_power_confirmation(None);
+            self.power_page.snap(1.);
+        }
         self.power_open = open;
         retarget_panel(&mut self.power, open);
         if self.reduce_motion {
@@ -159,6 +163,7 @@ impl Shell {
                 .snap(if self.brightness_open { 1.0 } else { 0.0 });
             self.quick_settings
                 .snap(if self.quick_settings_open { 1.0 } else { 0.0 });
+            self.power_page.finish();
             self.power.snap(if self.power_open { 1.0 } else { 0.0 });
             self.night_light
                 .snap(if self.night_light_on { 1.0 } else { 0.0 });
@@ -197,6 +202,7 @@ impl Shell {
         active |= self.brightness.step(dt);
         active |= self.quick_settings.step_panel(dt);
         active |= self.power.step_panel(dt);
+        active |= self.power_page.step(dt);
         active |= self.night_light.step(dt);
         active |= self.slider.step(dt);
         for s in self.switches.iter_mut() {

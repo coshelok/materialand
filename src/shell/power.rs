@@ -1,5 +1,90 @@
-//! Power.
+//! Session actions and the Android confirmation dialog.
 use super::*;
+#[path = "power/android.rs"]
+mod artwork;
+
+// Distinct identities for both pages prevent press/release across a transition.
+pub(crate) const POWER_SETTINGS: usize = POWER_ACTIONS.len();
+pub(crate) const POWER_CANCEL: usize = POWER_SETTINGS + 1;
+pub(crate) const POWER_BACK: usize = POWER_CANCEL + 1;
+pub(crate) const POWER_CONFIRM: usize = POWER_BACK + 1;
+
+fn android_label(action: PowerAction, direct: bool) -> &'static str {
+    match action {
+        PowerAction::PowerOff => ui("Power off", "Выключить"),
+        PowerAction::Restart => ui("Restart", "Перезагрузить"),
+        PowerAction::Logout if direct => ui("Sign out", "Выйти"),
+        PowerAction::Logout => ui("Close window", "Закрыть окно"),
+    }
+}
+
+pub(super) fn android_button(card: RectF, index: usize) -> RectF {
+    let (x, y, w, h) = match index {
+        0..=2 => (24. + 188. * index as f32, 100., 176., 192.),
+        POWER_SETTINGS | POWER_BACK => (24., 312., 268., 64.),
+        _ => (308., 312., 268., 64.),
+    };
+    RectF {
+        x: card.x + x * card.w / 600.,
+        y: card.y + y * card.h / 400.,
+        w: w * card.w / 600.,
+        h: h * card.h / 400.,
+    }
+}
+
+fn android_radius(index: usize, r: RectF) -> f32 {
+    if index < POWER_SETTINGS {
+        (r.w * 0.21).min(r.h / 2.)
+    } else {
+        r.h / 2.
+    }
+}
+
+impl Shell {
+    pub(crate) fn set_power_confirmation(&mut self, action: Option<PowerAction>) {
+        if !self.reduce_motion && self.power_confirm != action {
+            self.power_page.snap(0.94);
+            self.power_page.set_target(1.);
+        }
+        self.power_confirm = action;
+        self.power_selection = action.map(|_| POWER_BACK);
+        self.hover_power = None;
+        self.press_power = None;
+        self.press
+            .retain(|key, _| !matches!(key, PressKey::Power(_)));
+    }
+
+    pub(crate) fn power_buttons(&self) -> std::ops::RangeInclusive<usize> {
+        if self.power_confirm.is_some() {
+            POWER_BACK..=POWER_CONFIRM
+        } else {
+            // The nested compositor cannot power off or restart the host.
+            (if self.power_direct { 0 } else { 2 })..=POWER_CANCEL
+        }
+    }
+
+    pub(crate) fn power_hit(&self, w: f32, h: f32, p: Point<f64, Logical>) -> Option<usize> {
+        if !android_mode() {
+            return power_row_at(w, h, p);
+        }
+        let card = power_menu_rect(w, h);
+        self.power_buttons().find(|&index| {
+            let r = android_button(card, index);
+            r.contains_rounded(p, android_radius(index, r))
+        })
+    }
+
+    pub(crate) fn move_power_selection(&mut self, backward: bool) {
+        let buttons = self.power_buttons();
+        let (first, last) = (*buttons.start(), *buttons.end());
+        self.power_selection = Some(match self.power_selection {
+            Some(i) if backward && i > first => i - 1,
+            Some(i) if !backward && i < last => i + 1,
+            _ if backward => last,
+            _ => first,
+        });
+    }
+}
 
 impl Shell {
     #[allow(clippy::too_many_arguments)]
@@ -29,6 +114,9 @@ impl Shell {
             .u32(layer_w)
             .u32(layer_h)
             .u64(theme.cache_key())
+            .bool(self.power_direct)
+            .i32(self.power_confirm.map_or(-1, |a| a as i32))
+            .i32(self.power_selection.map_or(-1, |i| i as i32))
             .i32(self.hover_power.map_or(-1, |i| i as i32))
             .finish();
         let cached_ok = mask.is_none() && stable && self.power_layer.select(key);
@@ -113,6 +201,19 @@ impl Shell {
     ) {
         let design = crate::config::design();
         let pad = design.shadow.padding;
+        if android_mode() {
+            self.paint_android_power(
+                layer,
+                fonts,
+                theme,
+                RectF {
+                    x: pad,
+                    y: pad,
+                    ..*card
+                },
+            );
+            return;
+        }
         let radius = if tablet_mode() {
             sheet_radius()
         } else {

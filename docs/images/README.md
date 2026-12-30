@@ -18,6 +18,7 @@ compatibility, input latency or frame rates on a real desktop.
 | All apps and search | [Alphabet index](android-apps-light.jpg) · [Search results](android-search-dark.jpg) |
 | Control center | [Quick settings and media](android-shade-dark.jpg) · [Wallpaper & style](android-colors-light.jpg) |
 | Recents | [Window carousel and split controls](android-recents-dark.jpg) |
+| Power | [Session actions](android-power-light.jpg) · [Restart confirmation](android-power-confirm-dark.jpg) · [Nested window](android-power-nested-dark.jpg) |
 | Calendar | [Date picker and idle focus timer](android-calendar-dark.jpg) |
 | Animation | [Player arrival, timer, date picker, drawer and shade (silent MP4, 9 seconds)](android-motion.mp4) |
 
@@ -29,7 +30,7 @@ FFmpeg with libx264.
 
 ```sh
 MATERIALAND_PREVIEW_SIZE=1920x1080 MATERIALAND_PREVIEW_LANGUAGE=ru \
-  MATERIALAND_PREVIEW_SCENE=home,calendar,apps,search,shade,colors,recents \
+  MATERIALAND_PREVIEW_SCENE=home,calendar,apps,search,shade,colors,recents,power,power-confirm,power-nested \
   cargo test --locked write_android_previews -- --ignored --test-threads=1
 cargo test --release --locked write_android_motion_preview -- --ignored --test-threads=1
 ```
@@ -39,7 +40,7 @@ these versions locally in the same output directory, run
 
 ```sh
 cd target/visual-audit
-for scene in home-light home-dark calendar-dark apps-light search-dark shade-dark colors-light recents-dark; do
+for scene in home-light home-dark calendar-dark apps-light search-dark shade-dark colors-light recents-dark power-light power-confirm-dark power-nested-dark; do
   ffmpeg -i "android-${scene}.png" -frames:v 1 -q:v 2 -pix_fmt yuvj444p "android-${scene}.jpg"
 done
 ffmpeg -i android-motion.mp4 -an -c:v libx264 -crf 28 -preset slow \
@@ -75,6 +76,8 @@ MATERIALAND_SAVE_PREVIEWS=1 cargo test --locked launcher_full_hd_visual_regressi
 The PNGs are written to `target/visual-audit/`.
 
 ## Earlier Smart Dock and tablet captures
+
+The [0.10.0 image archive](https://github.com/coshelok/materialand/tree/v0.10.0/docs/images) retains the older examples and the tablet animation.
 
 `smart-dock-home.png` is a synthetic Smart Dock preview. `smart-dock-settings.png`
 and `smart-dock-tiles.png` are nested-session Settings captures from the 0.8.0

@@ -69,16 +69,16 @@ app names when available. [Launcher controls](docs/USAGE.md#search)
 - Reorder or hide Smart Dock tiles and tray items, and choose the default sound output.
 - Open an app's running windows and declared `.desktop` actions from its context menu.
 
-<details>
-<summary><strong>See tablet-mode spring motion</strong> — open, rebound, and reverse</summary>
+## Session controls
 
-<p align="center">
-  <img src="docs/images/shade-motion.gif" width="560" alt="The shade opens with a gentle rebound, closes, then reverses into another opening">
-</p>
+Open **Power** from quick settings to change the power profile or end
+a session. Choose an action, then confirm. The keyboard starts on
+**Cancel**. In [windowed mode](docs/images/android-power-nested-dark.jpg)
+only the nested session can be closed. [Controls](docs/USAGE.md#power-menu)
 
-Synthetic animation preview using the shell's spring and painter. Reduce motion disables the rebound.
-
-</details>
+| Power menu | Restart confirmation |
+| --- | --- |
+| ![Android session actions and Power settings](docs/images/android-power-light.jpg) | ![Confirmation with Cancel focused](docs/images/android-power-confirm-dark.jpg) |
 
 ## Try it
 

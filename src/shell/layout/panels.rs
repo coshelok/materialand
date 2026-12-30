@@ -20,8 +20,13 @@ pub fn brightness_popup(win_w: f32) -> RectF {
 pub fn power_menu_rect(win_w: f32, win_h: f32) -> RectF {
     let design = crate::config::design();
     if tablet_mode() {
-        let w = (win_w - 32.0).clamp(1.0, 440.0);
-        let h = (win_h - 32.0).clamp(1.0, 332.0);
+        let (width, height) = if android_mode() {
+            (600., 400.)
+        } else {
+            (440., 332.)
+        };
+        let w = (win_w - 32.0).clamp(1.0, width);
+        let h = (win_h - 32.0).clamp(1.0, height);
         return RectF {
             x: (win_w - w) / 2.0,
             y: (win_h - h) / 2.0,
@@ -50,6 +55,9 @@ pub fn power_menu_rect(win_w: f32, win_h: f32) -> RectF {
 pub fn power_row_rect(win_w: f32, win_h: f32, index: usize) -> RectF {
     let design = crate::config::design();
     let card = power_menu_rect(win_w, win_h);
+    if android_mode() {
+        return power::android_button(card, index);
+    }
     if tablet_mode() {
         let pad = 24.0f32.min(card.w / 10.0);
         let gap = 16.0;

@@ -1235,3 +1235,88 @@ fn launcher_scope_and_clear_need_matching_releases_even_during_animation() {
 
 #[path = "android_tests.rs"]
 mod android;
+
+#[test]
+fn android_power_full_hd() {
+    if !config::android_test() {
+        return;
+    }
+    use shell::PowerAction;
+    let (_display, mut state) = tablet_state();
+    let (w, h) = (1920., 1080.);
+    state.display.size = (1920, 1080).into();
+    state.shell.set_reduce_motion(true);
+    let point = |index| {
+        let r = shell::power_row_rect(w, h, index);
+        Point::from((f64::from(r.x + r.w / 2.), f64::from(r.y + r.h / 2.)))
+    };
+    let click = |s: &mut State, index| {
+        on_pointer_motion(s, point(index), 110);
+        pointer_button(s, BTN_LEFT, true, 111);
+        pointer_button(s, BTN_LEFT, false, 112);
+        assert!(s.swallowed_buttons.is_empty());
+    };
+    let key = |s: &mut State, code| {
+        test_key(s, code, true);
+        test_key(s, code, false);
+        assert!(s.swallowed_keys.is_empty());
+    };
+    // This state never owns a seat. Inspect the direct-session layout without executing a command.
+    assert!(!state.session_mode);
+    perform_top_action(&mut state, TopAction::Power);
+    state.shell.power_direct = true;
+    state.shell.set_reduce_motion(false);
+    click(&mut state, 1);
+    let place = state
+        .shell
+        .power_placement(w, h, state.shell.power_progress());
+    assert!(place.target.w < place.source.w);
+    let back = place.map_rect(shell::power_row_rect(w, h, shell::POWER_BACK));
+    let p = (
+        f64::from(back.x + back.w / 2.),
+        f64::from(back.y + back.h / 2.),
+    )
+        .into();
+    assert!(matches!(
+        target::target(&state, p),
+        target::Target::Shell(target::Control::Power(shell::POWER_BACK))
+    ));
+    state.shell.set_reduce_motion(true);
+    assert_eq!(state.shell.power_placement(w, h, 1.).target, place.source);
+    key(&mut state, 9);
+    for (index, action) in shell::POWER_ACTIONS.into_iter().enumerate() {
+        click(&mut state, index);
+        assert_eq!(state.shell.power_confirm, Some(action));
+        assert_eq!(state.shell.power_selection, Some(shell::POWER_BACK));
+        click(&mut state, index);
+        assert_eq!(
+            state.shell.power_confirm,
+            Some(action),
+            "double-click cannot confirm"
+        );
+        key(&mut state, 9); // Escape returns to the choices.
+        assert!(state.shell.power_open && state.shell.power_confirm.is_none());
+    }
+    key(&mut state, 9);
+    assert!(!state.shell.power_open);
+    perform_top_action(&mut state, TopAction::Power);
+    for index in 0..2 {
+        assert_eq!(state.shell.power_hit(w, h, point(index)), None);
+        click(&mut state, index);
+        assert!(state.shell.power_confirm.is_none());
+    }
+    key(&mut state, 23); // Tab skips both disabled actions.
+    assert_eq!(state.shell.power_selection, Some(2));
+    key(&mut state, 36); // Enter
+    assert_eq!(state.shell.power_confirm, Some(PowerAction::Logout));
+    key(&mut state, 36); // Default is Cancel.
+    assert!(state.running && state.shell.power_open && state.shell.power_confirm.is_none());
+    click(&mut state, 2);
+    on_pointer_motion(&mut state, point(shell::POWER_CONFIRM), 120);
+    pointer_button(&mut state, BTN_LEFT, true, 121);
+    on_pointer_motion(&mut state, point(shell::POWER_BACK), 122);
+    pointer_button(&mut state, BTN_LEFT, false, 123);
+    assert!(state.running && state.shell.power_open);
+    click(&mut state, shell::POWER_CONFIRM);
+    assert!(!state.running && !state.shell.power_open);
+}

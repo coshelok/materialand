@@ -13,7 +13,8 @@ model and visuals of the everyday desktop to look and feel like Android
 on a PC. The work was merged into `main` for the 0.9.0 release checkpoint. Keep the Wayland
 compositor, native clients and the user's saved data. Make the new shell
 the default and keep the older layouts selectable for existing setups.
-Further work builds on f82c553 in `feature/android-workspace`.
+The Android workspace changes shipped in 0.10.0 (c14c7f2). Continue on
+`main` without creating releases.
 
 - [x] A01. Establish the Android session, migration and a reversible layout
   choice. Preserve appearance preferences, pins and sparse Home positions.
@@ -123,6 +124,17 @@ The [new nine-second example](images/android-motion.mp4) and
 [calendar](images/android-calendar-dark.jpg) use sample content and
 the shell renderer. A physical output and a user's music app remain
 unverified.
+
+- [x] A09. Rework Android session controls, 2026-12-30. Power now separates
+  action selection and confirmation. Each page has its own pointer targets.
+  Keyboard confirmation starts on Cancel. The nested compositor disables
+  host restart and power off. Power settings opens the profile page.
+
+The [power gallery](images/README.md) includes native renderer fixtures
+for direct and nested modes at 1920 × 1080. The Full HD input regression
+uses an isolated state to exercise double-clicks, tab order, cancelling a
+press outside its target and closing the test session. No system power
+commands were issued. Physical shutdown and restart remain unverified.
 
 The earlier window and launcher checkpoints below describe the foundation.
 They do not count as verification of this new shell.

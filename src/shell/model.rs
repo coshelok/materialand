@@ -78,6 +78,9 @@ impl Shell {
             night_light_available: false,
             quick_settings_open: false,
             power_open: false,
+            power_direct: false,
+            power_confirm: None,
+            power_selection: None,
             night_light_on: false,
             reduce_motion: false,
             clock: "00:00".into(),
@@ -130,6 +133,7 @@ impl Shell {
                 Spring::spatial(0.0)
             },
             power: Spring::spatial(0.0),
+            power_page: Spring::responsive(1.),
             night_light: Spring::effects(0.0),
             switches: std::array::from_fn(|_| Spring::spatial(0.)),
             slider: Spring::spatial(0.0),

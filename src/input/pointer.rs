@@ -67,7 +67,7 @@ pub fn on_pointer_motion(state: &mut State, location: Point<f64, Logical>, time:
         },
     );
     state.shell.set_hover_power(if state.shell.power_open {
-        shell::power_row_at(
+        state.shell.power_hit(
             w,
             h,
             state

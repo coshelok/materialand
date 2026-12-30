@@ -101,8 +101,8 @@ in the shade. Repeat with a real seat to assess touchpad and frame timing.
 The GTK client used the nested session's settings socket with an isolated
 copy of an earlier configuration. The client verified tile ordering, hiding,
 reset, system palette migration and search. The host constrained this window
-to 1908×1026. [Appearance](images/smart-dock-settings.png) and
-[quick settings tiles](images/smart-dock-tiles.png) show the resulting controls.
+to 1908×1026. [Appearance](https://github.com/coshelok/materialand/blob/v0.10.0/docs/images/smart-dock-settings.png) and
+[quick settings tiles](https://github.com/coshelok/materialand/blob/v0.10.0/docs/images/smart-dock-tiles.png) show the resulting controls.
 These captures verify the pages and labels. Full HD visual acceptance is separate.
 
 The Wayland harness exercised two windows of one app across Home, restoring
