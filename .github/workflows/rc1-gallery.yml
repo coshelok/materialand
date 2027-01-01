@@ -1,0 +1,37 @@
+name: Update RC1 gallery
+on:
+  push:
+    branches:
+      - release/v0.11.0-rc1
+    paths:
+      - .github/workflows/rc1-gallery.yml
+permissions:
+  contents: write
+jobs:
+  gallery:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Add gallery to the existing pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          gh release view v0.11.0-rc1 --repo "$GH_REPO" --json body --jq .body > /tmp/notes.md
+          if grep -q '^## RC1 screenshots and animation' /tmp/notes.md; then exit 0; fi
+          cat >> /tmp/notes.md <<'GALLERY'
+
+          ## RC1 screenshots and animation
+
+          Native renderer previews at 1920 × 1080 with fictional sample data.
+
+          | Light Home | Dark quick settings |
+          | --- | --- |
+          | ![Light Home](https://raw.githubusercontent.com/coshelok/materialand/23737db552a7ceb3f1f67c9c24816e79da95c4e0/docs/images/android-home-light.jpg) | ![Dark quick settings](https://raw.githubusercontent.com/coshelok/materialand/23737db552a7ceb3f1f67c9c24816e79da95c4e0/docs/images/android-shade-dark.jpg) |
+          | ![Dark Home](https://raw.githubusercontent.com/coshelok/materialand/23737db552a7ceb3f1f67c9c24816e79da95c4e0/docs/images/android-home-dark.jpg) | ![App drawer](https://raw.githubusercontent.com/coshelok/materialand/23737db552a7ceb3f1f67c9c24816e79da95c4e0/docs/images/android-apps-light.jpg) |
+
+          [All 15 screenshots](https://github.com/coshelok/materialand/blob/23737db552a7ceb3f1f67c9c24816e79da95c4e0/docs/images/README.md) · [Watch the 9-second motion preview](https://github.com/coshelok/materialand/blob/23737db552a7ceb3f1f67c9c24816e79da95c4e0/docs/images/android-motion.mp4)
+
+          The original RC1 source tag is unchanged.
+          GALLERY
+          gh release edit v0.11.0-rc1 --repo "$GH_REPO" --notes-file /tmp/notes.md
