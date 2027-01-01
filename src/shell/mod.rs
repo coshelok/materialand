@@ -41,6 +41,9 @@ pub struct Shell {
     pub terminal: Vec<String>,
     pub terminal_app: AppEntry,
     pub app_menu: Option<AppMenu>,
+    exiting_app_menu: Option<AppMenu>,
+    app_menu_layer: LayerCache,
+    app_menu_motion: Spring,
     pub consume_menu_release: bool,
     pub launcher_open: bool,
     pub launcher_query: String,
@@ -50,7 +53,7 @@ pub struct Shell {
     search_scope: Scope,
     pub press_search: Option<LauncherHit>,
     hover_result: Option<usize>,
-    search_rows: HashMap<usize, Piece>,
+    search_rows: search_paint::SearchRows,
     search_source: Option<std::rc::Weak<[DockItem]>>,
     pub(crate) dock_items: std::cell::OnceCell<std::rc::Rc<[DockItem]>>,
     pub brightness_open: bool,
@@ -61,6 +64,7 @@ pub struct Shell {
     player_layer: LayerCache,
     pub(crate) media_revision: u64,
     pub(crate) notice_drag: Option<(u32, u64, f32)>,
+    notice_motion: notice_motion::NoticeMotion,
     pub system_status: crate::system::Status,
     pub notifications: crate::notifications::Snapshot,
     pub notifications_open: bool,
@@ -79,6 +83,7 @@ pub struct Shell {
     split_handle: Vec<Piece>,
     pub connection_page: Option<QuickAction>,
     pub appearance_page: bool,
+    style_motion: style_motion::StyleMotion,
     pub brightness_available: bool,
     pub brightness_error: bool,
     pub night_light_available: bool,
@@ -100,6 +105,9 @@ pub struct Shell {
     /// only regenerated when they change. The lists keep a couple of entries so
     /// the radial reveal can show two palettes at once.
     wallpaper: Option<WallpaperEntry>,
+    previous_wallpaper: Option<WallpaperEntry>,
+    wallpaper_revision: u64,
+    wallpaper_fade: Spring,
     topbar_cache: Vec<Piece>,
     dock_cache: Vec<Piece>,
     decor_cache: HashMap<Window, DecorEntry>,
@@ -164,6 +172,8 @@ pub struct Shell {
     pub press_top: Option<TopAction>,
     pub press_dock: Option<usize>,
     pub press_tile: Option<QuickAction>,
+    pub(crate) hover_tile: Option<ShadeTile>,
+    pub(crate) focus_tile: Option<ShadeTile>,
     pub press_chip: Option<usize>,
     pub press_launch: Option<usize>,
     /// Session-menu row under a swallowed press.
@@ -180,6 +190,7 @@ pub struct Shell {
 
 mod android;
 use android::text as ui;
+pub(crate) use android::{drawer_buttons, russian};
 mod app_identity;
 mod app_menu;
 mod switcher;
@@ -212,6 +223,8 @@ mod power;
 pub(crate) use power::{POWER_BACK, POWER_CANCEL, POWER_CONFIRM, POWER_SETTINGS};
 mod quick_settings;
 mod shade_frame;
+mod style_motion;
+pub(crate) use style_motion::ShadeTile;
 mod topbar;
 mod wallpaper;
 mod window_motion;
@@ -242,7 +255,7 @@ pub use home::{home_layout, HomeHit};
 
 pub(crate) mod android_shade;
 mod personalize;
-pub use personalize::{style_hit, StyleChoice};
+pub use personalize::StyleChoice;
 mod shade_controls;
 pub use android_shade::{shade_brightness_hit, shade_brightness_value, shade_page_button};
 pub use shade_controls::{shade_header_button, shade_volume_hit, shade_volume_value, LevelHit};
@@ -265,5 +278,6 @@ mod statusbar;
 pub use statusbar::*;
 mod banner;
 mod media;
+mod notice_motion;
 mod notifications;
 pub use notifications::NotificationHit;

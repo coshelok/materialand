@@ -69,44 +69,48 @@ pub(super) fn startup_defaults() -> DocumentMut {
 
 pub(in crate::config) fn load_document(
     path: &Path,
-    mut defaults: DocumentMut,
+    defaults: DocumentMut,
 ) -> io::Result<DocumentMut> {
-    match fs::read_to_string(path) {
+    let doc = match fs::read_to_string(path) {
         Ok(text) => {
-            // Validate before merging, so errors identify the user's own input.
             let mut doc = text.parse::<DocumentMut>().map_err(invalid)?;
-            migrate_palette(&mut doc);
-            merge(defaults.as_table_mut(), doc.as_table());
+            profiles::Migration::prepare(&mut doc);
+            doc
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            // Migration never deletes or rewrites the old preference file.
-            match fs::read_to_string(path.with_file_name("appearance")) {
-                Ok(text) => {
-                    for line in text.lines() {
-                        let Some((key, val)) = line.split_once('=') else {
-                            continue;
-                        };
-                        match key.trim() {
-                            "theme" if matches!(val.trim(), "dark" | "light") => replace_value(
-                                &mut defaults["appearance"]["theme"],
-                                value(val.trim()),
-                            ),
-                            "variant" => {
-                                if let Some(variant) = ColorVariant::from_name(val) {
-                                    replace_value(
-                                        &mut defaults["appearance"]["variant"],
-                                        value(variant.name()),
-                                    );
-                                }
-                            }
-                            _ => {}
+            initial_document(path, defaults.clone())?
+        }
+        Err(error) => return Err(error),
+    };
+    profiles::merged(&doc, defaults)
+}
+
+pub(super) fn initial_document(path: &Path, mut defaults: DocumentMut) -> io::Result<DocumentMut> {
+    profiles::omit_inherited(&mut defaults, false);
+    // Migration never deletes or rewrites the old preference file.
+    match fs::read_to_string(path.with_file_name("appearance")) {
+        Ok(text) => {
+            for line in text.lines() {
+                let Some((key, val)) = line.split_once('=') else {
+                    continue;
+                };
+                match key.trim() {
+                    "theme" if matches!(val.trim(), "dark" | "light") => {
+                        replace_value(&mut defaults["appearance"]["theme"], value(val.trim()))
+                    }
+                    "variant" => {
+                        if let Some(variant) = ColorVariant::from_name(val) {
+                            replace_value(
+                                &mut defaults["appearance"]["variant"],
+                                value(variant.name()),
+                            );
                         }
                     }
+                    _ => {}
                 }
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                Err(error) => return Err(error),
             }
         }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => return Err(error),
     }
     Ok(defaults)
@@ -127,8 +131,26 @@ pub(super) fn merge(base: &mut dyn TableLike, overrides: &dyn TableLike) {
 }
 
 pub(in crate::config) fn parse_document(doc: &DocumentMut) -> io::Result<Design> {
-    let design: Design = toml_edit::de::from_str(&doc.to_string()).map_err(invalid)?;
+    let mut design: Design = toml_edit::de::from_str(&doc.to_string()).map_err(invalid)?;
     validation::validate(&design, doc)?;
+    design.tune_motion();
+    let t = &mut design.typography;
+    for style in [
+        &mut t.title_medium,
+        &mut t.headline_small,
+        &mut t.title_small,
+        &mut t.label_large,
+        &mut t.label_medium,
+        &mut t.label_small,
+        &mut t.body_large,
+        &mut t.body_medium,
+        &mut t.body_small,
+        &mut t.focused_title,
+    ] {
+        style.size *= design.fonts.scale;
+        style.line_height *= design.fonts.scale;
+        style.tracking *= design.fonts.scale;
+    }
     Ok(design)
 }
 
@@ -138,21 +160,17 @@ pub(in crate::config) fn write_preferences(
 ) -> io::Result<()> {
     let edits = edits.into();
     let _guard = super::super::storage::config_lock(path)?;
-    let mut doc = match fs::read_to_string(path) {
-        Ok(text) => text.parse::<DocumentMut>().map_err(invalid)?,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            load_document(path, startup_defaults())?
-        }
+    let original = match fs::read_to_string(path) {
+        Ok(text) => Some(text),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
         Err(error) => return Err(error),
     };
-    migrate_palette(&mut doc);
-    // Validate a merged copy, retaining all unrelated comments and partial tables.
-    let mut merged = DEFAULT_CONFIG
-        .parse::<DocumentMut>()
-        .expect("built-in TOML");
-    merge(merged.as_table_mut(), doc.as_table());
-    parse_document(&merged)?;
-    let mut changed = false;
+    let mut doc = match &original {
+        Some(text) => text.parse::<DocumentMut>().map_err(invalid)?,
+        None => initial_document(path, startup_defaults())?,
+    };
+    let migration = profiles::Migration::prepare(&mut doc);
+    profiles::resolve(&doc, startup_defaults())?;
     for (table, key, setting) in [
         ("android", "wallpaper", edits.wallpaper.map(value)),
         ("android", "clock", edits.clock.map(value)),
@@ -169,14 +187,10 @@ pub(in crate::config) fn write_preferences(
             if !doc.as_table().contains_key(table) {
                 doc.as_table_mut().insert(table, Item::Table(Table::new()));
             }
-            replace_value(&mut doc[table][key], setting.clone());
-            replace_value(&mut merged[table][key], setting);
-            changed = true;
+            replace_value(&mut doc[table][key], setting);
         }
     }
-    if changed {
-        parse_document(&merged)?;
-    }
+
     if let Some(appearance) = edits.appearance {
         if !doc.as_table().contains_key("appearance") {
             doc.as_table_mut()
@@ -193,5 +207,10 @@ pub(in crate::config) fn write_preferences(
             replace_value(&mut doc["appearance"][key], val);
         }
     }
-    atomic_write(path, &doc.to_string())
+    profiles::resolve(&doc, startup_defaults())?;
+    if let Some(original) = original {
+        migration.save(path, &original, &doc)
+    } else {
+        atomic_write(path, &doc.to_string())
+    }
 }

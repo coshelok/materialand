@@ -11,9 +11,7 @@ impl Fonts {
         color: tiny_skia::Color,
     ) {
         let mut bounds: Option<(f32, f32, f32, f32)> = None;
-        let mut cursor = 0.0;
-        for ch in text.chars() {
-            let g = self.rasterize(style.kind, ch, style.size.max(1.0) as u16);
+        self.layout(style, text, |cursor, g| {
             if g.width > 0 && g.height > 0 {
                 let left = cursor + g.xmin as f32;
                 let top = -(g.ymin as f32) - g.height as f32;
@@ -23,8 +21,7 @@ impl Fonts {
                     (b.0.min(left), b.1.min(top), b.2.max(right), b.3.max(bottom))
                 }));
             }
-            cursor += g.advance + style.tracking;
-        }
+        });
         if let Some((left, top, right, bottom)) = bounds {
             let ascent = self.ascent(style.kind, style.size);
             self.draw_text_role(
@@ -38,27 +35,23 @@ impl Fonts {
         }
     }
     pub fn text_width_styled(&mut self, style: TextStyle, text: &str) -> f32 {
-        self.text_width_tracked(style.kind, text, style.size, style.tracking)
+        self.layout(style, text, |_, _| {})
     }
 
-    pub(super) fn text_width_tracked(
-        &mut self,
-        kind: FontKind,
-        text: &str,
-        px: f32,
-        tracking: f32,
-    ) -> f32 {
-        let pxi = px.max(1.0) as u16;
-        let mut width = 0.0f32;
-        let mut glyphs = 0u32;
+    /// Keep a fractional pen position until the final bitmap placement.
+    /// Width, visible ink and painting all use the same pair advances.
+    fn layout(&mut self, style: TextStyle, text: &str, mut emit: impl FnMut(f32, &Glyph)) -> f32 {
+        let px = style.size.max(1.) as u16;
+        let mut cursor = 0.;
+        let mut previous = None;
         for ch in text.chars() {
-            width += self.rasterize(kind, ch, pxi).advance;
-            glyphs += 1;
+            cursor += self.text_gap(style, previous, Some(ch));
+            let glyph = self.rasterize(style.kind, ch, px);
+            emit(cursor, glyph);
+            cursor += glyph.advance;
+            previous = Some(ch);
         }
-        if glyphs > 1 {
-            width += tracking * (glyphs - 1) as f32;
-        }
-        width
+        cursor
     }
 
     pub fn draw_text_role(
@@ -98,19 +91,24 @@ impl Fonts {
         let target_w = surface.width();
         let data = surface.data_mut();
         let target_h = (data.len() / 4) as u32 / target_w.max(1);
-        let pxi = px.max(1.0) as u16;
         let baseline = (y + self.ascent(kind, px)).round() as i32;
-        let mut cursor = x;
-        for ch in text.chars() {
-            let g = self.rasterize(kind, ch, pxi);
+        let style = TextStyle {
+            kind,
+            size: px,
+            tracking,
+            line_height: px,
+        };
+        self.layout(style, text, |cursor, g| {
             // fontdue's `ymin` is the *bottom* edge relative to the baseline,
             // +y upwards, so the bitmap's top row is `baseline - ymin - height`.
-            let gx = cursor.round() as i32 + g.xmin;
+            let origin = x + cursor;
+            let half = !g.half.is_empty() && (0.25..0.75).contains(&origin.rem_euclid(1.));
+            let gx = if half { origin.floor() } else { origin.round() } as i32 + g.xmin;
             let gy = baseline - g.ymin - g.height as i32;
-            let (adv, gw, gh) = (g.advance, g.width as i32, g.height as i32);
-            blend_coverage(data, target_w, target_h, gx, gy, gw, gh, &g.coverage, color);
-            cursor += adv + tracking;
-        }
+            let (gw, gh) = (g.width as i32 + i32::from(half), g.height as i32);
+            let coverage = if half { &g.half } else { &g.coverage };
+            blend_coverage(data, target_w, target_h, gx, gy, gw, gh, coverage, color);
+        });
     }
 
     pub fn draw_icon_centered(

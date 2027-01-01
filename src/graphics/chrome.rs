@@ -21,25 +21,21 @@ pub(super) fn paint(
     let fullscreen = state.has_fullscreen_window();
     // Dock.
     let dock_alpha = state.shell.shade_background_visibility();
-    if dock_alpha > 0.001 && (!fullscreen || state.overview.visible()) {
+    if !state.shell.placing_widgets()
+        && dock_alpha > 0.001
+        && (!fullscreen || state.overview.visible())
+    {
         let items = input::dock_items(state);
         let focused = state.windows.focused.clone();
-        let (dock, dock_loc) = state.shell.render_dock(
+        let dock = state.shell.render_dock(
             &theme,
             &mut state.fonts,
             win_w,
             win_h,
             &items,
             focused.as_ref(),
-            None,
         );
-        push_buffer(
-            &mut elements,
-            renderer,
-            &dock,
-            (dock_loc.x, dock_loc.y),
-            (dock_alpha < 1.).then_some(dock_alpha),
-        );
+        push_overlay(&mut elements, renderer, &dock, dock_alpha);
     }
     if !fullscreen && !crate::shell::tablet_mode() && !crate::shell::smart_dock() {
         let focused = state.windows.focused.clone();
@@ -70,8 +66,7 @@ pub(super) fn paint(
         push_buffer(&mut elements, renderer, &buffer, loc, None);
     }
     let shade_p = state.shell.quick_settings_progress().clamp(0.0, 1.0);
-    if shade_p > 0.001 && !(crate::shell::tablet_mode() && crate::config::design().shade.fullscreen)
-    {
+    if shade_p > 0.001 && !crate::shell::shade_reveals() {
         let layer = crate::shell::LayerFrame {
             rounded: None,
             source: None,
@@ -126,14 +121,16 @@ pub(super) fn paint(
             .shell
             .render_statusbar(&theme, &mut state.fonts, win_w);
         push_buffer(&mut elements, renderer, &buffer, (loc.x, loc.y), None);
-        let (handle, handle_loc) = state.shell.render_navigation_handle(&theme, win_w, win_h);
-        push_buffer(
-            &mut elements,
-            renderer,
-            &handle,
-            (handle_loc.x, handle_loc.y),
-            None,
-        );
+        if !state.shell.placing_widgets() {
+            let (handle, handle_loc) = state.shell.render_navigation_handle(&theme, win_w, win_h);
+            push_buffer(
+                &mut elements,
+                renderer,
+                &handle,
+                (handle_loc.x, handle_loc.y),
+                None,
+            );
+        }
     }
 
     // A launching app grows above the outgoing launcher, which otherwise
@@ -177,12 +174,11 @@ pub(super) fn paint(
         push_overlay(&mut elements, renderer, &frame, 1.0);
     }
 
-    if let Some((buffer, loc)) =
-        state
-            .shell
-            .render_app_menu(&theme, &mut state.fonts, win_w, win_h, None)
+    if let Some(frame) = state
+        .shell
+        .render_app_menu(&theme, &mut state.fonts, win_w, win_h)
     {
-        push_buffer(&mut elements, renderer, &buffer, (loc.x, loc.y), None);
+        push_overlay(&mut elements, renderer, &frame, 1.);
     }
     if let Some((buffer, loc)) =
         state

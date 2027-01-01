@@ -5,11 +5,16 @@ use super::{
     uploads::{buffer_element, ShellElement},
     window_transform::transform,
 };
-use crate::{desktop::State, shell::DecorParams, theme::Theme};
+use crate::{
+    desktop::State,
+    shell::{DecorParams, WindowPose},
+    theme::Theme,
+};
 use smithay::backend::renderer::{
     element::{surface::WaylandSurfaceRenderElement, AsRenderElements},
     gles::GlesRenderer,
 };
+use smithay::utils::{Physical, Size};
 smithay::render_elements! { pub WindowElement<=GlesRenderer>; Memory=ShellElement, Wl=WaylandSurfaceRenderElement<GlesRenderer>, }
 
 pub(super) fn paint(
@@ -48,34 +53,13 @@ pub(super) fn paint(
         };
         let meta = state.window_meta(&window);
         state.shell.bind_window_launch_origin(&window, &meta.app_id);
-        let pose = state
-            .mode_window_pose(&window, frame)
-            .or_else(|| state.split_pose(&window, frame))
-            .unwrap_or_else(|| state.shell.window_presentation(&window, frame));
+        let pose = state.desktop_window_pose(&window, frame);
         let group = window_group(state, renderer, &window, geometry, pose.alpha, theme);
         if group.is_empty() {
             continue;
         }
         state.shell.window_frame_built(&window);
-        let contour = state.window_transition_contour(&window, frame);
-        let shader = contour.and_then(|_| super::rounded::program(renderer));
-        let transformed = group
-            .into_iter()
-            .map(|el| {
-                let transformed = transform(el, pose);
-                if let Some(contour) = contour {
-                    UiElement::Rounded(super::rounded::RoundedElement::new(
-                        transformed,
-                        shader.clone(),
-                        contour,
-                        16.0,
-                        state.display.size.to_physical(1),
-                    ))
-                } else {
-                    UiElement::Window(transformed)
-                }
-            })
-            .collect();
+        let transformed = transform_group(renderer, group, pose, state.display.size.to_physical(1));
         // Lift the opening window above a departing launcher. In Smart Dock
         // mode the taskbar otherwise stays above the landing window.
         if state.shell.is_opening(&window)
@@ -119,16 +103,45 @@ pub(super) fn paint(
             continue;
         }
         let group = window_group(state, renderer, &window, geometry, pose.alpha, theme);
+        if group.is_empty() {
+            continue;
+        }
         state.shell.window_frame_built(&window);
-        scene.group(
-            group
-                .into_iter()
-                .map(|el| UiElement::Window(transform(el, pose)))
-                .collect(),
-        );
+        scene.group(transform_group(
+            renderer,
+            group,
+            pose,
+            state.display.size.to_physical(1),
+        ));
     }
     state.shell.end_frame();
     opening
+}
+
+pub(super) fn transform_group(
+    renderer: &mut GlesRenderer,
+    group: Vec<WindowElement>,
+    pose: WindowPose,
+    viewport: Size<i32, Physical>,
+) -> Vec<UiElement> {
+    let shader = pose.clip.and_then(|_| super::rounded::program(renderer));
+    group
+        .into_iter()
+        .map(|el| {
+            let transformed = transform(el, pose);
+            if let Some(clip) = pose.clip {
+                UiElement::Rounded(super::rounded::RoundedElement::new(
+                    transformed,
+                    shader.clone(),
+                    clip.rect,
+                    clip.radius,
+                    viewport,
+                ))
+            } else {
+                UiElement::Window(transformed)
+            }
+        })
+        .collect()
 }
 
 /// Preserve the same surface/decorations ordering when a window becomes a preview.

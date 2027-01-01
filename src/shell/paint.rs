@@ -128,8 +128,10 @@ pub(super) fn fit_text(fonts: &mut Fonts, style: TextStyle, text: &str, width: f
     let ellipsis = fonts.text_width_styled(style, "…");
     let mut used = 0.;
     let mut end = 0;
+    let mut previous = None;
     for (index, cluster) in text.grapheme_indices(true) {
-        let next = used + fonts.text_width_styled(style, cluster);
+        let gap = fonts.text_gap(style, previous, cluster.chars().next());
+        let next = used + gap + fonts.text_width_styled(style, cluster);
         if next > width {
             return if ellipsis > width {
                 String::new()
@@ -137,8 +139,9 @@ pub(super) fn fit_text(fonts: &mut Fonts, style: TextStyle, text: &str, width: f
                 format!("{}…", &text[..end])
             };
         }
-        used = next + style.tracking;
-        if used + ellipsis <= width {
+        previous = cluster.chars().next_back();
+        used = next;
+        if used + fonts.text_gap(style, previous, Some('…')) + ellipsis <= width {
             end = index + cluster.len();
         }
     }

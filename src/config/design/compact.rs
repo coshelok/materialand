@@ -9,9 +9,10 @@ use std::{
 use toml_edit::{DocumentMut, TableLike, Value};
 
 pub(super) fn compact_document(document: &DocumentMut) -> DocumentMut {
-    let defaults = document::startup_defaults();
     let mut compact = document.clone();
-    document::migrate_palette(&mut compact);
+    profiles::Migration::prepare(&mut compact);
+    let defaults =
+        profiles::inherited(&compact, document::startup_defaults()).expect("validated config");
     prune(compact.as_table_mut(), defaults.as_table(), "");
     if let Some(mut key) = compact.as_table_mut().key_mut("schema_version") {
         key.leaf_decor_mut().set_prefix("# Materialand settings. Restart the session after editing.\n# Omitted settings use defaults; --print-default-config lists advanced options.\n");
@@ -62,7 +63,7 @@ fn prune(table: &mut dyn TableLike, defaults: &dyn TableLike, prefix: &str) {
     }
 }
 
-fn equal_value(a: &Value, b: &Value) -> bool {
+pub(super) fn equal_value(a: &Value, b: &Value) -> bool {
     let number = |value: &Value| {
         value
             .as_float()
@@ -84,6 +85,7 @@ fn equal_value(a: &Value, b: &Value) -> bool {
 /// Explicit migration of an existing full file; keep an exact backup first.
 pub fn compact_file() -> io::Result<()> {
     let path = appearance_path().ok_or_else(|| io::Error::other("no configuration directory"))?;
+    let _guard = super::super::storage::config_lock(&path)?;
     let original = fs::read_to_string(&path)?;
     let resolved = load_document(&path, document::startup_defaults())?;
     parse_document(&resolved)?;

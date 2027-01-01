@@ -33,23 +33,10 @@ impl Workspace {
         let entries = match std::fs::read_to_string(&path) {
             Ok(text) => {
                 let doc: Document = serde_json::from_str(&text).map_err(io::Error::other)?;
-                if doc.version != 1
-                    || doc.shortcuts.iter().any(|s| {
-                        s.anchor.is_some_and(|a| {
-                            a.page > 4096
-                                || !a.x.is_finite()
-                                || !a.y.is_finite()
-                                || !(0.0..=1.0).contains(&a.x)
-                                || !(0.0..=1.0).contains(&a.y)
-                        })
-                    })
-                {
-                    return Err(io::Error::other("invalid home workspace"));
+                if doc.version != 1 {
+                    return Err(io::Error::other("invalid home workspace version"));
                 }
-                let mut ids = std::collections::HashSet::new();
-                if doc.shortcuts.iter().any(|s| !ids.insert(&s.id)) {
-                    return Err(io::Error::other("duplicate home shortcut"));
-                }
+                Self::validate(&doc.shortcuts)?;
                 doc.shortcuts
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
@@ -77,7 +64,22 @@ impl Workspace {
     pub fn contains(&self, id: &str) -> bool {
         self.entries.iter().any(|s| s.id == id)
     }
+    fn validate(entries: &[Shortcut]) -> io::Result<()> {
+        let mut ids = std::collections::HashSet::new();
+        for entry in entries {
+            if !ids.insert(&entry.id) {
+                return Err(io::Error::other("duplicate home shortcut"));
+            }
+            if entry.anchor.is_some_and(|a| {
+                a.page > 4096 || !(0.0..=1.0).contains(&a.x) || !(0.0..=1.0).contains(&a.y)
+            }) {
+                return Err(io::Error::other("invalid home workspace"));
+            }
+        }
+        Ok(())
+    }
     pub fn commit(&mut self, entries: Vec<Shortcut>) -> io::Result<()> {
+        Self::validate(&entries)?;
         if let Some(path) = &self.path {
             let contents = serde_json::to_string_pretty(&Document {
                 version: 1,

@@ -21,6 +21,19 @@ impl Spring {
         }
     }
 
+    /// Change the natural frequency, preserving the damping ratio.
+    pub fn scaled(mut self, rate: f32) -> Self {
+        self.stiffness *= rate * rate;
+        self.damping *= rate;
+        self
+    }
+
+    /// Retuning a running spring only changes its future acceleration.
+    pub fn retune(&mut self, model: Self) {
+        self.stiffness = model.stiffness;
+        self.damping = model.damping;
+    }
+
     /// Expressive shell geometry: a gentle, visible overshoot and soft landing.
     /// Tuned for desktop panel sizes; not an exact Android platform token.
     pub fn spatial(value: f32) -> Self {
@@ -59,7 +72,6 @@ impl Spring {
         Self::at(0.0, omega * omega, 1.0)
     }
 
-    #[cfg(test)]
     pub(crate) fn velocity(&self) -> f32 {
         self.velocity as f32
     }

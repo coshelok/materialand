@@ -1,5 +1,17 @@
 //! A seat pause releases transient input state before dropping its devices.
 use super::*;
+/// Drop stale shell press targets without cancelling a native client grab.
+pub(crate) fn cancel_shell_geometry(state: &mut State) {
+    state.shell.cancel_widget_drag();
+    super::cancel_swipe(state);
+    super::touchpad_scroll::interrupt(state);
+    state.overview.cancel_press(state.shell.reduce_motion);
+    super::shortcut_drag::cancel(state);
+    state.shell.cancel_notice();
+    state.shell.consume_menu_release |= state.swallowed_buttons.contains(&BTN_LEFT);
+    state.shell.cancel_presses();
+}
+
 // Shell entry must release a client's pointer grab without re-entering the
 // keyboard filter that may have requested the overlay.
 pub(crate) fn prepare_shell_overlay(state: &mut State) {
@@ -48,6 +60,7 @@ pub(crate) fn prepare_shell_overlay(state: &mut State) {
     state.shell.cancel_presses();
 }
 pub fn cancel(state: &mut State) {
+    state.shell.cancel_widget_drag();
     state.switcher = None;
     state.clear_activation_input();
     state.super_tap = Default::default();

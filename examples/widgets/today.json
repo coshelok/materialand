@@ -1,0 +1,6 @@
+{
+  "title": "Сегодня",
+  "text": "{date} · {time}",
+  "icon": "event",
+  "tone": "tertiary"
+}

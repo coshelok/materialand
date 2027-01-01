@@ -87,7 +87,7 @@ pub(crate) fn finish_compositor_press(state: &mut State, pos: Point<f64, Logical
                 hit.action = crate::desktop::overview::OverviewAction::Close;
                 state.overview_action(hit);
             } else if state.overview.drag_y.abs() < config::design().drag.threshold
-                && state.overview.hit(
+                && state.overview_hit(
                     state.display.size.w as f32,
                     state.display.size.h as f32,
                     pos,
@@ -106,9 +106,10 @@ pub(crate) fn finish_compositor_press(state: &mut State, pos: Point<f64, Logical
         return;
     }
     let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
+    let menu_point = state.shell.app_menu_point(w, h, pos);
     if let Some(menu) = &mut state.shell.app_menu {
         if let Some(row) = menu.pressed.take() {
-            if menu.layout(w, h).hit(pos) == Some(row) {
+            if menu.layout(w, h).hit(menu_point) == Some(row) {
                 super::app_menu::activate(state, row);
             }
         }
@@ -149,7 +150,7 @@ pub(crate) fn finish_compositor_press(state: &mut State, pos: Point<f64, Logical
                 shell::HomeHit::Previous => state.shell.turn_home_page(w, h, -1),
                 shell::HomeHit::Next => state.shell.turn_home_page(w, h, 1),
                 shell::HomeHit::Search => {
-                    open_launcher(state, shell::home_layout(w, h).search);
+                    open_launcher(state, state.shell.home_search_rect(w, h));
                 }
                 shell::HomeHit::Calendar => {
                     super::prepare_shell_overlay(state);
@@ -217,11 +218,9 @@ pub(crate) fn finish_compositor_press(state: &mut State, pos: Point<f64, Logical
         consumed = true;
         let i = shell::quick_action_index(action);
         state.shell.press_end(PressKey::Tile(i));
-        if state.shell.quick_settings_open
-            && qs_body_contains
-            && state.shell.shade_content_visible(w, h, pos)
-            && !state.shell.appearance_page
-            && shell::quick_settings_hit(w, h, qs_pos) == Some(action)
+        // The small details button and the radio switch have different
+        // owners. Sliding onto a chevron must never toggle the device.
+        if matches!(super::target::target(state, pos), super::target::Target::Shell(super::target::Control::Quick(released)) if released == action)
         {
             perform_quick_action(state, action);
         }
@@ -248,8 +247,16 @@ pub(crate) fn finish_compositor_press(state: &mut State, pos: Point<f64, Logical
                 LauncherHit::Clear => state.shell.clear_launcher_query(),
                 LauncherHit::Dismiss => close_launcher(state),
                 LauncherHit::Settings => {
+                    if let Some((_, button)) =
+                        shell::drawer_buttons(w, h).find(|(action, _)| *action == hit)
+                    {
+                        let origin = state
+                            .shell
+                            .launcher_placement(w, h, state.shell.launcher_progress())
+                            .map_rect(button);
+                        launch_settings(state, origin);
+                    }
                     close_launcher(state);
-                    crate::app::settings::open(state, false);
                 }
                 _ => {}
             }
@@ -386,6 +393,14 @@ pub(crate) fn perform_power_action(state: &mut State, action: shell::PowerAction
     }
 }
 
+fn launch_settings(state: &mut State, origin: shell::RectF) {
+    if let Some(app) = shell::Shell::builtin_settings() {
+        launch_or_focus(state, &app, Some(origin));
+    } else {
+        crate::app::settings::open(state, false);
+    }
+}
+
 pub(super) fn perform_quick_action(state: &mut State, action: QuickAction) {
     match action {
         QuickAction::Wifi => {
@@ -422,8 +437,18 @@ pub(super) fn perform_quick_action(state: &mut State, action: QuickAction) {
             state.shell.reset_shade_scroll();
         }
         QuickAction::Settings => {
+            if shell::android_mode() {
+                let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
+                let button = shell::shade_header_button(shell::quick_settings_rect(w, h), 1);
+                let origin = state
+                    .shell
+                    .quick_settings_placement(w, h, state.shell.quick_settings_progress())
+                    .map_rect(button);
+                launch_settings(state, origin);
+            } else {
+                crate::app::settings::open(state, false);
+            }
             state.shell.set_quick_settings_open(false);
-            crate::app::settings::open(state, false);
         }
         QuickAction::NightLight => {
             if state.shell.night_light_available {

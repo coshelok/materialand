@@ -37,7 +37,12 @@ impl Shell {
         let oy = card.y - pad;
 
         // Content layer: laid out at its final geometry, cached across frames.
-        let layer_key = self.launcher_layer_key(win_w, win_h, theme);
+        let header_key = self.launcher_header_key(win_w, win_h, theme);
+        let layer_key = KeyHash::new()
+            .u64(header_key)
+            .str(&self.launcher_query)
+            .bool(self.search_results().is_empty())
+            .finish();
         if (!android_mode() || mask.is_some()) && !self.launcher_layer.select(layer_key) {
             let mut layer = Surface::new(
                 (card.w + 2.0 * pad).ceil() as u32,
@@ -69,11 +74,6 @@ impl Shell {
         } else {
             Some(self.selected_result(win_w, win_h))
         };
-        self.search_rows.retain(|slot, _| {
-            visible.contains(slot)
-                && (!layout.grid || Some(*slot) == selected || Some(*slot) == self.hover_result)
-        });
-
         if let Some(mask) = mask {
             // Radial reveal: the circular clip is applied on the CPU, so the
             // card and the press pieces are composited into one surface first.
@@ -89,7 +89,7 @@ impl Shell {
                     theme,
                     filtered[slot],
                     self.highlight(slot, selected),
-                    layout,
+                    layout.for_result(&filtered, slot),
                     1.,
                 );
                 grid.blit(
@@ -117,7 +117,8 @@ impl Shell {
             let mut s = Surface::new(win_w as u32, win_h as u32);
             s.clear(Theme::with_alpha(
                 theme.scrim,
-                design.launcher.scrim_alpha * crate::motion::smooth_opacity(p),
+                design.launcher.scrim_alpha
+                    * crate::motion::smooth_opacity(if android_mode() { p * 1.7 } else { p }),
             ));
             let transform = SkTransform::from_scale(sx, sy)
                 .post_translate(anim.x - pad * sx, anim.y - pad * sy);
@@ -143,11 +144,25 @@ impl Shell {
                     loc: Point::from((0.0, 0.0)),
                     size: Some(Size::from((win_w.round() as i32, win_h.round() as i32))),
                 },
-                design.launcher.scrim_alpha * crate::motion::smooth_opacity(p),
+                design.launcher.scrim_alpha
+                    * crate::motion::smooth_opacity(if android_mode() { p * 1.7 } else { p }),
             ));
         }
         if android_mode() {
-            self.drawer_surfaces(&mut pieces, theme, fonts, card, anim, layer_key);
+            let start = pieces.len();
+            self.drawer_surfaces(
+                &mut pieces,
+                theme,
+                fonts,
+                (win_w, win_h),
+                placement,
+                header_key,
+            );
+            if !design.launcher.fullscreen {
+                for (_, alpha) in &mut pieces[start..] {
+                    *alpha *= content_alpha;
+                }
+            }
         } else {
             let layer = self.launcher_layer.as_ref().expect("just cached");
             let layer_w = layer.surface.width() as f32;
@@ -171,14 +186,22 @@ impl Shell {
             if tile.bottom() <= viewport.y {
                 continue;
             }
-            let buffer = self.result_tile(
-                fonts,
-                theme,
-                filtered[slot],
-                slot,
-                self.highlight(slot, selected),
-                layout,
-            );
+            // Feedback replaces one tile before the common crop and reveal.
+            // Drawing over the sheet a second time used to restore the full
+            // size and opacity of whichever row was pressed mid-gesture.
+            let row = layout.for_result(&filtered, slot);
+            let buffer =
+                if let Some(tile) = self.pressed_result(fonts, theme, row, slot, filtered[slot]) {
+                    tile.to_memory_buffer()
+                } else {
+                    self.result_tile(
+                        fonts,
+                        theme,
+                        filtered[slot],
+                        self.highlight(slot, selected),
+                        row,
+                    )
+                };
             if let Some(mut layer) = LayerFrame::clipped(buffer, tile, viewport, placement) {
                 let mut alpha = content_alpha;
                 if android_mode() && p < 1. {
@@ -190,7 +213,7 @@ impl Shell {
                     }
                     alpha *= reveal;
                     let size = layer.size.as_mut().unwrap();
-                    let shrink = (1. - reveal) * if layout.grid { 0.24 } else { 0.05 };
+                    let shrink = layout.row_shrink(reveal);
                     let dx = (size.w as f32 * shrink / 2.).round() as i32;
                     let dy = (size.h as f32 * shrink / 2.).round() as i32;
                     size.w = (size.w - 2 * dx).max(1);
@@ -200,26 +223,6 @@ impl Shell {
                 }
                 pieces.push((layer, alpha));
             }
-        }
-        for (press, (px, py)) in self.launcher_press_surfaces(fonts, theme, win_w, win_h) {
-            // Keep the feedback glued to the scaled card while it animates.
-            let loc = (
-                anim.x as f64 + (px - card.x) as f64 * sx as f64,
-                anim.y as f64 + (py - card.y) as f64 * sy as f64,
-            );
-            pieces.push((
-                LayerFrame {
-                    rounded: None,
-                    source: None,
-                    buffer: press.to_memory_buffer(),
-                    loc: Point::from(loc),
-                    size: Some(Size::from((
-                        (press.width() as f32 * sx).round() as i32,
-                        (press.pixmap.height() as f32 * sy).round() as i32,
-                    ))),
-                },
-                content_alpha,
-            ));
         }
         let max = layout.scroll_max(filtered.len());
         if max > 0.0 && self.alphabet_rect(win_w, win_h).is_none() {
@@ -252,7 +255,11 @@ impl Shell {
             let r = self
                 .launcher_placement(win_w, win_h, progress)
                 .map_rect(RectF {
-                    x: card.right() - design.launcher.scrollbar_right,
+                    x: if android_mode() && !layout.grid {
+                        (viewport.right() + 8.).min(card.right() - width - 2.)
+                    } else {
+                        card.right() - design.launcher.scrollbar_right
+                    },
                     y: viewport.y
                         + (viewport.h - thumb) * (self.launcher_scroll() / max).clamp(0.0, 1.0),
                     w: width,
@@ -269,18 +276,26 @@ impl Shell {
                 content_alpha,
             ));
         }
-        if !android_mode() && tablet_mode() && design.launcher.fullscreen {
+        if android_mode() && self.press_search == Some(LauncherHit::Alphabet) {
+            if let Some((bubble, alpha)) =
+                self.alphabet_bubble(theme, fonts, win_w, win_h, placement)
+            {
+                pieces.push((bubble, alpha * content_alpha));
+            }
+        }
+        let compact_android = android_mode() && !design.launcher.fullscreen;
+        if compact_android || (!android_mode() && tablet_mode() && design.launcher.fullscreen) {
             let scrim_count = usize::from(p > 0.001);
             for (piece, _) in pieces.iter_mut().skip(scrim_count) {
                 piece.rounded = Some(RoundedClip {
                     rect: anim,
-                    radius: sheet_radius(),
+                    radius: sheet_radius() * if compact_android { sx.min(sy) } else { 1. },
                 });
             }
         }
         OverlayFrame { pieces }
     }
-    pub(super) fn launcher_layer_key(&self, win_w: f32, win_h: f32, theme: &Theme) -> u64 {
+    fn launcher_header_key(&self, win_w: f32, win_h: f32, theme: &Theme) -> u64 {
         KeyHash::new()
             .i32(win_w.round() as i32)
             .i32(win_h.round() as i32)
@@ -293,8 +308,8 @@ impl Shell {
                 Some(LauncherHit::Settings) => 7,
                 _ => 0,
             })
-            .str(&self.launcher_query)
-            .bool(self.search_results().is_empty())
+            .bool(self.launcher_query.is_empty())
+            .bool(self.launcher_query.trim().is_empty())
             .finish()
     }
     pub(super) fn paint_launcher_layer(
@@ -313,7 +328,7 @@ impl Shell {
         let ox = card.x - pad;
         let oy = card.y - pad;
         let fullscreen = tablet_mode() && design.launcher.fullscreen;
-        if android_mode() {
+        if android_mode() && fullscreen {
             layer.clear(theme.surface_container_low);
             self.paint_search_header(layer, fonts, theme, (win_w, win_h), (ox, oy));
             return;
@@ -337,7 +352,7 @@ impl Shell {
             design.shape.extra_extra_large,
             theme.surface_container_low,
         );
-        if !fullscreen {
+        if !fullscreen && !android_mode() {
             layer.fill_round_rect(
                 pad + card.w / 2.0 - design.launcher.handle_width / 2.0,
                 pad + design.launcher.handle_y,
@@ -350,6 +365,43 @@ impl Shell {
 
         self.paint_search_header(layer, fonts, theme, (win_w, win_h), (ox, oy));
     }
+    fn pressed_result(
+        &self,
+        fonts: &mut Fonts,
+        theme: &Theme,
+        row: ResultLayout,
+        slot: usize,
+        item: SearchItem,
+    ) -> Option<Surface> {
+        if self.press.is_empty() {
+            return None;
+        }
+        let key = PressKey::Launcher(slot);
+        let anim = self.press.get(&key)?;
+        if !anim.pressed && anim.ripple.is_none() && anim.scale.settled() {
+            return None;
+        }
+        let rect = row.rect(slot, 0.);
+        let mut s = Surface::new(rect.w.ceil() as u32, rect.h.ceil() as u32);
+        self.draw_result(
+            &mut s,
+            fonts,
+            theme,
+            item,
+            search_paint::Highlight::Selected,
+            row,
+            anim.scale.value(),
+        );
+        if anim.ripple.is_some() {
+            let clip = if android_mode() && !row.grid {
+                row.row_path()
+            } else {
+                round_rect_path(0., 0., rect.w, rect.h, config::design().shape.large)
+            };
+            self.draw_ripple(&mut s, key, &clip, theme.on_surface);
+        }
+        Some(s)
+    }
     pub(super) fn launcher_press_surfaces(
         &self,
         fonts: &mut Fonts,
@@ -357,7 +409,6 @@ impl Shell {
         win_w: f32,
         win_h: f32,
     ) -> Vec<(Surface, (f32, f32))> {
-        let design = crate::config::design();
         let mut out = Vec::new();
         if self.press.is_empty() {
             return out;
@@ -366,29 +417,12 @@ impl Shell {
         let viewport = layout.viewport;
         let filtered = self.search_results();
         for slot in layout.visible(self.launcher_scroll(), filtered.len()) {
-            let key = PressKey::Launcher(slot);
-            let Some(anim) = self.press.get(&key) else {
+            let row = layout.for_result(&filtered, slot);
+            let Some(s) = self.pressed_result(fonts, theme, row, slot, filtered[slot]) else {
                 continue;
             };
-            let ripple_active = anim.ripple.is_some();
-            if !anim.pressed && !ripple_active && anim.scale.settled() {
-                continue;
-            }
-            let rect = layout.rect(slot, self.launcher_scroll());
+            let rect = row.rect(slot, self.launcher_scroll());
             let (tx, ty) = (rect.x, rect.y);
-            let mut s = Surface::new(rect.w.ceil() as u32, rect.h.ceil() as u32);
-            s.clear(theme.surface_container_low);
-            self.draw_result(
-                &mut s,
-                fonts,
-                theme,
-                filtered[slot],
-                search_paint::Highlight::Selected,
-                layout,
-                anim.scale.value(),
-            );
-            let clip = round_rect_path(0., 0., rect.w, rect.h, design.shape.large);
-            self.draw_ripple(&mut s, key, &clip, theme.on_surface);
             let left = (viewport.x - tx).max(0.0).ceil();
             let top = (viewport.y - ty).max(0.0).ceil();
             let right = (viewport.right() - tx).min(rect.w).floor();
@@ -397,6 +431,9 @@ impl Shell {
                 continue;
             }
             let mut cropped = Surface::new((right - left) as u32, (bottom - top) as u32);
+            // The radial CPU fallback overlays its pressed state on top
+            // of an already painted tile. Cover the idle icon underneath.
+            cropped.clear(theme.surface_container_low);
             cropped.blit(&s, SkTransform::from_translate(-left, -top), 1.0, None);
             out.push((cropped, (tx + left, ty + top)));
         }

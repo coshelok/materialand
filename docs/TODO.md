@@ -6,7 +6,141 @@ task. Original request: collect every audit finding likely to frustrate an
 ordinary user or lead to an issue, then start fixing them. Fixes are authorized;
 publishing GitHub issues, commits, messages, and releases was not requested.
 
-## Active brief — Android on PC, 2026-12-28
+## Release candidate — 2027-01-01
+
+The user requested publication as RC1. The existing stable tag is v0.10.0;
+the new candidate is v0.11.0-rc1. The fourth local build passed 405 active
+tests and 47 were ignored. Resize geometry, AIMP alias filtering, messenger
+fallback icons, label contrast and alphabet-index legibility were addressed.
+Live DRM, physical input and unrecorded frame-pacing acceptance remain open.
+
+## Pixel interaction review — 2027-01-01
+
+Work is on top of the modified checkout at 15706ea. The original snapshot,
+isolated settings and nested inspection captures are in `target/pixel-review`.
+The original session files and saved shortcut positions stay in place.
+
+- [x] Observe the current 1920 × 1080 session, installed applications and
+  both overlay transitions on a copy of the active profile. Duplicate circles
+  around app artwork, uneven spacing in the bottom row, bright backgrounds
+  behind white labels, an opaque full-screen drawer, flat black dimming and
+  expensive first frames are conspicuous.
+- [~] Rework Home, artwork, depth, typography and system surfaces. Keep
+  rendering and pointer geometry together, and retain reduced motion.
+- [ ] Inspect the revised nested session with live clients, animation frame
+  sequences and separate traces without readback. Run Rust checks and record
+  remaining differences. Hardware presentation and physical gestures require
+  separate observation.
+
+## Active goal — Pixel on a 1920 × 1080 desktop, 2027-01-01
+
+Continue the user’s native Rust compositor. Judge the result against the
+interaction of the Pixel launcher and Android 16 Material 3 Expressive.
+The strongest recent evidence is the user's 0.5/10 rating after using it.
+Do not score the next build from CPU previews or unit tests.
+
+1. [x] Observe the current installed app catalog and default controls in
+   an isolated nested session. The old launcher put every label on a dark
+   pill and wrapped long desktop names on uneven baselines. Opening the
+   widget chooser moved the clock before the user chose anything.
+2. [~] Implement and exercise continuous paging, reversal, app to Home,
+   Recents to Home, Style and the widget board. See [page gestures](HOME_GESTURES.md),
+   [Style](STYLE_MOTION.md) and [Home return](RETURN_HOME.md). A foreground
+   pointer moved two pages together and reversed them on the host. A second
+   pointer movement prevents using these samples as a stationary hold test.
+3. [~] Rework typography, color, shape, spacing and visual hierarchy. Compare
+   real Latin and Cyrillic labels at 1×. Check shade, search, widget controls,
+   system surfaces and launcher icons. Preserve the active user’s layout
+   and all previously modified files.
+4. [ ] Collect bounded per-frame traces and visual sequences from an opt-in
+   nested build. Recheck transitions using live clients. Measure the ordinary
+   rendering path separately from recording overhead. Address stalls, stale
+   hits, jumping contours and idle redraws found in this pass.
+5. [ ] Finish integrated review, run offline checks and release build, update
+   user instructions, record evidence, versioned references and open risks.
+
+The working directory is /home/coshelok/materialand. The private test
+profiles, raw nested captures, logs and earlier patch inventory are under
+target/android-experience. The real config is unchanged. The typed widget
+catalog and layout currently use separate local JSON files. An F2 shortcut,
+direct dragging, keyboard resizing, rollback and save/reopen are covered by
+focused tests. The picker was also opened using the actual Style button.
+The first 913 × 410 preview failed on an incorrect assumption about cropped
+source height. The corrected generator passed 913 × 410, 320 × 640 and
+1366 × 768. These are CPU rendering checks.
+
+## Earlier work — feedback from the live session, 2026-12-31
+
+The user found usability good but rated the Android feel 0.5/10.
+Judge visual quality from interaction on the desktop. Tests cover contracts.
+
+1. Inspect the running native nested shell at 1920 × 1080 with a copy of
+   the actual preferences. Review Android widget picking, type and motion.
+2. Connect Home paging to direct displacement with held and reversed gestures.
+   Trace Home and Recents endpoints, dock movement and focus. Animate Style.
+3. Improve glyph spacing and launcher captions with real desktop entry names.
+   Add a native Home widget picker, free placement and resizing, editable
+   user definitions and reversible saved layouts.
+4. Exercise the resulting nested shell with real input. Record both observed
+   issues and any checks limited to test fixtures. Rebuild and recheck.
+
+[Returning to Home](RETURN_HOME.md) now keeps the displayed Recents crop
+and stacking order while the card recedes. A reversed exit rejoins the
+moving carousel. The dock uses the surface spring for its 54 px vertical
+travel. A focused run passed 31 CPU tests, with two preview writers skipped.
+The new two-client opt-in stopped at Wayland server flush with EPERM in the
+restricted runner. Recheck with socket descriptor transfers and inspect
+the live navigation controls during repeated Home and Recents presses.
+
+## Prior work — Materialand desktop UX, 2026-12-31
+
+Work in place on main at 15706ea. Preserve the incoming uncommitted menu,
+Home, surface and notification changes and six removed legacy images.
+No deployment or version change. See [current findings and comparison](UX_REVIEW.md)
+and [verification commands](VALIDATION.md).
+
+1. [x] P0. Record baseline and reference evidence. Resolve geometry once
+   with explicit values above the profile, reversible migration and effective
+   Settings. Read-only validation and two consecutive upgrades on a copy
+   preserved the saved 0.9 damping. The original 412-key file is unchanged.
+2. [x] P1. Tune spatial and effects springs, expose preset previews, speed
+   and damping. Test timing, retuning, reversal, gesture release and reduced
+   motion. Continue device testing under P5.
+3. [~] P2. Share window and Recents contours between rendering and picking,
+   including Home during launch and Recents during minimize. Add measured
+   gesture velocity, notification revision checks, neighbor response, reflow,
+   dock and launcher cache work. Live surface tests remain outstanding.
+4. [~] P3–4. Inspect both Full HD themes. Add image wallpapers, text scale,
+   icon shapes, drag placement hints, grid and label settings, Android tile
+   editing and keyboard focus. Remaining work below.
+5. [~] P5. Repeat release CPU probes and native renderer previews. Verify
+   offline Rust checks, Python schema, opt-in tests and release build.
+   Hardware, live clients and interactive Settings require a separate pass.
+
+### Resume here
+
+- First run the Wayland opt-ins from [Window motion](WINDOW_MOTION.md) in
+  an environment allowing socket descriptor transfers. Start with
+  `android_home_to_recents_carries_departures_and_early_selection_reverses_one`.
+  Repeat with CSD, SSD, a client committing a different aspect while
+  suspended, a slow first buffer, an ignored close with a save dialog, and
+  two overlapping clients. Check order, crop, focus, release and idle redraws.
+  Then run the private D-Bus tests for real notifications and MPRIS.
+- In an isolated nested session, capture Settings, Motion and the Android
+  tile editor in both themes. Exercise keyboard and pointer reorder, failed
+  device requests and geometry changes under an active drag. Measure actual
+  frame times, presentation intervals and idle activity separately on DRM.
+- Extend [notification motion](NOTIFICATION_MOTION.md) to grouping,
+  replacement and Clear all. Add live sibling displacement to the
+  [tile editor](QUICK_SETTINGS.md), media/slider placement and focus traversal
+  of all detail controls. Keep the current ID/generation and clipping checks.
+- Extend Home beyond sparse shortcuts to named or empty pages, movable and
+  resizable widgets, explicit reset and more flexible placement. Add a
+  reversible icon shape transition, full profile import/export and configurable
+  panel zones before considering side docks or measured GPU blur. Keep the
+  reserve area independent of floating panel animations.
+
+## Previous brief — Android on PC, 2026-12-28
 
 The user has superseded the Smart Dock direction. Rebuild the interaction
 model and visuals of the everyday desktop to look and feel like Android
@@ -678,3 +812,21 @@ results of each completed task below.
 - Built the updated release after U03/U04/U05 (`cargo build --release --locked
   --offline`, 2m15s); ran `target/release/materialand --help`. No system installation
   or graphical session launch was performed.
+
+### Android animation continuation — 2026-12-30
+Completed the interrupted context-menu motion implementation: cached raster,
+shared drawing/input transform, non-interactive exit snapshot, same-anchor
+reversal and reduced-motion behavior. Preserved the pending Home drawer,
+notification swipe and rounded window/Recents changes. Added Full HD menu
+and portrait/landscape window morph regressions. Local all-targets check,
+strict Clippy, rustfmt and git diff --check passed; 341 tests passed, 38
+ignored (25 focused Android tests passed). These are code/fixture checks;
+interactive session visuals, GPU performance and physical gestures still
+require verification. No publication or installation performed.
+Five additional opt-in checks passed on the laptop: Android Back and Recents
+with real xdg-shell surfaces, app-menu window restoration, opening-window
+input ownership, and the offscreen software EGL rounded-preview regression.
+The first release build was terminated by the command runner's time limit,
+not a reported Rust error; a dedicated long-running build was started.
+The second optimized build completed successfully (2m23s); the new binary
+at target/release/materialand reports 0.10.0. No graphical session was started.

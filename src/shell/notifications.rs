@@ -42,11 +42,12 @@ fn clear_button(rect: RectF) -> RectF {
         h: 56.,
     }
 }
-fn quiet_button(rect: RectF) -> RectF {
+fn quiet_button(rect: RectF, centered: bool) -> RectF {
     let clear = clear_button(rect);
+    let w = (clear.x - rect.x - 24.).clamp(1., 210.);
     RectF {
-        x: rect.x + 16.,
-        w: (clear.x - rect.x - 24.).clamp(1., 210.),
+        x: rect.x + if centered { (rect.w - w) / 2. } else { 16. },
+        w,
         ..clear
     }
 }
@@ -74,7 +75,15 @@ pub(super) fn stride(actions: usize) -> f32 {
 }
 
 impl Shell {
+    pub(super) fn empty_notice_column(&self) -> bool {
+        android_mode() && self.notifications.items.is_empty() && self.player.is_none()
+    }
+
     pub fn set_notifications(&mut self, snapshot: crate::notifications::Snapshot) {
+        let Some(snapshot) = self.defer_insertion(snapshot) else {
+            return;
+        };
+        self.update_notice_motion(&snapshot);
         let spring = &mut self.switches[quick_action_index(QuickAction::Quiet)];
         spring.set_target(if snapshot.quiet { 1. } else { 0. });
         if self.reduce_motion {
@@ -108,7 +117,9 @@ impl Shell {
         }
         let footer = notification_footer_height();
         if pos.y as f32 >= rect.bottom() - footer {
-            if quiet_button(rect).contains_rounded(pos, 28.) {
+            if quiet_button(rect, shade_split(w) && self.empty_notice_column())
+                .contains_rounded(pos, 28.)
+            {
                 return Some(if android_mode() {
                     NotificationHit::Preferences
                 } else {
@@ -131,11 +142,13 @@ impl Shell {
         let pad = config::design().quick_settings.padding;
         let width = rect.w - 2. * pad;
         let x = pos.x as f32 - rect.x - pad;
+        let y = if let Some(gap) = self.notice_gap(w, h) {
+            gap.unmap(pos.y as f32)? - rect.y - notification_top(w)
+        } else {
+            y
+        };
         let mut row_y = y + scroll - self.media_height();
         if row_y < 0. {
-            return None;
-        }
-        if x < 0. || x > width {
             return None;
         }
         for n in self.notifications.items.iter().rev() {
@@ -145,7 +158,19 @@ impl Shell {
                 row_y -= step;
                 continue;
             }
-            if row_y >= step - material::CARD_GAP {
+            let x = x - self.notice_offset(n.id).round();
+            let bounds = RectF {
+                x: 0.,
+                y: 0.,
+                w: width,
+                h: step - material::CARD_GAP,
+            };
+            if row_y >= bounds.h
+                || !bounds.contains_rounded(
+                    (f64::from(x), f64::from(row_y)).into(),
+                    material::CARD_RADIUS,
+                )
+            {
                 return None;
             }
             if x > width - 64. && row_y < 72. {
@@ -199,6 +224,96 @@ impl Shell {
             self.shade_scroll,
         );
     }
+    fn paint_empty_notice(&self, s: &mut Surface, fonts: &mut Fonts, t: &Theme, view: RectF) {
+        let spacious = android_mode() && view.h >= 180. && view.w >= 200.;
+        let absent = !self.notifications.available;
+        let quiet = self.notifications.quiet;
+        let message = if absent {
+            self.notifications.error.as_deref().unwrap_or(ui(
+                "Notification service unavailable",
+                "Уведомления недоступны",
+            ))
+        } else {
+            ui("No notifications", "Нет уведомлений")
+        };
+        let style = if spacious {
+            material::title()
+        } else {
+            TextStyle::body_large()
+        };
+        if view.h < style.line_height {
+            return;
+        }
+        let text = fit_text(fonts, style, message, view.w);
+        let x = view.x + view.w / 2.;
+        let center = view.y + view.h / 2.;
+        let mut y = center;
+        if spacious {
+            let (glyph, bg, ink) = if absent {
+                ("notifications_off", t.error_container, t.on_error_container)
+            } else if quiet {
+                (
+                    "notifications_paused",
+                    t.tertiary_container,
+                    t.on_tertiary_container,
+                )
+            } else {
+                (
+                    "notifications_none",
+                    t.secondary_container,
+                    t.on_secondary_container,
+                )
+            };
+            let r = (view.h * 0.12).clamp(34., 56.);
+            let subtitle = quiet && !absent;
+            let cy = center - if subtitle { 38. } else { 22. };
+            // A soft twelve-lobed shape sets the empty state apart from
+            // actionable controls. Build the outline once in the card cache.
+            let mut path = PathBuilder::new();
+            for i in 0..192 {
+                let a = i as f32 * std::f32::consts::TAU / 192.;
+                let radius = r * (0.945 + 0.055 * (12. * a).cos());
+                let (dy, dx) = a.sin_cos();
+                let (px, py) = (x + radius * dx, cy + radius * dy);
+                if i == 0 {
+                    path.move_to(px, py);
+                } else {
+                    path.line_to(px, py);
+                }
+            }
+            path.close();
+            s.fill_path(&path.finish().unwrap(), bg);
+            fonts.draw_icon_centered(s, x, cy, glyph, 0.94 * r, ink);
+            y = cy + r + 31.;
+            if subtitle {
+                let status = fit_text(
+                    fonts,
+                    material::body(),
+                    ui("Do not disturb is on", "Включён режим «Не беспокоить»"),
+                    view.w,
+                );
+                fonts.draw_text_centered(
+                    s,
+                    (x, y + 30.),
+                    material::body(),
+                    &status,
+                    t.on_surface_variant,
+                );
+            }
+        }
+        fonts.draw_text_centered(
+            s,
+            (x, y),
+            style,
+            &text,
+            if spacious {
+                t.on_surface
+            } else {
+                t.on_surface_variant
+            },
+        );
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn paint_notification_content(
         &self,
@@ -213,11 +328,14 @@ impl Shell {
         let d = &config::design().quick_settings;
         let footer = notification_footer_height();
         let quiet = !android_mode() && self.notifications.quiet;
-        let button = quiet_button(rect);
+        let floating = pad == 0. && self.empty_notice_column();
+        let button = quiet_button(rect, floating);
         let x = pad + button.x - rect.x;
         let y = pad + button.y - rect.y;
         let on = if quiet {
             theme.on_primary
+        } else if floating {
+            theme.on_secondary_container
         } else {
             theme.on_surface
         };
@@ -229,23 +347,11 @@ impl Shell {
             28.,
             if quiet {
                 theme.primary
+            } else if floating {
+                theme.secondary_container
             } else {
                 theme.surface_container_high
             },
-        );
-        fonts.draw_icon_centered(
-            layer,
-            x + 26.,
-            y + 28.,
-            if android_mode() {
-                "tune"
-            } else if quiet {
-                "notifications_paused"
-            } else {
-                "notifications_none"
-            },
-            22.,
-            on,
         );
         let label = if android_mode() {
             ui("Manage", "Настроить")
@@ -261,6 +367,21 @@ impl Shell {
             ui("Do not disturb", "Не беспокоить")
         };
         let label = fit_text(fonts, material::label(), label, (button.w - 54.).max(1.));
+        let text_width = fonts.text_width_styled(material::label(), &label);
+        fonts.draw_icon_centered(
+            layer,
+            x + button.w / 2. - text_width / 2. - 6.,
+            y + 28.,
+            if android_mode() {
+                "tune"
+            } else if quiet {
+                "notifications_paused"
+            } else {
+                "notifications_none"
+            },
+            22.,
+            on,
+        );
         fonts.draw_text_centered(
             layer,
             (x + button.w / 2. + 16., y + 28.),
@@ -280,27 +401,21 @@ impl Shell {
                 theme.on_surface,
             );
         } else if self.player.is_none() {
-            let text = if self.notifications.available {
-                ui("No notifications", "Нет уведомлений")
-            } else {
-                self.notifications.error.as_deref().unwrap_or(ui(
-                    "Notification service unavailable",
-                    "Уведомления недоступны",
-                ))
+            let view = RectF {
+                x: pad + d.padding,
+                y: pad + top,
+                w: (rect.w - 2. * d.padding).max(1.),
+                h: (rect.h - top - footer).max(0.),
             };
-            let text = fit_text(
-                fonts,
-                TextStyle::body_large(),
-                text,
-                rect.w - 2.0 * d.padding,
-            );
-            fonts.draw_text_centered(
-                layer,
-                (pad + rect.w / 2.0, pad + rect.h / 2.0),
-                TextStyle::body_large(),
-                &text,
-                theme.on_surface_variant,
-            );
+            let mut ink = *theme;
+            if floating {
+                ink.on_surface = Color::WHITE;
+                ink.on_surface_variant = Theme::with_alpha(Color::WHITE, 0.90);
+            }
+            self.paint_empty_notice(layer, fonts, &ink, view);
+            // There are no cards to clip. Avoid allocating and blitting
+            // another full-column surface on the most common idle path.
+            return;
         }
         let mut body = Surface::new(layer.pixmap.width(), layer.pixmap.height());
         let mut next = pad + top - scroll;

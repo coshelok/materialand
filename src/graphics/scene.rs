@@ -20,10 +20,26 @@ pub fn build_ui(
     let theme = state.theme;
     let mut scene = Layers::new();
     let mut background = Vec::new();
-    let (buffer, loc) = state
+    state
         .shell
         .render_wallpaper(&theme, size.w as u32, size.h as u32);
-    push_buffer(&mut background, renderer, &buffer, (loc.x, loc.y), None);
+    let panels = state
+        .shell
+        .quick_settings_progress()
+        .max(state.shell.launcher_progress());
+    let recents = state.overview.progress();
+    let depth = crate::motion::smooth_opacity(panels.max(recents));
+    let art = state.shell.backdrop(size.w, size.h, depth, false);
+    push_overlay(&mut background, renderer, &art, 1.);
+    if recents > 0.001 && crate::shell::android_mode() {
+        let blur = state.shell.backdrop(size.w, size.h, depth, true);
+        push_overlay(
+            &mut background,
+            renderer,
+            &blur,
+            crate::motion::smooth_opacity(recents),
+        );
+    }
     for element in background {
         scene.single(element);
     }
@@ -47,6 +63,16 @@ pub fn build_ui(
     } else {
         windows::paint(state, renderer, &mut scene, theme)
     };
+    if panels > 0.001 && crate::shell::android_mode() {
+        // Crossfade above clients. Avoid copying or sampling their contents.
+        let mut veil = Vec::new();
+        let blur = state.shell.backdrop(size.w, size.h, depth, true);
+        let opacity = crate::motion::smooth_opacity(panels * 1.65);
+        push_overlay(&mut veil, renderer, &blur, opacity);
+        for element in veil {
+            scene.single(element);
+        }
+    }
     for element in chrome::paint(state, renderer, size, theme, opening_windows) {
         scene.single(element);
     }
@@ -59,6 +85,19 @@ pub fn build_ui(
         push_buffer(&mut elements, renderer, &buffer, (loc.x, loc.y), Some(0.94));
         for element in elements {
             scene.single(element);
+        }
+    }
+    if state.shell.editing_widgets() {
+        let frame = state.shell.render_widget_editor(
+            &theme,
+            &mut state.fonts,
+            size.w as f32,
+            size.h as f32,
+        );
+        let mut items = Vec::new();
+        push_overlay(&mut items, renderer, &frame, 1.);
+        for item in items {
+            scene.single(item);
         }
     }
     scene.group(super::cursor::paint(state, renderer, &theme));

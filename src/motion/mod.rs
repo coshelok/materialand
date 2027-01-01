@@ -10,5 +10,12 @@ pub fn smooth_opacity(progress: f32) -> f32 {
     let t = f64::from(progress.clamp(0.0, 1.0));
     (t * t * t * (t * (t * 6.0 - 15.0) + 10.0)) as f32
 }
+
+/// 24 ms exponential velocity filter. Callers use their own coordinate units.
+pub(crate) fn filtered_velocity(previous: f32, speed: f32, elapsed_ms: u32, limit: f32) -> f32 {
+    let weight = -(-(elapsed_ms as f32) / 24.0).exp_m1();
+    (previous + weight * (speed.clamp(-limit, limit) - previous)).clamp(-limit, limit)
+}
+
 #[cfg(test)]
 mod tests;

@@ -1,0 +1,89 @@
+# Layout defaults layered below explicit settings. Gesture navigation uses smaller bottom insets.
+
+[statusbar]
+height = 36.0
+padding = 26.0
+font_size = 16.0
+clock_width = 56.0
+battery_width = 66.0
+item_width = 30.0
+icon_size = 19.0
+
+[dock]
+height = 84.0
+margin = 60.0
+padding = 16.0
+icon_size = 60.0
+glyph_size = 32.0
+gap = 16.0
+
+[home]
+max_width = 1584.0
+max_rows = 3
+max_columns = 8
+top_gap = 24.0
+margin_x = 64.0
+cell_height = 136.0
+footer_height = 120.0
+bottom_gap = 18.0
+cell_width = 150.0
+search_width = 620.0
+search_height = 64.0
+
+[launcher]
+fullscreen = true
+width = 1620.0
+tile_size = 128.0
+grid_gap = 20.0
+search_height = 64.0
+search_inset_y = 22.0
+search_inset_x = 16.0
+search_label_x = 64.0
+search_icon_x = 33.0
+search_icon_size = 26.0
+grid_header_height = 96.0
+grid_padding = 54.0
+bottom_padding = 68.0
+shadow_spread = 0.0
+shadow_extra_padding = 0.0
+max_columns = 9
+
+[apps]
+icon_center_y = 40.0
+medallion_radius = 34.0
+label_y = 82.0
+glyph_size = 36.0
+
+[overview]
+card_width = 1180.0
+card_height = 640.0
+card_radius = 32.0
+gap = 28.0
+side_scale = 0.885
+side_offset = 0.0
+scrim_alpha = 0.57
+
+[quick_settings]
+chip_height = 64.0
+padding = 24.0
+title_y = 15.0
+subtitle_y = 74.0
+icon_x = 44.0
+icon_size = 28.0
+tile_height = 120.0
+tile_gap = 14.0
+
+[shade]
+fullscreen = true
+width = 1464.0
+height = 722.0
+margin = 32.0
+wide_threshold = 900.0
+header_button_width = 56.0
+clock_size = 48.0
+clock_line_height = 54.0
+brightness_y = 112.0
+brightness_height = 58.0
+brightness_icon_x = 29.0
+header_height = 260.0
+tile_label_x = 88.0

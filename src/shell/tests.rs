@@ -5,6 +5,25 @@ fn pt(x: f64, y: f64) -> Point<f64, Logical> {
     Point::from((x, y))
 }
 
+#[test]
+fn fractional_capsule_hit_survives_a_collapsed_inner_axis() {
+    // At 0.3 + 1.0, subtracting 0.5 rounds below 0.3 + 0.5 in f32.
+    for (w, h) in [(1., 1.), (1., 80.), (80., 1.)] {
+        let rect = RectF {
+            x: 0.3,
+            y: 0.3,
+            w,
+            h,
+        };
+        for r in [0.5, 42.] {
+            assert!(rect.contains_rounded(pt(0.8, 0.8), r));
+            assert!(!rect.contains_rounded(pt(0.31, 0.31), r));
+            assert!(!rect.contains_rounded(pt(0.2, 0.8), r));
+        }
+        assert!(rect.contains_rounded(pt(0.3, 0.3), 0.));
+    }
+}
+
 fn app(name: &str) -> AppEntry {
     AppEntry {
         name: name.into(),
@@ -1089,7 +1108,7 @@ fn launcher_edits_and_elides_whole_graphemes() {
 }
 
 #[test]
-fn launcher_rows_keep_selection_visible_across_resize_and_cache_only_the_viewport() {
+fn launcher_rows_keep_selection_visible_across_resize_and_bound_the_cache() {
     let apps = (0..400).map(|i| app(&format!("Editor {i}"))).collect();
     let mut shell = Shell::new(apps, ThemeSpec::default());
     let mut fonts = Fonts::load().unwrap();
@@ -1109,8 +1128,19 @@ fn launcher_rows_keep_selection_visible_across_resize_and_cache_only_the_viewpor
         let center = pt(f64::from(row.x + row.w / 2.), f64::from(row.y + row.h / 2.));
         assert_eq!(shell.launcher_hit(w, h, center), LauncherHit::Tile(399));
         shell.render_launcher(&shell.spec.light(), &mut fonts, w, h, 1., None);
-        assert!(shell.search_rows.len() <= layout.visible(scroll, 400).len());
-        assert!(shell.search_rows.contains_key(&399));
+        shell.search_rows.assert_bounded();
+        let rasters = shell.search_rows.rasters;
+        shell.result_tile(
+            &mut fonts,
+            &shell.spec.light(),
+            shell.search_results()[399],
+            search_paint::Highlight::Selected,
+            layout,
+        );
+        assert_eq!(
+            shell.search_rows.rasters, rasters,
+            "selected row left cache"
+        );
     }
     shell.scroll_launcher(1366., 768., -160.);
     assert!(shell.selected_result(1366., 768.) > 370);

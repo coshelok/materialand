@@ -17,6 +17,33 @@ pub(super) struct Departure {
 }
 
 impl Shell {
+    #[cfg(feature = "inspection")]
+    pub(crate) fn window_progress(&self) -> (f32, f32) {
+        let entering = self
+            .window_in
+            .values()
+            .map(Entrance::progress)
+            .reduce(f32::min);
+        let leaving = self
+            .window_out
+            .values()
+            .map(|d| d.motion.progress())
+            .reduce(f32::max);
+        (entering.unwrap_or(-1.), leaving.unwrap_or(-1.))
+    }
+
+    pub(super) fn retune_windows(&mut self) {
+        for entrance in self.window_in.values_mut() {
+            entrance.reverse(true);
+        }
+        for departure in self.window_out.values_mut() {
+            departure.motion.reverse(false);
+        }
+        for resize in self.window_geometry.values_mut() {
+            resize.retune();
+        }
+    }
+
     pub fn remember_app_launch(&mut self, id: u64, app: &AppEntry, origin: RectF) {
         if !self.reduce_motion {
             self.launch_origins.remember(id, app.clone(), origin);
@@ -95,6 +122,19 @@ impl Shell {
     }
     pub fn clear_geometry_transitions(&mut self) {
         self.window_geometry.clear();
+    }
+    pub(crate) fn awaiting_window_frame(&self, window: &Window) -> bool {
+        self.window_in
+            .get(window)
+            .is_some_and(|motion| !motion.presented())
+            || self
+                .window_out
+                .get(window)
+                .is_some_and(|out| !out.motion.presented())
+            || self
+                .window_geometry
+                .get(window)
+                .is_some_and(|motion| !motion.presented())
     }
     pub fn window_frame_built(&mut self, window: &Window) {
         if let Some(motion) = self.window_geometry.get_mut(window) {

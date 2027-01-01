@@ -206,6 +206,57 @@ fn drawer_choreography_reuses_home_rasters_and_reverses_with_progress() {
 }
 
 #[test]
+fn android_home_drawer_motion_full_hd() {
+    if !config::android_test() {
+        return;
+    }
+    let (w, h) = (1920., 1080.);
+    let mut shell = Shell::new_pending_icons(vec![], ThemeSpec::default());
+    shell.sync_home_context(w, h, true, false);
+    let layout = home_layout(w, h);
+    let middle = layout.columns / 2;
+    for (index, slot) in [0, middle, layout.per_page - layout.columns + middle]
+        .into_iter()
+        .enumerate()
+    {
+        shell.place_home_app(app(index), slot).unwrap();
+    }
+    let theme = shell.spec.dark();
+    let mut fonts = Fonts::load().unwrap();
+    let mut frame = |s: &mut Shell, progress| {
+        s.drag_launcher(progress);
+        s.render_home(&theme, &mut fonts, w, h)
+            .pieces
+            .into_iter()
+            .map(|(layer, alpha)| (layer.loc, layer.size, alpha))
+            .collect::<Vec<_>>()
+    };
+    let rest = frame(&mut shell, 0.);
+    let tile = |s: &Shell| {
+        s.app_tiles[&app(1).identity()][0]
+            .surface
+            .pixmap
+            .data()
+            .as_ptr()
+    };
+    let cached = tile(&shell);
+    let held = frame(&mut shell, 0.30);
+    // The bottom row leads, the center of the next row follows, then
+    // the outer icon and finally the timer card.
+    assert!(held[3].2 < held[2].2 && held[2].2 < held[1].2 && held[1].2 < held[4].2);
+    assert!(held[3].1.unwrap().w < held[2].1.unwrap().w);
+    assert!(frame(&mut shell, 0.55)[2].2 < held[2].2);
+    assert_eq!(frame(&mut shell, 0.30), held);
+    assert_eq!(tile(&shell), cached);
+    assert!(frame(&mut shell, 1.).is_empty());
+    assert_eq!(frame(&mut shell, 0.), rest);
+    shell.set_reduce_motion(true);
+    for (layer, native) in frame(&mut shell, 0.30).iter().zip(&rest) {
+        assert_eq!((layer.0, layer.1), (native.0, native.1));
+    }
+}
+
+#[test]
 fn wide_home_search_shares_the_taskbar_row_and_input_follows_retargeting() {
     let items: Vec<_> = std::iter::once(DockItem::Launcher)
         .chain((0..12).map(|i| DockItem::Launch(app(i))))
@@ -382,9 +433,11 @@ fn android_only_suggests_shortcuts_for_a_new_workspace() {
             .collect();
         shell.reflow_dock(w, h, true, false, &items);
         let dock = shell.dock_rect(w, h, items.len());
+        let search = shell.home_search_rect(w, h);
+        assert_eq!(shell.home_hit(w, h, center(search)), Some(HomeHit::Search));
         if w >= 1080. {
-            assert_eq!(center(dock).y, center(layout.search).y);
-            assert!(layout.search.right() + 24. <= dock.x);
+            assert_eq!(center(dock).y, center(search).y);
+            assert!(search.right() + 24. <= dock.x);
             assert!(layout.previous.bottom() <= dock.y);
         } else {
             assert!(layout.search.bottom() <= h - bottom_inset());
@@ -470,4 +523,302 @@ fn android_widget_layers_full_hd() {
     );
     shell.launcher_open = true;
     assert!(!shell.home_player_visible(w, h));
+}
+
+#[test]
+fn android_home_custom_layout_and_drop_overlay_share_geometry() {
+    if !config::android_test() {
+        return;
+    }
+    let mut d = (*config::design()).clone();
+    d.home.clock_side = "right".into();
+    d.home.show_search = false;
+    d.home.timer_first = true;
+    config::install_design(d);
+    let mut s = Shell::new_pending_icons((0..4).map(app).collect(), ThemeSpec::default());
+    let mut fonts = Fonts::load().unwrap();
+    let (w, h) = (1920., 1080.);
+    s.sync_home_context(w, h, true, false);
+    let layout = home_layout(w, h);
+    assert_eq!(layout.search.h, 0.);
+    assert!(!s.home_taskbar);
+    s.place_home_app(app(0), 0).unwrap();
+    s.place_home_app(app(1), 1).unwrap();
+    let t = s.spec.dark();
+    s.render_home(&t, &mut fonts, w, h);
+    let glance = (
+        f64::from(layout.area.x + layout.clock_offset() + 30.),
+        f64::from(layout.area.y + 62.),
+    )
+        .into();
+    assert_eq!(s.home_hit(w, h, glance), Some(HomeHit::Calendar));
+    assert_ne!(
+        s.home_hit(w, h, (f64::from(layout.area.x + 30.), glance.y).into()),
+        Some(HomeHit::Calendar)
+    );
+    let before = s.home_reorder_snapshot(w, h);
+    assert!(s.place_home_app(app(1), layout.per_page * 4097).is_err());
+    assert_eq!(before, s.home_reorder_snapshot(w, h));
+    s.dragged_identity = Some(app(0).identity());
+    s.home.remove_target = true;
+    let mut hover = |slot| {
+        s.home.drop_hint = Some(slot);
+        s.render_home(&t, &mut fonts, w, h);
+        let pixels = |layer: &LayerCache| layer.as_ref().unwrap().surface.pixmap.data().as_ptr();
+        (pixels(&s.home.cache), pixels(&s.home.drop_cache))
+    };
+    let empty = hover(2);
+    assert_eq!(hover(3), empty);
+    let swap = hover(1);
+    assert_eq!(empty.0, swap.0);
+    assert_ne!(empty.1, swap.1);
+}
+
+#[test]
+fn released_shortcut_stays_above_the_displaced_icon_for_paint_and_hits() {
+    let (w, h) = (1920., 1080.);
+    let mut shell = Shell::new(vec![], ThemeSpec::default());
+    for i in 0..3 {
+        shell.toggle_home_app(app(i)).unwrap();
+    }
+    for (drag, other) in [(0, 1), (2, 1)] {
+        let target = shell.home_tile_rect(w, h, other);
+        let source = shell.home_tile_rect(w, h, drag);
+        let mut before = shell.home_reorder_snapshot(w, h);
+        let id = app(drag).identity();
+        shell.dragged_identity = Some(id.clone());
+        assert_eq!(shell.home_hit(w, h, center(source)), None);
+        before.insert(id, target);
+        let slot = shell.home_drop_index(w, h, center(target)).unwrap();
+        shell.place_home_app(app(drag), slot).unwrap();
+        shell.animate_home_reorder(w, h, before);
+        assert!(shell.dragged_identity.is_none());
+        for dt in [0., 1. / 144., 1. / 60.] {
+            shell.tick(dt);
+            assert_eq!(shell.home_icon_order().next_back(), Some(drag));
+            assert_eq!(
+                shell.home_hit(w, h, center(target)),
+                Some(HomeHit::App(drag))
+            );
+        }
+        // Re-grabbing the top icon exposes the moving neighbour.
+        shell.dragged_identity = Some(app(drag).identity());
+        assert_eq!(
+            shell.home_hit(w, h, center(target)),
+            Some(HomeHit::App(other))
+        );
+        shell.dragged_identity = None;
+        if drag == 0 {
+            shell.tick(1.);
+        } else {
+            shell.set_reduce_motion(true);
+        }
+        assert!(shell.home.released.is_none());
+        assert!(shell.home.icon_motion.is_empty());
+        assert_eq!(
+            shell.home_hit(w, h, center(source)),
+            Some(HomeHit::App(other))
+        );
+    }
+}
+
+#[test]
+fn android_dock_insertion_preserves_neighbour_edges_and_picking() {
+    if !config::android_test() {
+        return;
+    }
+    let (w, h) = (1920., 1080.);
+    for hz in [60., 144., 240.] {
+        let mut shell = Shell::new_pending_icons(vec![], ThemeSpec::default());
+        shell.sync_home_context(w, h, true, false);
+        let items: Vec<_> = std::iter::once(DockItem::Launcher)
+            .chain((0..8).map(|i| DockItem::Launch(app(i))))
+            .collect();
+        shell.sync_dock(w, &items[..6]);
+        for (len, seconds) in [(7, 0.045), (6, 0.02), (9, 0.5), (5, 0.1), (6, 0.5)] {
+            shell.sync_dock(w, &items[..len]);
+            for _ in 0..((seconds * hz) as usize) {
+                shell.tick(1. / hz);
+                let mut right = 0.;
+                for i in 0..len {
+                    let rect = shell.dock_item_rect(w, h, len, i);
+                    assert!(
+                        rect.x >= right - 0.01,
+                        "overlap at {hz}Hz, {len} items, slot {i}: {} vs {right}",
+                        rect.x
+                    );
+                    if rect.w > 8. {
+                        assert_eq!(shell.dock_hit(w, h, len, center(rect)), Some(i));
+                    }
+                    right = rect.right();
+                }
+            }
+        }
+        shell.sync_dock(w, &items);
+        shell.tick(1. / hz);
+        shell.set_reduce_motion(true);
+        assert!(!shell.dock_animating());
+        for i in 0..items.len() {
+            let rect = shell.dock_item_rect(w, h, items.len(), i);
+            assert_eq!(shell.dock_hit(w, h, items.len(), center(rect)), Some(i));
+        }
+    }
+}
+
+#[test]
+fn android_widget_order_only_changes_when_both_cards_fit() {
+    if !config::android_test() {
+        return;
+    }
+    let mut shell = Shell::new_pending_icons(vec![], ThemeSpec::default());
+    shell.sync_home_context(1280., 1080., true, false);
+    for side in ["left", "right"] {
+        for first in [false, true] {
+            let mut d = (*config::design()).clone();
+            d.home.clock_side = side.into();
+            d.home.timer_first = first;
+            d.home.show_clock = true;
+            d.home.show_date = true;
+            config::install_design(d.clone());
+            assert!(shell.home_timer_visible(1280., 1080.));
+            assert!(!shell.home_player_visible(1280., 1080.));
+            d.home.show_clock = false;
+            d.home.show_date = false;
+            config::install_design(d);
+            assert!(shell.home_timer_visible(1280., 1080.));
+            assert!(shell.home_player_visible(1280., 1080.));
+            let l = home_layout(1280., 1080.);
+            let x = (1280. - 392. - 360. - 20.) / 2. + if first { 0. } else { 380. };
+            let click = |dx: f64| (x + dx, f64::from(l.glance.y) + 147.).into();
+            let hit = Some(HomeHit::Focus(FocusAction::Toggle));
+            assert_eq!(shell.home_hit(1280., 1080., click(248.)), hit);
+            shell.set_reduce_motion(true);
+            shell.press_begin(PressKey::Timer, (248., 147.), 60., 0.75);
+            assert_ne!(shell.home_hit(1280., 1080., click(295.)), hit);
+            assert_eq!(shell.home_hit(1280., 1080., click(235.)), hit);
+            shell.cancel_presses();
+        }
+    }
+}
+
+#[test]
+fn android_glance_and_cells_move_together_through_display_margins() {
+    if !config::android_test() {
+        return;
+    }
+    let (w, h) = (1920., 1080.);
+    let mut s = Shell::new_pending_icons(vec![], ThemeSpec::default());
+    let mut fonts = Fonts::load().unwrap();
+    let t = s.spec.dark();
+    let l = home_layout(w, h);
+    s.sync_home_context(w, h, true, false);
+    s.place_home_app(app(0), 0).unwrap();
+    s.place_home_app(app(1), l.per_page).unwrap();
+    let first = s.render_home(&t, &mut fonts, w, h);
+    // Look up the clock by its geometry. The fixed search field and the
+    // notification dots have their own layers, independent of page motion.
+    let clock_location = |frame: &OverlayFrame| {
+        frame
+            .pieces
+            .iter()
+            .find(|(piece, _)| piece.loc.y == f64::from(l.glance.y))
+            .expect("clock on the first page")
+            .0
+            .loc
+    };
+    let at = clock_location(&first);
+    let search = first.pieces.last().unwrap().0.loc;
+    let field = s.home_search_rect(w, h);
+    assert!(field.contains((search.x + 40., search.y + 32.).into()));
+    let fixed = first.pieces.first().unwrap().0.loc;
+    let tile = center(s.home_tile_rect(w, h, 0));
+    let image = |cache: &LayerCache| cache.as_ref().unwrap().surface.pixmap.data().as_ptr();
+    let footer = image(&s.home.cache);
+    let clock = image(&s.home.glance);
+    assert!(s.home.cache.as_ref().unwrap().surface.pixmap.height() < 240);
+    let dx = 180.;
+    s.drag_home_page(dx / l.page_pitch(config::design().home.page_gap));
+    let progress = s.render_home(&t, &mut fonts, w, h);
+    let moved = clock_location(&progress);
+    assert_eq!(progress.pieces.last().unwrap().0.loc, search);
+    assert!((moved.x - at.x + dx as f64).abs() < 0.1);
+    assert_eq!(progress.pieces.first().unwrap().0.loc, fixed);
+    assert_eq!(
+        s.home_hit(w, h, (tile.x - dx as f64, tile.y).into()),
+        Some(HomeHit::App(0))
+    );
+    assert_eq!(
+        s.home_hit(w, h, (moved.x + 60., moved.y + 52.).into()),
+        Some(HomeHit::Calendar)
+    );
+    assert_eq!(image(&s.home.glance), clock);
+    s.drag_home_page(1.);
+    s.render_home(&t, &mut fonts, w, h);
+    assert_eq!(s.home_hit(w, h, (at.x + 60., at.y + 52.).into()), None);
+    assert!(!s.home_timer_visible(w, h));
+    assert!(!s.home_player_visible(w, h));
+    s.drag_home_page(0.);
+    s.clock = "08:47".into();
+    s.render_home(&t, &mut fonts, w, h);
+    assert_eq!(image(&s.home.cache), footer);
+    assert_ne!(image(&s.home.glance), clock);
+}
+
+#[test]
+fn android_dock_animation_reuses_art_and_keeps_caps_round() {
+    if !config::android_test() {
+        return;
+    }
+    let (w, h) = (1920., 1080.);
+    let mut s = Shell::new_pending_icons(vec![], ThemeSpec::default());
+    let t = s.spec.light();
+    let mut fonts = Fonts::load().unwrap();
+    let items = [
+        DockItem::Launcher,
+        DockItem::Launch(app(1)),
+        DockItem::Launch(app(2)),
+    ];
+    s.sync_home_context(w, h, false, false);
+    s.sync_dock(w, &items[..2]);
+    s.tick(2.);
+    let draw = |shell: &mut Shell, fonts: &mut Fonts, count| {
+        shell.render_dock(&t, fonts, w, h, &items[..count], None)
+    };
+    draw(&mut s, &mut fonts, 2);
+    let cached = s
+        .dock_cache
+        .iter()
+        .map(|p| p.surface.pixmap.data().as_ptr())
+        .collect::<Vec<_>>();
+    s.sync_dock(w, &items);
+    for _ in 0..30 {
+        s.tick(1. / 144.);
+        let frame = draw(&mut s, &mut fonts, 3);
+        for index in [0, 2] {
+            let layer = &frame.pieces[index].0;
+            assert_eq!(layer.size.unwrap().w as f32, layer.source.unwrap().w);
+        }
+        assert_eq!(s.dock_cache.len(), cached.len());
+        assert!(s
+            .dock_cache
+            .iter()
+            .all(|p| cached.contains(&p.surface.pixmap.data().as_ptr())));
+        let last = &frame.pieces.last().unwrap().0;
+        if s.dock_item_rect(w, h, 3, 2).w > 8. {
+            let size = last.size.unwrap();
+            let at = (
+                last.loc.x + size.w as f64 / 2.,
+                last.loc.y + size.h as f64 / 2.,
+            )
+                .into();
+            assert_eq!(s.dock_hit(w, h, 3, at), Some(2));
+        }
+    }
+    s.sync_home_context(w, h, true, false);
+    s.sync_dock(w, &items);
+    for _ in 0..64 {
+        s.tick(1. / 144.);
+        draw(&mut s, &mut fonts, 3);
+    }
+    assert_eq!(s.dock_cache.len(), cached.len());
 }

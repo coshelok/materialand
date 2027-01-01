@@ -26,6 +26,7 @@ impl Shell {
         self.press_dock = None;
         self.home.pressed = None;
         self.app_menu = None;
+        self.finish_app_menu_motion();
         self.dragged_identity = None;
         self.home.drop_hint = None;
         self.home.remove_target = false;
@@ -65,6 +66,9 @@ impl Shell {
         // Even a desktop entry whose Icon= did not change may now resolve
         // to different pixels. Icon-only updates leave live controls intact.
         self.app_icons = icons;
+        if self.app_menu.is_some() {
+            self.app_menu_layer.clear();
+        }
         self.app_tiles.clear();
         self.search_rows.clear();
         self.drag_icon = None;

@@ -94,6 +94,7 @@ impl SwitchLayout {
         let (w, h) = (source.w * scale, source.h * scale);
         WindowPose {
             source,
+            clip: None,
             target: RectF {
                 x: (area.x + (area.w - w) / 2.).round(),
                 y: (area.y + (area.h - h) / 2.).round(),

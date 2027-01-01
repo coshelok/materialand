@@ -33,6 +33,57 @@ pub(super) enum Highlight {
     Selected,
 }
 
+/// Keep only Smithay buffers. Retaining each original pixmap as well would
+/// double the CPU pixel storage. The most recently used entry is at the back.
+#[derive(Default)]
+pub(super) struct SearchRows {
+    entries: std::collections::VecDeque<(u64, MemoryRenderBuffer, usize)>,
+    bytes: usize,
+    #[cfg(test)]
+    pub(super) rasters: usize,
+}
+impl SearchRows {
+    const MAX_ROWS: usize = 36;
+    const MAX_BYTES: usize = 8 * 1024 * 1024;
+
+    pub(super) fn clear(&mut self) {
+        self.entries.clear();
+        self.bytes = 0;
+    }
+    fn get(&mut self, key: u64) -> Option<MemoryRenderBuffer> {
+        let index = self.entries.iter().position(|row| row.0 == key)?;
+        let row = self.entries.remove(index)?;
+        let buffer = row.1.clone();
+        self.entries.push_back(row);
+        Some(buffer)
+    }
+    fn insert(&mut self, key: u64, buffer: MemoryRenderBuffer, bytes: usize) {
+        #[cfg(test)]
+        {
+            self.rasters += 1;
+        }
+        if bytes > Self::MAX_BYTES {
+            return;
+        }
+        while self.entries.len() >= Self::MAX_ROWS || self.bytes + bytes > Self::MAX_BYTES {
+            let (_, _, size) = self.entries.pop_front().unwrap();
+            self.bytes -= size;
+        }
+        self.entries.push_back((key, buffer, bytes));
+        self.bytes += bytes;
+    }
+    #[cfg(test)]
+    pub(super) fn len(&self) -> usize {
+        self.entries.len()
+    }
+    #[cfg(test)]
+    pub(super) fn assert_bounded(&self) {
+        assert!(self.len() <= Self::MAX_ROWS);
+        assert!(self.bytes <= Self::MAX_BYTES);
+        assert_eq!(self.bytes, self.entries.iter().map(|r| r.2).sum::<usize>());
+    }
+}
+
 impl Shell {
     pub(super) fn highlight(&self, slot: usize, selected: Option<usize>) -> Highlight {
         if selected == Some(slot) {
@@ -51,64 +102,33 @@ impl Shell {
         win: (f32, f32),
         offset: (f32, f32),
     ) {
-        let (w, h) = win;
-        let (ox, oy) = offset;
+        self.paint_search_controls(layer, fonts, theme, win, offset);
+        self.paint_search_text(layer, fonts, theme, win, offset);
+    }
+
+    pub(super) fn paint_search_text(
+        &self,
+        layer: &mut Surface,
+        fonts: &mut Fonts,
+        theme: &Theme,
+        (w, h): (f32, f32),
+        (ox, oy): (f32, f32),
+    ) {
         let d = &config::design().launcher;
         let sp = search_rect(w, h);
-        if android_mode() {
-            let cx = w / 2. - ox;
-            layer.fill_round_rect(cx - 24., 7., 48., 4., 2., theme.outline_variant);
-            for (hit, r) in android::drawer_buttons(w, h) {
-                let (x, y) = (r.x - ox + r.w / 2., r.y - oy + r.h / 2.);
-                layer.circle(
-                    x,
-                    y,
-                    r.w / 2.,
-                    if self.press_search == Some(hit) {
-                        theme.secondary_container
-                    } else {
-                        theme.surface_container_high
-                    },
-                );
-                fonts.draw_icon_centered(
-                    layer,
-                    x,
-                    y,
-                    if hit == LauncherHit::Dismiss {
-                        "arrow_downward"
-                    } else {
-                        "settings"
-                    },
-                    26.,
-                    theme.on_surface,
-                );
-            }
-        }
         let x = sp.x - ox;
         let cy = sp.y - oy + sp.h / 2.;
-        layer.fill_round_rect(
-            x,
-            sp.y - oy,
-            sp.w,
-            sp.h,
-            sp.h / 2.,
-            if android_mode() {
-                Theme::mix(theme.surface_container_high, theme.primary_container, 0.38)
-            } else {
-                theme.surface_container_high
-            },
-        );
-        fonts.draw_icon_centered(
-            layer,
-            x + d.search_icon_x,
-            cy,
-            "search",
-            d.search_icon_size,
-            theme.primary,
-        );
         let start = x + d.search_label_x;
-        let mut end = x + sp.w - d.search_icon_x;
-        let style = if tablet_mode() {
+        let end = self
+            .clear_rect(w, h)
+            .map_or(x + sp.w - d.search_icon_x, |clear| clear.x - ox - 8.);
+        let style = if android_mode() {
+            TextStyle {
+                size: (20. * config::design().fonts.scale).min(sp.h * 0.54),
+                line_height: sp.h.min(28. * config::design().fonts.scale),
+                ..TextStyle::body_large()
+            }
+        } else if tablet_mode() {
             material::title()
         } else {
             TextStyle::body_large()
@@ -121,21 +141,6 @@ impl Shell {
                 "Поиск приложений, окон и настроек",
             ),
         };
-        if let Some(clear) = self.clear_rect(w, h) {
-            end = clear.x - ox - 8.;
-            let cx = clear.x - ox + clear.w / 2.;
-            layer.circle(
-                cx,
-                cy,
-                16.,
-                if self.press_search == Some(LauncherHit::Clear) {
-                    theme.secondary_container
-                } else {
-                    theme.surface_container_highest
-                },
-            );
-            fonts.draw_icon_centered(layer, cx, cy, "close", 18., theme.on_surface);
-        }
         let width = (end - start - 6.).max(0.);
         let empty = self.launcher_query.is_empty();
         if empty && fonts.text_width_styled(style, hint) > width {
@@ -145,8 +150,11 @@ impl Shell {
         // Always show the insertion end of a long query.
         if !empty {
             let mut used = 0.;
+            let mut following = None;
             for (i, g) in text.grapheme_indices(true).rev() {
-                used += fonts.text_width_styled(style, g) + style.tracking;
+                used += fonts.text_gap(style, g.chars().next_back(), following)
+                    + fonts.text_width_styled(style, g);
+                following = g.chars().next();
                 if used > width {
                     text = &text[i + g.len()..];
                     break;
@@ -168,14 +176,135 @@ impl Shell {
             );
             if !empty {
                 let cursor = start + fonts.text_width_styled(style, text) + 2.;
-                layer.fill_round_rect(cursor, cy - 11., 2., 22., 1., theme.primary);
+                let half = (style.size * 0.58).min(sp.h * 0.4);
+                layer.fill_round_rect(cursor, cy - half, 2., 2. * half, 1., theme.primary);
             }
+        }
+    }
+
+    pub(super) fn paint_search_controls(
+        &self,
+        layer: &mut Surface,
+        fonts: &mut Fonts,
+        theme: &Theme,
+        win: (f32, f32),
+        offset: (f32, f32),
+    ) {
+        let (w, h) = win;
+        let (ox, oy) = offset;
+        let d = &config::design().launcher;
+        let sp = search_rect(w, h);
+        if android_mode() {
+            if !d.fullscreen && d.search_inset_y >= 16. {
+                let cx = w / 2. - ox;
+                layer.fill_round_rect(cx - 24., 7., 48., 4., 2., theme.outline_variant);
+            }
+            for (hit, r) in android::drawer_buttons(w, h) {
+                let (x, y) = (r.x - ox + r.w / 2., r.y - oy + r.h / 2.);
+                let pressed = self.press_search == Some(hit);
+                let radius = r.w / 2. - if pressed { 3. } else { 0. };
+                layer.circle(
+                    x,
+                    y,
+                    radius,
+                    if pressed {
+                        theme.primary
+                    } else {
+                        theme.surface_container_high
+                    },
+                );
+                fonts.draw_icon_centered(
+                    layer,
+                    x,
+                    y,
+                    if hit == LauncherHit::Dismiss {
+                        "arrow_downward"
+                    } else {
+                        "settings"
+                    },
+                    if pressed { 24. } else { 26. },
+                    if pressed {
+                        theme.on_primary
+                    } else {
+                        theme.on_surface
+                    },
+                );
+            }
+        }
+        let x = sp.x - ox;
+        let cy = sp.y - oy + sp.h / 2.;
+        let typing = android_mode() && !self.launcher_query.is_empty();
+        layer.fill_round_rect(
+            x,
+            sp.y - oy,
+            sp.w,
+            sp.h,
+            sp.h / 2.,
+            if typing {
+                theme.surface_container_highest
+            } else if android_mode() {
+                Theme::mix(theme.surface_container_high, theme.primary_container, 0.38)
+            } else {
+                theme.surface_container_high
+            },
+        );
+        // The field keeps the same width, baseline and typing position.
+        // Its outline and leading icon distinguish search from browsing.
+        let badge = typing
+            && d.search_icon_x >= 28.
+            && d.search_label_x >= d.search_icon_x + 29.
+            && sp.h >= 54.
+            && sp.w > 164.;
+        if typing && sp.w > 8. && sp.h > 8. {
+            layer.stroke_round_rect(
+                x + 1.,
+                sp.y - oy + 1.,
+                sp.w - 2.,
+                sp.h - 2.,
+                sp.h / 2. - 1.,
+                2.,
+                theme.primary,
+            );
+            if badge {
+                layer.circle(x + d.search_icon_x, cy, 22., theme.primary);
+            }
+        }
+        fonts.draw_icon_centered(
+            layer,
+            x + d.search_icon_x,
+            cy,
+            "search",
+            d.search_icon_size,
+            if badge {
+                theme.on_primary
+            } else {
+                theme.primary
+            },
+        );
+        if let Some(clear) = self.clear_rect(w, h) {
+            let cx = clear.x - ox + clear.w / 2.;
+            layer.circle(
+                cx,
+                cy,
+                16.,
+                if self.press_search == Some(LauncherHit::Clear) {
+                    theme.secondary_container
+                } else if typing {
+                    theme.surface_container_low
+                } else {
+                    theme.surface_container_highest
+                },
+            );
+            fonts.draw_icon_centered(layer, cx, cy, "close", 18., theme.on_surface);
         }
         for (index, (scope, r)) in self.scope_rects(w, h).enumerate() {
             let selected = self.scope() == scope;
-            let (bg, fg) = if selected {
+            let pressed = self.press_search == Some(LauncherHit::Scope(scope));
+            let (bg, fg) = if selected && pressed && android_mode() {
+                (theme.primary_container, theme.on_primary_container)
+            } else if selected {
                 (theme.primary, theme.on_primary)
-            } else if self.press_search == Some(LauncherHit::Scope(scope)) {
+            } else if pressed {
                 (theme.secondary_container, theme.on_secondary_container)
             } else {
                 (theme.surface_container_high, theme.on_surface_variant)
@@ -185,7 +314,9 @@ impl Shell {
             let cy = r.y - oy + r.h / 2.;
             let x = r.x - ox;
             let y = r.y - oy;
-            if android_mode() && !selected {
+            if android_mode() && pressed {
+                layer.fill_round_rect(x + 1., y + 2., (r.w - 2.).max(1.), r.h - 4., 12., bg);
+            } else if android_mode() && !selected {
                 // Short inside corners connect the inactive segments. The
                 // selected scope separates into a complete capsule.
                 let radius = r.h / 2.;
@@ -207,8 +338,8 @@ impl Shell {
             };
             let style = if android_mode() {
                 TextStyle {
-                    size: 16.,
-                    line_height: 22.,
+                    size: (16. * config::design().fonts.scale).min(r.h * 0.58),
+                    line_height: (22. * config::design().fonts.scale).min(r.h),
                     ..TextStyle::title_small()
                 }
             } else {
@@ -345,6 +476,17 @@ impl Shell {
                     Theme::with_alpha(theme.primary, if selected { 0.16 } else { 0.08 }),
                 );
             }
+            if android_mode() && selected && rect.w > 8. {
+                s.stroke_round_rect(
+                    2.,
+                    2.,
+                    rect.w - 4.,
+                    rect.h - 4.,
+                    config::design().shape.large,
+                    2.5,
+                    theme.primary,
+                );
+            }
             let SearchItem::App(i) = item else {
                 unreachable!()
             };
@@ -358,13 +500,15 @@ impl Shell {
             (
                 if state == Highlight::Hovered {
                     theme.surface_container_highest
+                } else if android_mode() {
+                    theme.surface_container_high
                 } else {
                     theme.surface_container
                 },
                 theme.on_surface,
             )
         };
-        s.fill_round_rect(0., 0., rect.w, rect.h, 20., bg);
+        s.fill_path(&layout.row_path(), bg);
         let icon = layout.icon(rect);
         let cx = icon.x + icon.w / 2. - rect.x;
         let cy = rect.h / 2.;
@@ -382,6 +526,9 @@ impl Shell {
                 theme.on_tertiary_container,
                 "web_asset",
             ),
+            SearchItem::Setting(_) if android_mode() => {
+                (theme.primary_container, theme.on_primary_container, key)
+            }
             SearchItem::Setting(_) => (theme.surface_container_highest, theme.primary, key),
         };
         if android_mode() && !matches!(item, SearchItem::Setting(_)) {
@@ -397,7 +544,11 @@ impl Shell {
         let left = cx + icon.w / 2. + 14.;
         let right = if rect.w >= 240. { 56. } else { 12. };
         let space = rect.w - left - right;
-        let style = TextStyle::title_medium();
+        let mut style = TextStyle::title_medium();
+        if android_mode() {
+            style.size = (style.size + 1.).min(23.);
+            style.line_height = style.line_height.min(28.);
+        }
         let title = fit_text(fonts, style, title, space);
         let mut subtitle = kind.to_string();
         if let SearchItem::Window(i) = item {
@@ -406,12 +557,16 @@ impl Shell {
                 subtitle = format!("{} · {app}", ui("Window", "Окно"));
             }
         }
-        let sub = TextStyle::body_medium();
+        let mut sub = TextStyle::body_medium();
+        if android_mode() {
+            sub.size = sub.size.min(18.);
+            sub.line_height = sub.line_height.min(24.);
+        }
         let subtitle = fit_text(fonts, sub, &subtitle, space);
         fonts.draw_text_role(
             s,
             left,
-            cy - 10. - style.line_height / 2.,
+            cy - sub.line_height / 2. - style.line_height / 2.,
             style,
             &title,
             fg,
@@ -419,7 +574,7 @@ impl Shell {
         fonts.draw_text_role(
             s,
             left,
-            cy + 12. - sub.line_height / 2.,
+            cy + style.line_height / 2. - sub.line_height / 2.,
             sub,
             &subtitle,
             if selected {
@@ -450,7 +605,6 @@ impl Shell {
         fonts: &mut Fonts,
         theme: &Theme,
         item: SearchItem,
-        slot: usize,
         state: Highlight,
         layout: ResultLayout,
     ) -> MemoryRenderBuffer {
@@ -460,35 +614,42 @@ impl Shell {
             };
             return self.app_tile(fonts, theme, &self.apps[i].clone(), 1., false, false);
         }
-        let rect = layout.rect(slot, 0.);
+        let rect = layout.rect(0, 0.);
         let (title, icon, kind) = self.result_label(item);
+        // Pixels depend on visible content, never the transient slot or query.
+        // Prefix variable fields with lengths so ("AB", "C") and ("A", "BC")
+        // cannot share a key. KeyHash also tracks the design generation.
         let mut hash = KeyHash::new()
             .u64(theme.cache_key())
             .f32(rect.w)
             .f32(rect.h)
-            .str(title)
-            .str(icon)
-            .str(kind)
-            .u64(state as u64)
-            .u32(self.calendar.now.day);
+            .bool(layout.grid)
+            .f32(layout.row_radii.0)
+            .f32(layout.row_radii.1)
+            .u64(state as u64);
+        for text in [title, icon, kind] {
+            hash = hash.u64(text.len() as u64).str(text);
+        }
         if let SearchItem::Window(i) = item {
-            hash = hash.str(&self.search_windows[i].app);
+            let app = &self.search_windows[i].app;
+            hash = hash.u64(app.len() as u64).str(app);
+        }
+        if android_mode() && !matches!(item, SearchItem::Setting(_)) {
+            hash = match config::icon_for_key(icon) {
+                "schedule" => hash.str(&self.clock),
+                "calendar_month" => hash.u32(self.calendar.now.day),
+                _ => hash,
+            };
         }
         let key = hash.finish();
-        if let Some(row) = self.search_rows.get(&slot).filter(|row| row.key == key) {
-            return row.buffer.clone();
+        if let Some(buffer) = self.search_rows.get(key) {
+            return buffer;
         }
         let mut surface = Surface::new(rect.w.ceil() as u32, rect.h.ceil() as u32);
         self.draw_result(&mut surface, fonts, theme, item, state, layout, 1.);
         let buffer = surface.to_memory_buffer();
-        self.search_rows.insert(
-            slot,
-            Piece {
-                key,
-                surface,
-                buffer: buffer.clone(),
-            },
-        );
+        self.search_rows
+            .insert(key, buffer.clone(), surface.pixmap.data().len());
         buffer
     }
 }

@@ -1,7 +1,7 @@
 //! Renderer acceptance, with fictitious app, battery and notification data.
 use super::*;
 
-fn output(canvas: &Surface, scene: &str, theme: &str) {
+pub(super) fn output(canvas: &Surface, scene: &str, theme: &str) {
     std::fs::create_dir_all("target/visual-audit").unwrap();
     let path = format!("target/visual-audit/android-{scene}-{theme}.png");
     canvas.pixmap.save_png(path).unwrap();
@@ -30,10 +30,14 @@ fn write_android_previews() {
         .unwrap_or((1920, 1080));
     let (wf, hf) = (w as f32, h as f32);
     for (name, t) in [("light", spec.light()), ("dark", spec.dark())] {
-        let mut d = config::Design::default();
+        let mut d = config::Design::android_fixture(
+            &std::env::var("MATERIALAND_PREVIEW_NAVIGATION").unwrap_or_else(|_| "buttons".into()),
+        );
         for (setting, field) in [
             ("LANGUAGE", &mut d.android.language),
             ("CLOCK", &mut d.android.clock),
+            ("CLOCK_SIDE", &mut d.home.clock_side),
+            ("SHAPE", &mut d.apps.icon_shape),
             ("WALLPAPER", &mut d.android.wallpaper),
             ("NAVIGATION", &mut d.android.navigation),
         ] {
@@ -41,10 +45,27 @@ fn write_android_previews() {
                 *field = value;
             }
         }
+        if let Ok(value) = std::env::var("MATERIALAND_PREVIEW_FULLSCREEN") {
+            d.launcher.fullscreen = value.parse().unwrap();
+        }
+        if let Ok(path) = std::env::var("MATERIALAND_PREVIEW_IMAGE") {
+            d.android.wallpaper = "image".into();
+            d.image = Some(std::sync::Arc::new(
+                crate::theme::WallpaperImage::load(std::path::Path::new(&path)).unwrap(),
+            ));
+        }
+        let grid = if d.android.wallpaper == "image" {
+            1
+        } else {
+            64
+        };
         config::install_design(d);
         let mut shell = preview_shell(wf, hf, spec);
-        let wallpaper =
-            super::super::wallpaper::paint_wallpaper(&t, w.div_ceil(64) * 64, h.div_ceil(64) * 64);
+        let wallpaper = super::super::wallpaper::paint_wallpaper(
+            &t,
+            w.div_ceil(grid) * grid,
+            h.div_ceil(grid) * grid,
+        );
         let mut canvas = Surface::new(w, h);
         canvas.blit(&wallpaper, SkTransform::identity(), 1., None);
         shell.sync_home_context(wf, hf, true, false);
@@ -64,6 +85,15 @@ fn write_android_previews() {
         paint_preview_bars(&mut canvas, &mut shell, &mut fonts, &t, w, h);
         if include("home") {
             output(&canvas, "home", name);
+        }
+        if include("brightness") {
+            let frame = shell.render_brightness(&t, &mut fonts, wf, 0.72, 1., None);
+            let mut view = canvas.duplicate();
+            for (layer, alpha) in &frame.pieces {
+                let size = layer.size.unwrap();
+                paint_preview_layer(&mut view, layer, *alpha, (size.w as u32, size.h as u32));
+            }
+            output(&view, "brightness", name);
         }
         if include("calendar") {
             shell.set_calendar_open(true);
@@ -105,7 +135,7 @@ fn write_android_previews() {
             output(&view, scene, name);
             shell.set_power_open(false);
         }
-        let recent_scenes = ["recents", "choose", "no-recents"];
+        let recent_scenes = ["recents", "choose", "no-recents", "split"];
         if recent_scenes.iter().any(|scene| include(scene)) {
             use crate::desktop::{overview::Carousel, split::Side};
             shell.sync_home_context(wf, hf, false, true);
@@ -123,6 +153,47 @@ fn write_android_previews() {
                 }
                 let mut view = Surface::new(w, h);
                 view.blit(&wallpaper, SkTransform::identity(), 1., None);
+                if scene == "split" {
+                    // Show the real divider and bottom inset with fixture clients.
+                    // Client contents are fitted, never stretched to fill a pane.
+                    let d = config::design();
+                    let top = top_inset() as i32;
+                    let bottom =
+                        window_bottom_inset(wf) as i32 + d.window.workspace_bottom_gap as i32;
+                    let height = (h as i32 - top - bottom).max(1);
+                    let area =
+                        smithay::utils::Rectangle::new((0, top).into(), (w as i32, height).into());
+                    let panes =
+                        crate::desktop::split::pane_frames(area, 0.5, d.split.divider_width);
+                    for (r, client) in panes.into_iter().zip(&clients) {
+                        let scale =
+                            (r.w / client.width() as f32).min(r.h / client.pixmap.height() as f32);
+                        let x = r.x + (r.w - client.width() as f32 * scale) / 2.;
+                        let y = r.y + (r.h - client.pixmap.height() as f32 * scale) / 2.;
+                        view.fill_round_rect(r.x, r.y, r.w, r.h, 0., t.surface);
+                        view.blit(
+                            client,
+                            SkTransform::from_scale(scale, scale).post_translate(x, y),
+                            1.,
+                            None,
+                        );
+                    }
+                    let (dx, dy) = (d.split.handle_width, d.split.handle_height);
+                    let grip = shell.render_split_handle(&t);
+                    view.blit(
+                        &raster(grip, dx.ceil() as u32, dy.ceil() as u32),
+                        SkTransform::from_translate(
+                            (wf - dx) / 2.,
+                            top as f32 + (height as f32 - dy) / 2.,
+                        ),
+                        1.,
+                        None,
+                    );
+                    paint_preview_taskbar(&mut view, &mut shell, &mut fonts, &t, w, h);
+                    paint_preview_bars(&mut view, &mut shell, &mut fonts, &t, w, h);
+                    output(&view, scene, name);
+                    continue;
+                }
                 let d = &config::design().overview;
                 view.fill_round_rect(
                     0.,
@@ -258,7 +329,7 @@ fn write_android_previews() {
     }
 }
 
-fn preview_shell(wf: f32, hf: f32, spec: ThemeSpec) -> Shell {
+pub(super) fn preview_shell(wf: f32, hf: f32, spec: ThemeSpec) -> Shell {
     let mut apps = tablet_preview_apps();
     apps.retain(|app| app.icon != "settings");
     apps.sort_by_key(|app| app.name.to_lowercase());
@@ -271,7 +342,7 @@ fn preview_shell(wf: f32, hf: f32, spec: ThemeSpec) -> Shell {
     shell
 }
 
-fn preview_controls(shell: &mut Shell) {
+pub(super) fn preview_controls(shell: &mut Shell) {
     use crate::system::audio::{Output, Snapshot, Volume};
     shell.sound = Snapshot {
         current: "usb".into(),
@@ -342,7 +413,7 @@ fn write_android_motion_preview() {
         io::Write,
         process::{Command, Stdio},
     };
-    let mut design = config::Design::default();
+    let mut design = config::Design::android_fixture("buttons");
     design.android.language = "ru".into();
     config::install_design(design);
     let mut fonts = Fonts::load().unwrap();
@@ -474,4 +545,186 @@ fn write_android_motion_preview() {
     }
     drop(input);
     assert!(encoder.wait().unwrap().success());
+}
+
+#[test]
+#[ignore = "writes timing samples from the CPU painter, without presentation"]
+fn write_android_cpu_samples() {
+    if !config::android_test() {
+        return;
+    }
+    use std::{hint::black_box, time::Instant};
+    let spec = ThemeSpec::default();
+    let mut fonts = Fonts::load().unwrap();
+    let t = spec.light();
+    let (w, h) = (1920., 1080.);
+    let mut shell = preview_shell(w, h, spec);
+    preview_controls(&mut shell);
+    shell.sync_home_context(w, h, true, false);
+    let sample = |label: &str, count: usize, work: &mut dyn FnMut(usize)| {
+        let mut values = Vec::with_capacity(count);
+        for i in 0..count {
+            let start = Instant::now();
+            work(i);
+            values.push(start.elapsed().as_nanos());
+        }
+        let first = values.remove(0);
+        values.sort_unstable();
+        let pct = |n: usize| values[(values.len() * n).div_ceil(100) - 1];
+        eprintln!(
+            "{label},ns,first={first},n={},p50={},p95={},p99={}",
+            values.len(),
+            pct(50),
+            pct(95),
+            pct(99)
+        );
+    };
+    sample("home", 201, &mut |_| {
+        black_box(shell.render_home(&t, &mut fonts, w, h));
+    });
+    shell.launcher_open = true;
+    shell.set_launcher_open(true);
+    sample("drawer", 201, &mut |_| {
+        black_box(shell.render_launcher(&t, &mut fonts, w, h, 1., None));
+    });
+    sample("typing", 101, &mut |i| {
+        shell.clear_launcher_query();
+        for c in ["a", "co", "m", "fi", "se"][i % 5].chars() {
+            shell.launcher_push(c);
+        }
+        black_box(shell.render_launcher(&t, &mut fonts, w, h, 1., None));
+    });
+    shell.launcher_open = false;
+    shell.set_launcher_open(false);
+    shell.set_quick_settings_open(true);
+    sample("shade", 201, &mut |_| {
+        black_box(shell.render_quick_settings(&t, &mut fonts, w, h, 1., 0.72, spec.variant, None));
+    });
+    shell.set_reduce_motion(false);
+    sample("motion", 1001, &mut |i| {
+        if i % 24 == 0 {
+            shell.set_quick_settings_open(i % 48 == 0);
+        }
+        black_box(shell.tick(1. / 144.));
+    });
+}
+
+#[test]
+#[ignore = "writes Full HD notification drag, reversal, return and removal frames"]
+fn write_android_notice_frames() {
+    if !config::android_test() {
+        return;
+    }
+    let spec = ThemeSpec::default();
+    let mut fonts = Fonts::load().unwrap();
+    let (w, h) = (1920., 1080.);
+    for (name, theme) in [("light", spec.light()), ("dark", spec.dark())] {
+        let mut shell = preview_shell(w, h, spec);
+        preview_controls(&mut shell);
+        shell.set_quick_settings_open(true);
+        shell.set_reduce_motion(false);
+        let wallpaper = super::super::wallpaper::paint_wallpaper(&theme, 1920, 1088);
+        for i in 0..=11 {
+            match i {
+                1 => shell.drag_notice(2, 1, 120.),
+                2 => shell.drag_notice(2, 1, 56.),
+                3 => shell.release_notice_with_velocity(false, -500.),
+                4 => {
+                    shell.tick(0.04);
+                }
+                5 => {
+                    shell.tick(1.);
+                }
+                6 => shell.drag_notice(2, 1, -140.),
+                7 => {
+                    shell.release_notice_with_velocity(true, -1200.);
+                    let mut next = shell.notifications.clone();
+                    next.revision += 1;
+                    next.items.retain(|n| n.id != 2);
+                    shell.set_notifications(next);
+                }
+                8..=10 => {
+                    shell.tick(0.035);
+                }
+                11 => {
+                    shell.tick(1.);
+                }
+                _ => {}
+            }
+            let frame =
+                shell.render_quick_settings(&theme, &mut fonts, w, h, 1., 0.72, spec.variant, None);
+            let mut view = Surface::new(1920, 1080);
+            view.blit(&wallpaper, SkTransform::identity(), 1., None);
+            for (layer, alpha) in &frame.pieces {
+                paint_preview_layer(
+                    &mut view,
+                    layer,
+                    *alpha,
+                    shade_preview_size(&shell, layer, w, h),
+                );
+            }
+            paint_preview_bars(&mut view, &mut shell, &mut fonts, &theme, 1920, 1080);
+            output(&view, &format!("swipe-{i:02}"), name);
+        }
+        assert!(shell.notice_drag.is_none());
+        assert_eq!(shell.notifications.items.len(), 2);
+    }
+}
+
+#[test]
+#[ignore = "writes a Full HD wallpaper theme reversal and shape comparisons"]
+fn write_android_style_frames() {
+    if !config::android_test() {
+        return;
+    }
+    let spec = ThemeSpec::default();
+    let mut fonts = Fonts::load().unwrap();
+    let (w, h) = (1920, 1080);
+    for (name, a, b) in [
+        ("light", spec.light(), spec.dark()),
+        ("dark", spec.dark(), spec.light()),
+    ] {
+        let mut d = (*config::design()).clone();
+        d.apps.icon_shape = "squircle".into();
+        config::install_design(d.clone());
+        let mut shell = preview_shell(w as f32, h as f32, spec);
+        shell.sync_home_context(w as f32, h as f32, true, false);
+        shell.set_reduce_motion(false);
+        for i in 0..=17 {
+            let theme = if (1..=4).contains(&i) || i > 9 { b } else { a };
+            shell.sync_wallpaper(&theme);
+            shell.tick(if matches!(i, 9 | 17) { 1. } else { 1. / 60. });
+            shell.render_wallpaper(&theme, w, h);
+            let mut view = Surface::new(w, h);
+            let art = shell.backdrop(w as i32, h as i32, 0., false);
+            let entries = shell
+                .wallpaper
+                .iter()
+                .chain(shell.previous_wallpaper.iter());
+            for ((layer, alpha), entry) in art.pieces.iter().zip(entries) {
+                paint_preview_layer(&mut view, layer, *alpha, (entry.w, entry.h));
+            }
+            let frame = shell.render_home(&theme, &mut fonts, w as f32, h as f32);
+            paint_home_preview(&mut view, &frame, home_layout(w as f32, h as f32).area, 1.);
+            paint_preview_taskbar(&mut view, &mut shell, &mut fonts, &theme, w, h);
+            paint_preview_bars(&mut view, &mut shell, &mut fonts, &theme, w, h);
+            output(&view, &format!("theme-{i:02}"), name);
+        }
+        for shape in ["circle", "squircle", "rounded_square"] {
+            d.apps.icon_shape = shape.into();
+            config::install_design(d.clone());
+            let mut view = Surface::new(w, h);
+            view.blit(
+                &super::super::wallpaper::paint_wallpaper(&a, w, 1088),
+                SkTransform::identity(),
+                1.,
+                None,
+            );
+            let frame = shell.render_home(&a, &mut fonts, w as f32, h as f32);
+            paint_home_preview(&mut view, &frame, home_layout(w as f32, h as f32).area, 1.);
+            paint_preview_taskbar(&mut view, &mut shell, &mut fonts, &a, w, h);
+            paint_preview_bars(&mut view, &mut shell, &mut fonts, &a, w, h);
+            output(&view, &format!("shape-{shape}"), name);
+        }
+    }
 }

@@ -25,46 +25,87 @@ fn argb_to_u32(argb: Argb) -> u32 {
         | argb.blue as u32
 }
 
-/// Quick check that the file starts with a known image magic number.
-///
-/// `material_colors`' reader *panics* on undecodable data, so filtering out
-/// obvious non-images here keeps the common mistake quiet.
-fn looks_like_image(bytes: &[u8]) -> bool {
-    let starts = |magic: &[u8]| bytes.starts_with(magic);
-    starts(&[0x89, b'P', b'N', b'G'])
-        || starts(&[0xff, 0xd8, 0xff])
-        || starts(b"GIF8")
-        || starts(b"BM")
-        || starts(b"II*\0")
-        || starts(b"MM\0*")
-        || starts(b"qoif")
-        || (bytes.len() >= 12 && starts(b"RIFF") && &bytes[8..12] == b"WEBP")
+/// Retain one premultiplied image and its Material seed, shared by snapshots.
+#[derive(Debug, PartialEq)]
+pub struct WallpaperImage {
+    pub pixels: tiny_skia::Pixmap,
+    pub seed: u32,
 }
 
-/// Extract the Material You source color from a wallpaper image, if possible.
-pub fn seed_from_wallpaper(path: &Path) -> Option<u32> {
-    let bytes = std::fs::read(path).ok()?;
-    if !looks_like_image(&bytes) {
-        tracing::warn!(path = %path.display(), "wallpaper is not a recognised image");
-        return None;
-    }
-    // The reader panics on corrupt data; silence the hook for this call and
-    // recover the failure as a plain `None`.
-    let previous_hook = std::panic::take_hook();
-    std::panic::set_hook(Box::new(|_| {}));
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let mut image = material_colors::image::ImageReader::open(path).ok()?;
-        image.resize(96, 96, material_colors::image::FilterType::Triangle);
-        Some(argb_to_u32(
-            material_colors::image::ImageReader::extract_color(&image),
-        ))
-    }));
-    std::panic::set_hook(previous_hook);
-    match result {
-        Ok(seed) => seed,
-        Err(_) => {
-            tracing::warn!(path = %path.display(), "wallpaper could not be decoded; ignoring it");
-            None
+impl WallpaperImage {
+    pub fn load(path: &Path) -> std::io::Result<Self> {
+        use image::{ImageDecoder, ImageReader, Limits};
+        use std::{
+            fs::OpenOptions,
+            io::{BufReader, Error, Read},
+            os::unix::fs::OpenOptionsExt,
+        };
+        const MAX_BYTES: u64 = 32 * 1024 * 1024;
+        let file = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(path)?;
+        let info = file.metadata()?;
+        if !info.is_file() || info.len() > MAX_BYTES {
+            return Err(Error::other("Choose a local image up to 32 MiB"));
         }
+        let mut bytes = Vec::new();
+        BufReader::new(file)
+            .take(MAX_BYTES + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > MAX_BYTES {
+            return Err(Error::other("Image grew beyond 32 MiB"));
+        }
+        let mut reader = ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()?;
+        if !matches!(
+            reader.format(),
+            Some(image::ImageFormat::Png | image::ImageFormat::Jpeg | image::ImageFormat::WebP)
+        ) {
+            return Err(Error::other("Choose a PNG, JPEG or WebP wallpaper"));
+        }
+        let mut limits = Limits::default();
+        limits.max_image_width = Some(16384);
+        limits.max_image_height = Some(16384);
+        limits.max_alloc = Some(192 * 1024 * 1024);
+        reader.limits(limits);
+        let mut decoder = reader.into_decoder().map_err(Error::other)?;
+        let (w, h) = decoder.dimensions();
+        if w == 0
+            || h == 0
+            || u64::from(w) * u64::from(h) > 32_000_000
+            || decoder.total_bytes() > 160 * 1024 * 1024
+        {
+            return Err(Error::other("Image exceeds the wallpaper pixel budget"));
+        }
+        let orientation = decoder.orientation().map_err(Error::other)?;
+        let mut image = image::DynamicImage::from_decoder(decoder).map_err(Error::other)?;
+        image.apply_orientation(orientation);
+        let preview = material_colors::image::Image::new(image.thumbnail(96, 96).into_rgba8());
+        let seed = argb_to_u32(material_colors::image::ImageReader::extract_color(&preview));
+        if image.width().max(image.height()) > 4096 || w * h > 9_000_000 {
+            let (width, height) = if image.width() >= image.height() {
+                (4096, 2160)
+            } else {
+                (2160, 4096)
+            };
+            image = image.thumbnail(width, height);
+        }
+        let mut rgba = image.into_rgba8();
+        let size = tiny_skia::IntSize::from_wh(rgba.width(), rgba.height())
+            .ok_or_else(|| Error::other("Invalid image dimensions"))?;
+        for pixel in rgba.pixels_mut() {
+            let alpha = u16::from(pixel[3]);
+            for c in &mut pixel.0[..3] {
+                *c = ((u16::from(*c) * alpha + 127) / 255) as u8;
+            }
+        }
+        let pixels = tiny_skia::Pixmap::from_vec(rgba.into_raw(), size)
+            .ok_or_else(|| Error::other("Invalid image buffer"))?;
+        Ok(Self { pixels, seed })
     }
+}
+
+#[cfg(test)]
+pub fn seed_from_wallpaper(path: &Path) -> Option<u32> {
+    WallpaperImage::load(path).ok().map(|image| image.seed)
 }

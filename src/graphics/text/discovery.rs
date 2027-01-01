@@ -1,8 +1,7 @@
 //! Font and icon discovery.
 use super::*;
-pub(super) fn font_search_roots() -> Vec<PathBuf> {
+pub(crate) fn font_search_roots(directory: &str) -> Vec<PathBuf> {
     let mut roots = Vec::new();
-    let directory = &crate::config::design().fonts.directory;
     if !directory.is_empty() {
         roots.push(PathBuf::from(directory));
     }
@@ -107,9 +106,24 @@ pub(super) fn find_file(roots: &[PathBuf], names: &[&str]) -> Option<PathBuf> {
     None
 }
 
-pub(super) fn load_font(path: &Path) -> Option<Font> {
+pub(super) fn load_font(path: &Path) -> Option<Typeface> {
+    use owned_ttf_parser::{AsFaceRef, OwnedFace};
+    let metadata = std::fs::metadata(path).ok()?;
+    if !metadata.is_file() || metadata.len() > 32 * 1024 * 1024 {
+        return None;
+    }
     let bytes = std::fs::read(path).ok()?;
-    Font::from_bytes(bytes, FontSettings::default()).ok()
+    let raster = Font::from_bytes(bytes.as_slice(), FontSettings::default()).ok()?;
+    // Only keep the backing bytes if a pair positioning feature needs them.
+    let layout = OwnedFace::from_vec(bytes, 0).ok().filter(|face| {
+        face.as_face_ref().tables().gpos.is_some_and(|table| {
+            table
+                .features
+                .find(owned_ttf_parser::Tag::from_bytes(b"kern"))
+                .is_some()
+        })
+    });
+    Some(Typeface { raster, layout })
 }
 
 pub(super) fn fallback_icons() -> HashMap<String, char> {

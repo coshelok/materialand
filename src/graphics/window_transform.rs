@@ -44,6 +44,7 @@ mod tests {
     #[test]
     fn window_frame_client_subsurface_and_popup_share_one_coordinate_transform() {
         let pose = WindowPose {
+            clip: None,
             source: RectF {
                 x: 300.0,
                 y: 200.0,

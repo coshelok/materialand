@@ -46,9 +46,10 @@ pub(super) fn back(state: &mut State) -> bool {
 
 pub(super) fn shade_root(state: &mut State) {
     state.shell.connection_page = None;
-    state.shell.appearance_page = false;
     state.shell.notifications_open = false;
-    state.shell.reset_shade_scroll();
+    state
+        .shell
+        .set_style_page(false, state.shell.quick_settings_open);
 }
 
 pub(super) fn perform(state: &mut State, action: shell::NavAction) {

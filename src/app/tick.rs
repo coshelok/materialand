@@ -136,6 +136,7 @@ impl Ticker {
         let now = Instant::now();
         let dt = animation_step(now - self.last_frame, interval, self.animating);
         self.last_frame = now;
+        state.shell.sync_wallpaper(&state.theme);
         self.animating = crate::input::tick_touchpad_scroll(state, dt)
             | state.shell.tick(dt)
             | state.tick_overview(dt)
@@ -232,11 +233,22 @@ impl State {
 
 fn sync_home_context(state: &mut State) -> bool {
     let home = state.windows.space.elements().next().is_none();
+    if state.shell.editing_widgets()
+        && (!home || state.overview.open || !crate::shell::android_mode())
+    {
+        state.shell.close_widget_editor(false);
+    }
     state.shell.sync_home_context(
         state.display.size.w as f32,
         state.display.size.h as f32,
         home,
-        state.overview.visible(),
+        // Move the dock alongside the returning workspace. The input
+        // router still consumes hits through the last Recents frame.
+        if home && crate::shell::android_mode() {
+            state.overview.open
+        } else {
+            state.overview.visible()
+        },
     )
 }
 

@@ -43,8 +43,8 @@ mod target;
 pub(crate) use axis::on_pointer_axis;
 
 mod reset;
-pub(crate) use reset::cancel;
 pub(crate) use reset::prepare_shell_overlay;
+pub(crate) use reset::{cancel, cancel_shell_geometry};
 mod home;
 pub(crate) use home::show_home;
 use home::{launch_or_focus, launcher_launch_origin};

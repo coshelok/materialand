@@ -23,16 +23,15 @@ impl State {
                 .shell
                 .departure_pose(window)
                 .is_some_and(|(geometry, pose)| {
-                    pose.target.contains(point)
-                        || pose.source_point(point).is_some_and(|source| {
-                            let coordinates = super::coordinates::SurfaceSpace::new(
-                                geometry.loc,
-                                window.geometry().loc,
-                            );
-                            window
-                                .surface_under(coordinates.local(source), WindowSurfaceType::ALL)
-                                .is_some()
-                        })
+                    pose.covers(point, |source| {
+                        let coordinates = super::coordinates::SurfaceSpace::new(
+                            geometry.loc,
+                            window.geometry().loc,
+                        );
+                        window
+                            .surface_under(coordinates.local(source), WindowSurfaceType::ALL)
+                            .is_some()
+                    })
                 })
             {
                 return Some(WindowHit::Opening(window.clone()));
@@ -42,44 +41,23 @@ impl State {
             if !self.window_has_content(window) {
                 continue;
             }
-            let split_pose = self
-                .window_frame_rect(window)
-                .and_then(|frame| self.split_pose(window, frame));
-            let split_transforming = split_pose.is_some_and(|pose| {
-                (pose.source.x - pose.target.x).abs() > 1.0
-                    || (pose.source.y - pose.target.y).abs() > 1.0
-                    || (pose.source.w - pose.target.w).abs() > 1.0
-                    || (pose.source.h - pose.target.h).abs() > 1.0
-            });
-            let contour = self
-                .window_frame_rect(window)
-                .and_then(|frame| self.window_transition_contour(window, frame));
-            if let Some(contour) = contour {
-                if contour.contains(point) {
-                    return Some(WindowHit::Opening(window.clone()));
+            if let Some(frame) = self.window_frame_rect(window) {
+                let pose = self.desktop_window_pose(window, frame);
+                if pose.clip.is_some() || self.shell.is_opening(window) {
+                    // The clipped contour owns only its rounded interior. Outside
+                    // an unclipped frame, transformed popups and CSD still count.
+                    if pose.covers(point, |source| {
+                        window
+                            .surface_under(
+                                self.surface_space(window).local(source),
+                                WindowSurfaceType::ALL,
+                            )
+                            .is_some()
+                    }) {
+                        return Some(WindowHit::Opening(window.clone()));
+                    }
+                    continue;
                 }
-                continue;
-            }
-            if self.shell.is_opening(window) || split_transforming {
-                if self.window_frame_rect(window).is_some_and(|frame| {
-                    let pose =
-                        split_pose.unwrap_or_else(|| self.shell.window_presentation(window, frame));
-                    // The rendered group includes popup/subsurface/CSD pixels
-                    // outside the frame. Consume their clicks during motion too;
-                    // otherwise they reach an unrelated window underneath.
-                    pose.target.contains(point)
-                        || pose.source_point(point).is_some_and(|source| {
-                            window
-                                .surface_under(
-                                    self.surface_space(window).local(source),
-                                    WindowSurfaceType::ALL,
-                                )
-                                .is_some()
-                        })
-                }) {
-                    return Some(WindowHit::Opening(window.clone()));
-                }
-                continue;
             }
             let coordinates = self.surface_space(window);
             if let Some((surface, offset)) =

@@ -21,6 +21,7 @@ impl Wake {
 }
 pub fn create(formats: Vec<Format>, wake: Wake) -> Result<(Display<State>, State)> {
     let mut display = Display::new()?;
+    crate::shell::Shell::prepare_photos();
     let (spec, source) = ThemeSpec::from_config();
     tracing::info!(source=%source.describe(),"material palette");
     let (apps, catalog) = match catalog::Catalog::start(config::desktop_dirs(), wake.clone()) {
@@ -66,7 +67,7 @@ pub fn run() -> Result<()> {
         return Ok(());
     }
     if mode == cli::Mode::PrintConfig {
-        print!("{}", config::DEFAULT_CONFIG);
+        print!("{}", config::default_config_reference());
         return Ok(());
     }
     if mode == cli::Mode::CheckConfig {

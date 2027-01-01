@@ -1,6 +1,6 @@
 [package]
 name = "materialand"
-version = "0.10.0"
+version = "0.11.0-rc1"
 edition = "2021"
 description = "A modular Material 3 Wayland compositor for DRM/KMS and nested sessions"
 license = "MIT"
@@ -9,8 +9,13 @@ license = "MIT"
 name = "materialand"
 path = "src/main.rs"
 
+[features]
+# Local nested-session measurements. The installed binary has no recorder.
+inspection = []
+
 [dependencies]
 libc = "0.2"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }
 toml_edit = { version = "0.22", features = ["serde"] }
@@ -29,6 +34,7 @@ smithay = { version = "0.7.0", default-features = false, features = [
 material-colors = { version = "0.4", features = ["image"] }
 tiny-skia = "0.11"
 fontdue = "0.9"
+owned_ttf_parser = { version = "0.25", default-features = false, features = ["std", "opentype-layout"] }
 unicode-segmentation = "1"
 # Only for the `signals` feature (Ctrl-C / SIGTERM handling): the calloop types
 # themselves come through `smithay::reexports::calloop`, so the feature is

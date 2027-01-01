@@ -142,20 +142,32 @@ impl Shell {
         let d = &config::design().statusbar;
         let status = &self.system_status;
         let design = config::design();
-        let panel = (if design.launcher.fullscreen {
-            self.launcher_progress()
+        // The Android drawer sits below the transparent status strip.
+        // Cache its two ink states, independent of fractional sheet progress.
+        let panel = if android_mode() {
+            0.
         } else {
-            0.0
-        })
-        .max(if design.shade.fullscreen {
-            self.quick_settings_progress()
-        } else {
-            0.0
-        })
-        .clamp(0.0, 1.0);
+            (if design.launcher.fullscreen {
+                self.launcher_progress()
+            } else {
+                0.
+            })
+            .max(if shade_reveals() {
+                self.quick_settings_progress()
+            } else {
+                0.
+            })
+            .clamp(0., 1.)
+        };
         let over_scrim = android_mode()
-            && (self.recents_visible || self.quick_settings_progress() > 0.48)
-            && self.launcher_progress() < 0.48;
+            && (self.recents_visible
+                || self.quick_settings_progress() > 0.42
+                || self.launcher_progress() > 0.42);
+        let theme = &if !over_scrim && panel < 0.5 && android_mode() {
+            self.wallpaper_foreground(*theme)
+        } else {
+            *theme
+        };
         let chip = self.focus_chip(w);
         let seconds = self.home.timer.remaining();
         let minutes = seconds.div_ceil(60);
@@ -204,7 +216,7 @@ impl Shell {
             d.height,
             0.0,
             if over_scrim {
-                Theme::with_alpha(theme.scrim, 0.12)
+                Theme::with_alpha(theme.scrim, 0.0)
             } else {
                 Theme::with_alpha(theme.surface_container_low, d.background_alpha.max(panel))
             },
@@ -305,44 +317,110 @@ impl Shell {
             }
         }
         let r = statusbar_button(w, StatusAction::Shade);
-        let (icon, percent) = status
+        if let Some(b) = status
             .battery
             .as_ref()
-            .map(|b| {
-                (
-                    if b.charging {
-                        "battery_charging_full"
-                    } else if b.percent <= 15 {
-                        "battery_alert"
-                    } else {
-                        "battery_full"
-                    },
-                    format!("{}%", b.percent),
-                )
-            })
-            .unwrap_or(("battery_unknown", "—".into()));
-        let percent = fit_text(
-            fonts,
-            text_style,
-            &percent,
-            (r.w - d.icon_size - 4.0).max(1.0),
-        );
-        let width = fonts.text_width_styled(text_style, &percent);
-        fonts.draw_text_centered(
-            &mut s,
-            (r.right() - width / 2.0, r.h / 2.0),
-            text_style,
-            &percent,
-            theme.on_surface,
-        );
-        fonts.draw_icon_centered(
-            &mut s,
-            r.right() - width - 4.0 - d.icon_size / 2.0,
-            r.h / 2.0,
-            icon,
-            d.icon_size,
-            theme.on_surface,
-        );
+            .filter(|_| android_mode() && r.w >= 48.)
+        {
+            // Android 16 uses a horizontal battery with the number in the
+            // silhouette. Clip the two text colors at the *actual* level.
+            let height = (d.height - 6.).clamp(12., 20.);
+            let width = (if b.charging { 50_f32 } else { 42. }).min(r.w - 4.);
+            let x = (r.right() - width - 3.).round();
+            let y = ((d.height - height) / 2.).round();
+            let ink = if b.percent <= 15 && !b.charging {
+                theme.error
+            } else {
+                theme.on_surface
+            };
+            let reverse = if over_scrim {
+                Color::BLACK
+            } else {
+                theme.surface
+            };
+            let mut cell = Surface::new(width.ceil() as u32, height.ceil() as u32);
+            let mut fill = Surface::new(width.ceil() as u32, height.ceil() as u32);
+            let digits = b.percent.to_string();
+            for (layer, bg, fg) in [
+                (&mut cell, Theme::with_alpha(reverse, 0.65), ink),
+                (&mut fill, ink, reverse),
+            ] {
+                layer.fill_round_rect(0., 0., width, height, 5., bg);
+                let label = TextStyle {
+                    size: height * 0.70,
+                    line_height: height,
+                    kind: crate::graphics::text::FontKind::Bold,
+                    tracking: 0.,
+                };
+                let offset = if b.charging { 6. } else { 0. };
+                fonts.draw_text_centered(
+                    layer,
+                    (width * 0.5 + offset, height * 0.5),
+                    label,
+                    &digits,
+                    fg,
+                );
+                if b.charging {
+                    fonts.draw_icon_centered(layer, 9., height / 2., "bolt", 16., fg);
+                }
+            }
+            let level = (width * f32::from(b.percent.min(100)) / 100.).round() as usize;
+            for (back, front) in cell
+                .data_mut()
+                .chunks_exact_mut(width.ceil() as usize * 4)
+                .zip(fill.pixmap.data().chunks_exact(width.ceil() as usize * 4))
+            {
+                back[..4 * level].copy_from_slice(&front[..4 * level]);
+            }
+            s.blit(&cell, SkTransform::from_translate(x, y), 1., None);
+            s.fill_round_rect(
+                x + width + 1.,
+                y + height * 0.28,
+                2.,
+                height * 0.44,
+                1.,
+                ink,
+            );
+        } else {
+            let (icon, percent) = status
+                .battery
+                .as_ref()
+                .map(|b| {
+                    (
+                        if b.charging {
+                            "battery_charging_full"
+                        } else if b.percent <= 15 {
+                            "battery_alert"
+                        } else {
+                            "battery_full"
+                        },
+                        format!("{}%", b.percent),
+                    )
+                })
+                .unwrap_or(("battery_unknown", "—".into()));
+            let percent = fit_text(
+                fonts,
+                text_style,
+                &percent,
+                (r.w - d.icon_size - 4.0).max(1.0),
+            );
+            let width = fonts.text_width_styled(text_style, &percent);
+            fonts.draw_text_centered(
+                &mut s,
+                (r.right() - width / 2.0, r.h / 2.0),
+                text_style,
+                &percent,
+                theme.on_surface,
+            );
+            fonts.draw_icon_centered(
+                &mut s,
+                r.right() - width - 4.0 - d.icon_size / 2.0,
+                r.h / 2.0,
+                icon,
+                d.icon_size,
+                theme.on_surface,
+            );
+        }
         let buffer = s.to_memory_buffer();
         self.statusbar_cache.store(CachedLayer {
             key,

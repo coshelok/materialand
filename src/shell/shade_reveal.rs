@@ -24,15 +24,19 @@ fn phase(progress: f32, delay: f32) -> f32 {
 }
 impl Shell {
     fn reveal_bands(&self, w: f32, h: f32, column: bool) -> Vec<Band> {
+        self.bands_for_page(w, h, column, self.appearance_page, self.shade_scroll)
+    }
+
+    fn bands_for_page(&self, w: f32, h: f32, column: bool, style: bool, scroll: f32) -> Vec<Band> {
         let d = config::design();
         let rect = quick_settings_rect(w, h);
         let notifications = column || (self.notifications_open && !shade_split(w));
-        let main = !notifications && self.connection_page.is_none() && !self.appearance_page;
+        let main = !notifications && self.connection_page.is_none() && !style;
         let header = if notifications {
             notification_top(w)
         } else if self.connection_page.is_some() {
             connection_content_top() + 48.0
-        } else if self.appearance_page {
+        } else if style {
             palette_top(rect.w)
         } else {
             controls_header(rect, false)
@@ -62,7 +66,7 @@ impl Shell {
             let scroll = if column {
                 self.notice_scroll.value()
             } else {
-                self.shade_scroll
+                scroll
             };
             let footer = (rect.h - super::notifications::notification_footer_height()).max(header);
             let delay = if column { 0.26 } else { 0.16 };
@@ -107,16 +111,18 @@ impl Shell {
             // Keep each pair of switches and each row of tools intact, even
             // when sliders and controls scroll together on a short screen.
             let mut start = header;
-            let gap = d.quick_settings.tile_gap;
+            let gap = d.quick_settings.tile_gap.min(rect.w * 0.08);
             let mut row = 0;
             let mut last_top = -1.;
-            for index in 0..8 {
-                let tile = tile_slot(rect, index);
+            for tile in android_tile_slots(rect)
+                .into_iter()
+                .take(d.android.tiles.len() + 1)
+            {
                 if tile.y == last_top {
                     continue;
                 }
                 last_top = tile.y;
-                let top = (tile.y - rect.y - self.shade_scroll - gap / 2.).clamp(header, rect.h);
+                let top = (tile.y - rect.y - scroll - gap / 2.).clamp(header, rect.h);
                 if top > start {
                     bands.push(Band {
                         y: start,
@@ -138,7 +144,7 @@ impl Shell {
         }
         let stride = if self.connection_page.is_some() {
             d.power.row_height
-        } else if self.appearance_page {
+        } else if style {
             d.quick_settings.chip_height + d.quick_settings.chip_gap
         } else {
             shade_style_button(rect).h + d.quick_settings.tile_gap
@@ -147,7 +153,7 @@ impl Shell {
         let scroll = if column {
             self.notice_scroll.value()
         } else {
-            self.shade_scroll
+            scroll
         }
         .max(0.0);
         let mut y = header;
@@ -166,7 +172,7 @@ impl Shell {
     }
 
     pub fn shade_visible_contains(&self, w: f32, h: f32, point: Point<f64, Logical>) -> bool {
-        if tablet_mode() && config::design().shade.fullscreen {
+        if shade_reveals() {
             [false, true]
                 .into_iter()
                 .filter(|right| !right || shade_split(w))
@@ -197,13 +203,16 @@ impl Shell {
         if !self.shade_visible_contains(w, h, point) {
             return None;
         }
-        if !tablet_mode() || !config::design().shade.fullscreen {
+        if !shade_reveals() {
             return Some(
                 self.quick_settings_placement(w, h, self.quick_settings_progress())
                     .unmap(point),
             );
         }
         let column = shade_split(w) && point.x >= f64::from(notification_panel(w, h).x);
+        if !column && !self.style_accepts_point(w, h, point) {
+            return None;
+        }
         let y = point.y as f32 - quick_settings_rect(w, h).y;
         let progress = self.quick_settings_progress();
         self.reveal_bands(w, h, column)
@@ -240,8 +249,10 @@ impl Shell {
                 buffer,
             });
         }
+        // Swipe offsets live inside the shade transform. Apply them even if
+        // the panel spring is still landing or the pointer changes direction.
+        self.slide_notice(frame, w, h, theme.cache_key());
         if progress == 1.0 {
-            self.slide_notice(frame, w, h);
             return;
         }
         let mut pieces = std::mem::take(&mut frame.pieces).into_iter();
@@ -250,16 +261,28 @@ impl Shell {
         }
         let rect = quick_settings_rect(w, h);
         let mut painted = [false; 2];
-        let left_bands = self.reveal_bands(w, h, false);
+        // Each page keeps its own row boundaries even if the user
+        // changes direction while the parent shade is still moving.
+        let transition = self.style_reveal(w, h);
+        let left_bands = if let Some(reveal) = &transition {
+            self.bands_for_page(w, h, false, false, reveal.root_scroll)
+        } else {
+            self.reveal_bands(w, h, false)
+        };
+        let style_bands =
+            transition.map(|reveal| self.bands_for_page(w, h, false, true, reveal.style_scroll));
         let right_bands = shade_split(w).then(|| self.reveal_bands(w, h, true));
-        for (layer, _) in pieces {
+        for (layer, opacity) in pieces {
             let column = shade_split(w) && layer.loc.x >= f64::from(notification_panel(w, h).x);
             let contour = shade_contour(w, h, progress, column);
             let clip = Some(RoundedClip {
                 rect: contour,
                 radius: sheet_radius(),
             });
-            if (android_mode() || !shade_split(w)) && !painted[usize::from(column)] {
+            if (android_mode() || !shade_split(w))
+                && !(column && self.empty_notice_column())
+                && !painted[usize::from(column)]
+            {
                 frame.pieces.push((
                     LayerFrame {
                         rounded: clip,
@@ -274,17 +297,31 @@ impl Shell {
                 ));
                 painted[usize::from(column)] = true;
             }
-            let source = layer.source.unwrap();
-            let top = layer.loc.y as f32;
-            let bands = if column {
-                right_bands.as_ref().unwrap()
+            // The common contour above already fills the background under
+            // translated cards. Only textured crops need band transforms.
+            let Some(source) = layer.source else { continue };
+            // The Style reveal can still be active while the shade itself
+            // is expanding or being dismissed. Retain the inner contour and
+            // bound it by the visible portion of the parent sheet.
+            let (clip, bands) = if column {
+                (clip, right_bands.as_ref().unwrap())
+            } else if let Some((inner, bands)) = layer
+                .rounded
+                .filter(|inner| inner.rect != rect)
+                .zip(style_bands.as_ref())
+            {
+                let Some(inner) = style_motion::visible_clip(inner, contour) else {
+                    continue;
+                };
+                (Some(inner), bands)
             } else {
-                &left_bands
+                (clip, &left_bands)
             };
+            let top = layer.loc.y as f32;
             for band in bands {
                 let start = top.max(rect.y + band.y);
                 let end = (top + source.h).min(rect.y + band.end);
-                let alpha = phase(progress, band.delay);
+                let alpha = opacity * phase(progress, band.delay);
                 if end <= start || alpha <= 0.001 {
                     continue;
                 }
@@ -309,89 +346,6 @@ impl Shell {
                     alpha,
                 ));
             }
-        }
-    }
-}
-
-impl Shell {
-    /// Crop the held row out of the cached column, move it horizontally
-    /// above the card surface and leave all other rows in place. No per-drag
-    /// raster, including when a card is partly scrolled beneath a fixed bar.
-    fn slide_notice(&self, frame: &mut OverlayFrame, w: f32, h: f32) {
-        let Some((id, revision, delta)) = self.notice_drag else {
-            return;
-        };
-        let split = shade_split(w);
-        if (!self.notifications_open && !split) || self.notifications.revision != revision {
-            return;
-        }
-        let panel = notification_panel(w, h);
-        let top = panel.y + notification_top(w);
-        let bottom = panel.bottom() - super::notifications::notification_footer_height();
-        let scroll = if split {
-            self.notice_scroll.value()
-        } else {
-            self.shade_scroll
-        };
-        let mut y = top + self.media_height() - scroll;
-        let mut row = None;
-        for notice in self.notifications.items.iter().rev() {
-            let stride = super::notifications::stride(notice.actions.len());
-            if id == notice.id {
-                row = Some((y.max(top), (y + stride).min(bottom)));
-                break;
-            }
-            y += stride;
-        }
-        let Some((start, end)) = row.filter(|(a, b)| b - a >= 1.) else {
-            return;
-        };
-        let dx = delta.round().clamp(-panel.w, panel.w);
-        let Some(index) = frame.pieces.iter().position(|(layer, _)| {
-            (layer.loc.x as f32 - panel.x).abs() < 0.5
-                && (layer.loc.y as f32 - top).abs() < 0.5
-                && layer.source.is_some()
-        }) else {
-            return;
-        };
-        let (body, alpha) = frame.pieces.remove(index);
-        let source = body.source.unwrap();
-        for (from, to, offset) in [(top, start, 0.), (start, end, dx), (end, bottom, 0.)] {
-            let height = to - from;
-            if height < 1. {
-                continue;
-            }
-            if offset != 0. {
-                frame.pieces.push((
-                    LayerFrame {
-                        rounded: body.rounded,
-                        buffer: self.shade_surface.as_ref().unwrap().buffer.clone(),
-                        loc: (f64::from(panel.x), f64::from(from)).into(),
-                        source: None,
-                        size: Some((panel.w.round() as i32, height.round() as i32).into()),
-                    },
-                    alpha,
-                ));
-            }
-            let width = source.w - offset.abs();
-            if width < 1. {
-                continue;
-            }
-            frame.pieces.push((
-                LayerFrame {
-                    rounded: body.rounded,
-                    buffer: body.buffer.clone(),
-                    source: Some(RectF {
-                        x: source.x + (-offset).max(0.),
-                        y: source.y + from - top,
-                        w: width,
-                        h: height,
-                    }),
-                    loc: (f64::from(panel.x + offset.max(0.)), f64::from(from)).into(),
-                    size: Some((width.round() as i32, height.round() as i32).into()),
-                },
-                alpha * (1. - offset.abs() / panel.w),
-            ));
         }
     }
 }

@@ -1,6 +1,6 @@
 //! Mode placement belongs to the buffer commit acknowledging its configure.
 use super::*;
-use crate::shell::RectF;
+use crate::shell::{RectF, RoundedClip, WindowPose};
 
 #[derive(Clone, Copy)]
 pub struct ModePlacement {
@@ -11,14 +11,28 @@ pub struct ModePlacement {
     pub alpha: f32,
 }
 impl State {
+    /// One desktop endpoint for drawing, hit testing and the live Recents transform.
+    /// The cover rectangle can extend well outside the visible split/resize contour.
+    pub fn desktop_window_pose(&self, window: &Window, frame: RectF) -> WindowPose {
+        let mut pose = self
+            .mode_window_pose(window, frame)
+            .or_else(|| self.split_pose(window, frame))
+            .unwrap_or_else(|| self.shell.window_presentation(window, frame));
+        if let Some(rect) = self.window_transition_contour(window, frame) {
+            let radius = WindowPose::transition_radius(frame, rect);
+            pose.clip = Some(RoundedClip { rect, radius });
+        }
+        pose
+    }
     pub(super) fn mode_transition_origin(&self, window: &Window) -> Option<RectF> {
         self.shell
             .window_geometry_contour(window)
             .or_else(|| self.windows.pending_mode.get(window).map(|p| p.from))
             .or_else(|| {
                 self.window_frame_rect(window).map(|frame| {
-                    self.split_contour(window)
-                        .unwrap_or_else(|| self.shell.window_presentation(window, frame).target)
+                    self.split_contour(window).unwrap_or_else(|| {
+                        self.shell.window_presentation(window, frame).visible_rect()
+                    })
                 })
             })
     }
@@ -109,8 +123,9 @@ impl State {
             .space
             .map_element(window.clone(), pending.location, false);
         if let Some(target) = self.window_frame_rect(window) {
-            if self.overview.visible() || self.interaction.window() == Some(window) {
-                // Recents or a live drag already owns the window's trajectory.
+            if self.interaction.window() == Some(window) {
+                // A live drag already owns the window's trajectory. Recents
+                // instead follows the desktop endpoint, even during reversal.
                 self.shell.clear_window_geometry(window);
             } else {
                 self.shell

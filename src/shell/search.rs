@@ -243,17 +243,42 @@ impl Shell {
         self.clamp_launcher_scroll(w, h);
     }
 
+    /// The packaged AIMP entry and its older local override can coexist.
+    /// Hide only this known alias; both IDs remain available for saved pins.
+    fn visible_app(&self, app: &AppEntry) -> bool {
+        if app.desktop_id.as_deref() != Some("ru.aimp.app.desktop") {
+            return true;
+        }
+        !self.apps.iter().any(|other| {
+            other.desktop_id.as_deref() == Some("aimp.desktop")
+                && other.name == app.name
+                && other.terminal == app.terminal
+                && matches!(other.icon.as_str(), "aimp" | "ru.aimp.app")
+        })
+    }
+
     pub fn search_results(&self) -> Rc<[SearchItem]> {
         self.filtered
             .get_or_init(|| {
                 let query = self.launcher_query.trim().to_lowercase();
                 let scope = self.scope();
                 if self.grid_visible() {
-                    return (0..self.apps.len()).map(SearchItem::App).collect();
+                    return self
+                        .apps
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, app)| self.visible_app(app))
+                        .map(|(i, _)| SearchItem::App(i))
+                        .collect();
                 }
                 let mut out = Vec::new();
                 if matches!(scope, Scope::All | Scope::Apps) {
-                    for (i, a) in self.apps.iter().enumerate() {
+                    for (i, a) in self
+                        .apps
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, app)| self.visible_app(app))
+                    {
                         if let Some(score) = rank(&a.name, &query, a.search_terms.iter()) {
                             out.push((score, SearchItem::App(i)));
                         }

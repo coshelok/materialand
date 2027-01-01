@@ -6,10 +6,13 @@ use crate::{
 };
 mod card_motion;
 mod carousel;
+mod presentation;
 use super::split::Side;
 use card_motion::CardMotion;
 pub(crate) use carousel::Carousel;
 use carousel::Drag;
+#[cfg(test)]
+pub(crate) use presentation::{card_pose, interpolate_frame};
 #[derive(Clone)]
 pub struct SplitChoice {
     pub window: Window,
@@ -18,8 +21,13 @@ pub struct SplitChoice {
 #[derive(Clone)]
 pub struct OverviewItem {
     pub window: Window,
-    /// The presented frame at entry, before cancelling any window entrance.
+    /// Reference aspect and dismissal bounds from the first frame of this session.
     pub origin: WindowPose,
+    /// Keep the label width stable while the controls fade out.
+    pub(crate) minimized: bool,
+    /// Keep a departing window above the stack through the entire handoff.
+    departing: bool,
+    home_exit: Option<presentation::HomeExit>,
     motion: CardMotion,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,6 +69,7 @@ pub struct Overview {
     pub drag_y: f32,
     drag_base: f32,
     drag: Drag,
+    pan_velocity: card_motion::DragVelocity,
     progress: Spring,
     position: Spring,
     grid_page: Spring,
@@ -81,6 +90,7 @@ impl Default for Overview {
             drag_y: 0.0,
             drag_base: 0.0,
             drag: Drag::Tap,
+            pan_velocity: card_motion::DragVelocity::default(),
             progress: Spring::at(
                 0.0,
                 config::design().overview.transition_stiffness,
@@ -93,7 +103,21 @@ impl Default for Overview {
     }
 }
 impl Overview {
-    fn retarget_progress(&mut self, open: bool) {
+    pub(crate) fn retune_motion(&mut self) {
+        let d = &config::design().overview;
+        let mut transition = self.progress;
+        transition.set_panel_target(self.open, d.transition_stiffness, d.transition_damping);
+        self.progress.retune(transition);
+        let row = card_motion::row_spring(0.);
+        self.position.retune(row);
+        self.grid_page.retune(row);
+        let dismiss = Spring::at(0., d.dismiss_stiffness, d.dismiss_damping);
+        for item in &mut self.items {
+            item.motion.retune(row, dismiss);
+        }
+    }
+
+    pub(crate) fn retarget_progress(&mut self, open: bool) {
         let d = &config::design().overview;
         self.progress
             .set_panel_target(open, d.transition_stiffness, d.transition_damping);
@@ -219,40 +243,6 @@ impl Overview {
             h: height * scale,
         }
     }
-    pub fn hit(&self, w: f32, h: f32, pos: Point<f64, Logical>) -> Option<OverviewHit> {
-        if shell::android_mode() {
-            return self.carousel_hit(w, h, pos);
-        }
-        (0..self.items.len()).rev().find_map(|index| {
-            if self.items[index].motion.dismissing() {
-                return None;
-            }
-            let r = self.card(w, h, index);
-            let scale = r.w / self.card_size(w, h).0.max(1.0);
-            let full = RectF {
-                y: r.y - config::design().overview.app_header_height * scale,
-                h: r.h
-                    + (config::design().overview.footer_height
-                        + config::design().overview.app_header_height)
-                        * scale,
-                ..r
-            };
-            if !full.contains(pos) {
-                return None;
-            }
-            let action = if pos.y as f32 >= r.bottom() {
-                let local = (
-                    (pos.x - f64::from(r.x)) / f64::from(scale),
-                    (pos.y - f64::from(r.bottom())) / f64::from(scale),
-                )
-                    .into();
-                footer_action(self.card_size(w, h).0, local)
-            } else {
-                OverviewAction::Select
-            };
-            Some(OverviewHit { index, action })
-        })
-    }
     pub fn grid_layout(w: f32, h: f32) -> bool {
         let d = &config::design().overview;
         !shell::android_mode()
@@ -367,7 +357,11 @@ impl Overview {
         }
         let mut active =
             self.progress.step_panel(dt) | self.position.step(dt) | self.grid_page.step(dt);
+        let arrived = self.open && self.progress.value() >= 1.;
         for item in &mut self.items {
+            if arrived {
+                item.home_exit = None;
+            }
             active |= item.motion.tick(dt, self.reduced);
         }
         self.relayout(self.reduced);
@@ -462,7 +456,6 @@ impl State {
         }
     }
     pub fn open_overview(&mut self) {
-        self.shell.clear_departures();
         crate::input::prepare_shell_overlay(self);
         self.overview.cancel_press(self.shell.reduce_motion);
         self.overview.scroll_accum = 0.0;
@@ -475,13 +468,27 @@ impl State {
         self.shell.set_brightness_open(false);
         self.shell.set_power_open(false);
         self.overview.notice = None;
-        if !self.overview.visible() {
+        let reopening = self.overview.visible();
+        if !reopening {
             self.overview.items.clear();
         }
         self.overview.open = true;
         self.overview.pending_split = None;
         self.sync_overview();
-        self.shell.clear_geometry_transitions();
+        self.overview.retarget_progress(true);
+        if self.shell.reduce_motion {
+            self.overview.progress.finish();
+        }
+        // Preserve the camera and its velocity when reversing an exit.
+        if reopening {
+            let progress = self.overview.progress();
+            for item in &mut self.overview.items {
+                if let Some(exit) = &mut item.home_exit {
+                    exit.reopen(progress);
+                }
+            }
+            return;
+        }
         let focused = self.windows.focused.as_ref();
         self.overview.selected = self
             .overview
@@ -499,10 +506,6 @@ impl State {
         self.overview
             .grid_page
             .snap((slot / (d.grid_columns * d.grid_rows) as f32).floor());
-        self.overview.retarget_progress(true);
-        if self.shell.reduce_motion {
-            self.overview.progress.finish();
-        }
     }
     pub fn sync_overview(&mut self) {
         use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State as XdgState;
@@ -563,11 +566,7 @@ impl State {
                 continue;
             }
             let frame = self.overview_frame(&window);
-            let origin = self
-                .mode_window_pose(&window, frame)
-                .or_else(|| self.split_pose(&window, frame))
-                .unwrap_or_else(|| self.shell.window_presentation(&window, frame));
-            self.shell.cancel_window_open(&window);
+            let origin = self.desktop_window_pose(&window, frame);
             let slot = self
                 .overview
                 .items
@@ -575,10 +574,20 @@ impl State {
                 .filter(|i| i.motion.occupies_slot())
                 .count() as f32;
             self.overview.items.push(OverviewItem {
+                minimized: self.window_props(&window).minimized,
+                departing: self.shell.departure_pose(&window).is_some(),
+                home_exit: None,
                 window,
                 origin,
                 motion: CardMotion::new(slot),
             });
+        }
+        if self.overview.open {
+            for item in &mut self.overview.items {
+                if let Some(props) = self.windows.props.get(&item.window) {
+                    item.minimized = props.minimized;
+                }
+            }
         }
         if let Some(index) = self
             .overview
@@ -698,8 +707,12 @@ impl State {
                 if self.window_props(&item.window).minimized {
                     let serial = self.next_serial();
                     self.restore_window(&item.window, serial);
+                    // A partial reveal still depends on the desktop endpoint.
+                    // Restore reverses its departure or starts with zero alpha.
+                    if self.overview.progress.target() == 1. && self.overview.progress.settled() {
+                        self.shell.cancel_window_open(&item.window);
+                    }
                 }
-                self.shell.cancel_window_open(&item.window);
                 self.windows.space.raise_element(&item.window, false);
                 let serial = self.next_serial();
                 self.focus_window(Some(item.window.clone()), serial);

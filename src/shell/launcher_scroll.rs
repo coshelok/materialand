@@ -29,7 +29,11 @@ impl Shell {
             .retain(|key, _| !matches!(key, PressKey::Launcher(_)));
     }
     pub fn reset_launcher_scroll(&mut self) {
-        self.search_rows.clear();
+        // Typing and switching scopes also reset the scroll position. Keep
+        // reusable rows until the drawer has actually left the screen.
+        if !self.launcher_open && self.launcher_progress() == 0. {
+            self.search_rows.clear();
+        }
         self.launcher_selection = None;
         self.launcher_scroll.snap(0.0);
         self.launcher_scroll_target = 0.0;

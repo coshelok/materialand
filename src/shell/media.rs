@@ -82,6 +82,12 @@ impl Shell {
         if pos.y < f64::from(panel.y + top) || pos.y >= f64::from(panel.bottom() - footer) {
             return None;
         }
+        let mut pos = pos;
+        if notifications {
+            if let Some(gap) = self.notice_gap(w, h) {
+                pos.y = f64::from(gap.unmap(pos.y as f32)?);
+            }
+        }
         let rect = self.player_rect(panel, top, scroll);
         if !rect.contains(pos) {
             return None;

@@ -44,8 +44,40 @@ pub(super) fn validate(d: &Design, doc: &DocumentMut) -> io::Result<()> {
     let dock = &d.smart_dock;
     let mut tiles = std::collections::HashSet::new();
     require(
-        !dock.tiles.is_empty() && dock.tiles.iter().all(|tile| tiles.insert(tile)),
-        "smart_dock.tiles needs at least one tile and no duplicates",
+        !dock.tiles.is_empty()
+            && dock.tiles.iter().all(|tile| {
+                !matches!(
+                    tile,
+                    QuickAction::DarkMode | QuickAction::Quiet | QuickAction::ReduceMotion
+                ) && tiles.insert(tile)
+            }),
+        "smart_dock.tiles needs a nonempty list of distinct Smart Dock controls",
+    )?;
+    tiles.clear();
+    require(
+        !d.android.tiles.is_empty()
+            && d.android.tiles.iter().all(|tile| {
+                !matches!(tile, QuickAction::Settings | QuickAction::Brightness)
+                    && tiles.insert(tile)
+            }),
+        "android.tiles needs a nonempty list of distinct Android controls",
+    )?;
+    tiles.clear();
+    require(
+        d.android.compact_tiles.iter().all(|tile| {
+            matches!(
+                tile,
+                QuickAction::DarkMode
+                    | QuickAction::NightLight
+                    | QuickAction::Quiet
+                    | QuickAction::ReduceMotion
+            ) && tiles.insert(tile)
+        }),
+        "android.compact_tiles accepts dark_mode, night_light, quiet and reduce_motion once each",
+    )?;
+    require(
+        (1..=3).contains(&d.android.tile_columns),
+        "android.tile_columns must be in 1..=3",
     )?;
     let mut items = std::collections::HashSet::new();
     require(
@@ -120,8 +152,19 @@ pub(super) fn validate(d: &Design, doc: &DocumentMut) -> io::Result<()> {
         "android.clock must be digital or analog",
     )?;
     require(
-        matches!(d.android.wallpaper.as_str(), "horizon" | "bloom" | "tonal"),
-        "android.wallpaper must be horizon, bloom or tonal",
+        matches!(
+            d.android.wallpaper.as_str(),
+            "horizon" | "bloom" | "tonal" | "image"
+        ),
+        "android.wallpaper must be horizon, bloom, tonal or image",
+    )?;
+    require(
+        matches!(
+            d.appearance.wallpaper_mode.as_str(),
+            "fill" | "fit" | "center"
+        ) && (0.0..=1.0).contains(&d.appearance.wallpaper_x)
+            && (0.0..=1.0).contains(&d.appearance.wallpaper_y),
+        "wallpaper_mode must be fill, fit or center and anchors must be within 0..1",
     )?;
     require(
         matches!(d.android.language.as_str(), "auto" | "en" | "ru"),
@@ -172,6 +215,26 @@ pub(super) fn validate(d: &Design, doc: &DocumentMut) -> io::Result<()> {
         d.shade.clock_line_height >= d.shade.clock_size,
         "shade.clock_line_height must cover clock_size",
     )?;
+    require(
+        matches!(
+            d.apps.icon_shape.as_str(),
+            "circle" | "rounded_square" | "squircle"
+        ),
+        "unsupported apps.icon_shape",
+    )?;
+    require(
+        matches!(d.home.clock_side.as_str(), "left" | "right"),
+        "home.clock_side must be left or right",
+    )?;
+    require(
+        matches!(d.fonts.family.as_str(), "auto" | "google_sans" | "roboto")
+            && matches!(d.fonts.symbols.as_str(), "auto" | "rounded" | "classic"),
+        "unknown shell font family or symbol set",
+    )?;
+    require(
+        (0.85..=1.25).contains(&d.fonts.scale) && (12.0..=22.0).contains(&d.apps.label_size),
+        "fonts.scale must be 0.85–1.25 and apps.label_size must be 12–22",
+    )?;
     numbers(doc.as_item(), "")?;
     require(
         d.dock.icon_size <= d.dock.height,
@@ -197,10 +260,6 @@ pub(super) fn validate(d: &Design, doc: &DocumentMut) -> io::Result<()> {
         d.apps.medallion_radius <= d.apps.icon_center_y
             && 2.0 * d.apps.medallion_radius <= d.launcher.tile_size,
         "app medallion must fit its tile",
-    )?;
-    require(
-        d.home.cell_height >= d.home.tile_height,
-        "home.cell_height must cover tile_height",
     )?;
     require(
         d.switch.handle_off_radius <= d.switch.height / 2.0
@@ -296,7 +355,11 @@ fn numbers(item: &Item, path: &str) -> io::Result<()> {
             || (path.starts_with(".overview.")
                 && (path.ends_with("_stiffness") || path.ends_with("_damping")))
         {
-            if path.ends_with("_damping") {
+            if path.ends_with("speed") {
+                (0.5, 2.0)
+            } else if path.ends_with(".bounce") {
+                (0.0, 1.5)
+            } else if path.ends_with("_damping") {
                 (0.3, 2.0)
             } else if path.ends_with("_stiffness") {
                 (1.0, 4000.0)
@@ -337,7 +400,15 @@ fn numbers(item: &Item, path: &str) -> io::Result<()> {
             return Err(invalid(format!("{path} must be at least 1")));
         }
     } else if let Some(array) = item.as_array() {
-        if path.ends_with("_icons") || matches!(path, ".smart_dock.tray" | ".smart_dock.tiles") {
+        if path.ends_with("_icons")
+            || matches!(
+                path,
+                ".smart_dock.tray"
+                    | ".smart_dock.tiles"
+                    | ".android.tiles"
+                    | ".android.compact_tiles"
+            )
+        {
             return Ok(());
         }
         for value in array {

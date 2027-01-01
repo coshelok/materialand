@@ -1,3 +1,26 @@
+# Materialand 0.11.0-rc1
+
+Pixel-inspired desktop refresh — release candidate. Not a stable release.
+
+- Refreshed Home, adaptive artwork, Google Sans typography, Material Symbols
+  Rounded and original Bloom wallpapers.
+- Reworked quick settings, notifications, style and app-drawer surfaces, with
+  more continuous gestures, motion and window transitions.
+- Editable Home widget board, custom widget definitions and updated settings.
+- Fixed stale dock/search geometry on resize, duplicate AIMP catalog entries,
+  identical Telegram/Discord fallback icons, wallpaper label contrast and
+  alphabet-index legibility.
+- Retained legacy layouts and existing shortcuts.
+
+The preceding build passed 405 automated tests (47 ignored). The release
+candidate remains experimental. Direct DRM startup, physical gestures,
+hardware compatibility, full live window behavior and animation performance
+still need verification. XWayland and multi-monitor support are not implemented.
+
+[Installation](INSTALLATION.md) · [Controls](USAGE.md) · [Validation](VALIDATION.md)
+
+---
+
 # MateriaLand 0.10.0
 
 Android Workspace Update. This release refines the Android desktop introduced

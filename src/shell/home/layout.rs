@@ -1,6 +1,20 @@
 //! Full-output workspace geometry with every cell available for shortcuts.
 use super::workspace::Cell;
 use super::*;
+
+/// Margins constrain resting cells. During a swipe the moving page travels
+/// through those margins, all the way to the physical edge of the display.
+pub(super) fn page_view(area: RectF) -> RectF {
+    if android_mode() {
+        RectF {
+            x: 0.,
+            w: area.w + 2. * area.x,
+            ..area
+        }
+    } else {
+        area
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HomeHit {
     App(usize),
@@ -14,6 +28,7 @@ pub enum HomeHit {
 impl HomeHit {
     pub(crate) fn widget_key(self) -> Option<PressKey> {
         match self {
+            Self::Search if android_mode() => Some(PressKey::Search),
             Self::Focus(_) => Some(PressKey::Timer),
             Self::Player(..) => Some(PressKey::Player),
             _ => None,
@@ -53,7 +68,9 @@ pub fn home_layout(w: f32, h: f32) -> HomeLayout {
         w: (w - 2.0 * margin).max(1.0),
         h: (bottom - top).max(1.0),
     };
-    let footer = if shelf && android_mode() {
+    let footer = if !d.home.show_search {
+        d.home.nav_height + 12.
+    } else if shelf && android_mode() {
         d.dock.height + d.home.nav_height + 22.
     } else if smart_dock() {
         d.home.nav_height + 2.0 * d.home.page_dot_gap
@@ -62,8 +79,10 @@ pub fn home_layout(w: f32, h: f32) -> HomeLayout {
     }
     .min(area.h / 3.0);
     let glance_height: f32 = if android_mode() {
-        if h < 510. || !(d.home.show_clock || d.home.show_date) {
+        if h < 510. {
             0.
+        } else if !(d.home.show_clock || d.home.show_date) {
+            super::cards::standalone_height(&d, area.w, area.h - footer - d.launcher.tile_size)
         } else {
             (area.h * 0.29)
                 .min(268.)
@@ -96,7 +115,9 @@ pub fn home_layout(w: f32, h: f32) -> HomeLayout {
         .clamp(1, d.home.max_columns);
     let rows = ((grid.h / d.home.cell_height.max(d.launcher.tile_size)).floor() as usize)
         .clamp(1, d.home.max_rows);
-    let search_height = if android_mode() {
+    let search_height = if !d.home.show_search {
+        0.
+    } else if android_mode() {
         d.home
             .search_height
             .min((footer - d.home.nav_height).max(0.))
@@ -109,7 +130,14 @@ pub fn home_layout(w: f32, h: f32) -> HomeLayout {
         search_height
     };
     let nav_y = grid.bottom() + (footer - row_height - d.home.nav_height).max(0.0) / 2.0;
-    let search = if shelf {
+    let search = if !d.home.show_search {
+        RectF {
+            x: 0.,
+            y: 0.,
+            w: 0.,
+            h: 0.,
+        }
+    } else if shelf {
         let (left, width, _) = home_shelf_metrics(w);
         RectF {
             x: left,
@@ -167,10 +195,18 @@ impl HomeLayout {
                 || (smart_dock() && self.glance.h >= 110.0))
     }
 
+    pub(super) fn clock_offset(self) -> f32 {
+        if android_mode() && config::design().home.clock_side == "right" {
+            (self.glance.w - 600.).max(0.)
+        } else {
+            0.
+        }
+    }
+
     pub(super) fn clock_geometry(self) -> (f32, f32, f32) {
         if android_mode() {
             let r = (self.glance.h * 0.43).min(110.).min(self.area.w * 0.25);
-            return (r + 10., self.glance.h / 2., r);
+            return (self.clock_offset() + r + 10., self.glance.h / 2., r);
         }
         (
             self.area.w * 0.76,
@@ -194,7 +230,9 @@ impl HomeLayout {
                     || ((cx + r + 8. ..cx + r + 32. + date_width).contains(&x)
                         && (y - cy).abs() <= 25.);
             }
-            return (0. ..date_width + 24.).contains(&x) && (0. ..self.glance.h).contains(&y);
+            return date_width > 0.
+                && (0. ..date_width + 24.).contains(&(x - self.clock_offset()))
+                && (0. ..self.glance.h).contains(&y);
         }
         if config::design().home.show_date
             && (12.0..12.0 + date_width).contains(&x)
@@ -207,6 +245,9 @@ impl HomeLayout {
         self.clock_visible() && dx.hypot(dy) <= Self::face_radius(r, dy.atan2(dx))
     }
 
+    pub(crate) fn page_pitch(self, gap: f32) -> f32 {
+        page_view(self.area).w + gap
+    }
     pub(super) fn tile(&self, cell: Cell, position: f32, offset: f32) -> RectF {
         let d = config::design();
         let cw = self.grid.w / self.columns as f32;
@@ -215,7 +256,7 @@ impl HomeLayout {
             x: self.grid.x
                 + cell.column as f32 * cw
                 + (cw - d.launcher.tile_size) / 2.0
-                + (cell.page as f32 - position) * (self.area.w + d.home.page_gap),
+                + (cell.page as f32 - position) * self.page_pitch(d.home.page_gap),
             y: self.grid.y + cell.row as f32 * ch + (ch - d.launcher.tile_size) / 2.0 + offset,
             w: d.launcher.tile_size,
             h: d.launcher.tile_size,
@@ -223,11 +264,26 @@ impl HomeLayout {
     }
 }
 impl Shell {
+    pub(super) fn first_page_offset(&self, l: HomeLayout) -> f32 {
+        if android_mode() {
+            -self.home_page_position() * l.page_pitch(config::design().home.page_gap)
+        } else {
+            0.
+        }
+    }
     pub fn home_pages(&self, w: f32, h: f32) -> usize {
         self.home
             .cells(home_layout(w, h))
             .values()
             .map(|c| c.page + 1)
+            .chain(
+                self.home
+                    .board
+                    .slots()
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|s| s.page + 1),
+            )
             .max()
             .unwrap_or(1)
     }
@@ -259,6 +315,21 @@ impl Shell {
         }
         rect
     }
+    /// Paint back to front and hit-test in reverse. The pointer overlay
+    /// already owns the dragged icon, so neither pass includes its old cell.
+    pub(super) fn home_icon_order(&self) -> impl DoubleEndedIterator<Item = usize> {
+        let find = |id: &String| self.home.apps.iter().position(|app| app.identity() == *id);
+        let hidden = self.dragged_identity.as_ref().and_then(find);
+        let front = self
+            .home
+            .released
+            .as_ref()
+            .and_then(find)
+            .filter(|i| Some(*i) != hidden);
+        (0..self.home.apps.len())
+            .filter(move |i| Some(*i) != hidden && Some(*i) != front)
+            .chain(front)
+    }
     pub fn home_hit(&self, w: f32, h: f32, point: Point<f64, Logical>) -> Option<HomeHit> {
         if tablet_mode() && !self.home_active {
             return None;
@@ -267,16 +338,41 @@ impl Shell {
         if let Some(hit) = self.widget_hit(layout, point) {
             return Some(hit);
         }
-        if layout.calendar_hit(point, self.home.date_width) {
+        if !self.manual_widgets()
+            && !self.home.remove_target
+            && layout.calendar_hit(
+                (point.x - f64::from(self.first_page_offset(layout)), point.y).into(),
+                self.home.date_width,
+            )
+        {
             return Some(HomeHit::Calendar);
         }
-        if !smart_dock() && layout.search.contains(point) {
+        if !smart_dock()
+            && layout.search.h > 0.
+            && self
+                .home_search_rect(w, h)
+                .contains_rounded(point, layout.search.h / 2.)
+        {
             return Some(HomeHit::Search);
         }
-        if layout.grid.contains(point) {
+        if page_view(layout.grid).contains(point) {
             let cells = self.home.cells(layout);
-            return (0..self.home.apps.len())
-                .find(|i| self.home_tile_in(layout, &cells, *i).contains(point))
+            return self
+                .home_icon_order()
+                .rev()
+                .find(|i| {
+                    let mut tile = self.home_tile_in(layout, &cells, *i);
+                    let d = config::design();
+                    if android_mode()
+                        && d.home.show_labels
+                        && point.y as f32 >= tile.y + d.apps.label_y
+                    {
+                        let width = self.home.caption_width();
+                        tile.x -= (width - tile.w) / 2.;
+                        tile.w = width;
+                    }
+                    tile.contains(point)
+                })
                 .map(HomeHit::App);
         }
         if self.home_pages(w, h) > 1 || self.dragged_identity.is_some() {

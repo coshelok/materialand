@@ -91,10 +91,11 @@ impl ThemeSpec {
     /// Resolve seed extraction once after the central design file is loaded.
     pub fn from_config() -> (Self, SeedSource) {
         let mut spec = Self::default();
-        let appearance = &crate::config::design().appearance;
+        let d = crate::config::design();
+        let appearance = &d.appearance;
         if appearance.seed.is_empty() && !appearance.wallpaper.is_empty() {
             let path = PathBuf::from(&appearance.wallpaper);
-            if let Some(seed) = seed_from_wallpaper(&path) {
+            if let Some(seed) = d.image.as_ref().map(|img| img.seed) {
                 spec.seed = seed;
                 return (spec, SeedSource::Wallpaper(path));
             }

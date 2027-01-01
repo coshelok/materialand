@@ -1,8 +1,9 @@
 //! One immutable design snapshot per session; UI preferences share its TOML file.
 mod compact;
 mod document;
+mod profiles;
 mod settings;
-pub use settings::settings_document;
+pub use settings::{preview_motion, settings_document};
 mod schema;
 mod validation;
 use super::{appearance_path, storage::atomic_write};
@@ -15,6 +16,16 @@ pub const DEFAULT_CONFIG: &str = include_str!("../../../config/default.toml");
 use std::sync::{Arc, RwLock};
 static DESIGN: OnceLock<RwLock<Arc<Design>>> = OnceLock::new();
 static BUILT_IN: OnceLock<Design> = OnceLock::new();
+
+/// Full reference for a fresh Android layout, independent of the host environment.
+pub fn default_config_reference() -> String {
+    profiles::inherited(
+        &toml_edit::DocumentMut::new(),
+        DEFAULT_CONFIG.parse().unwrap(),
+    )
+    .expect("valid Android profile")
+    .to_string()
+}
 
 pub fn built_in_design() -> &'static Design {
     BUILT_IN.get_or_init(|| toml_edit::de::from_str(DEFAULT_CONFIG).expect("valid built-in design"))
@@ -33,9 +44,7 @@ pub fn design() -> Arc<Design> {
                 }
                 #[cfg(not(test))]
                 {
-                    let mut layout = Design::default();
-                    layout.apply_visual_profile();
-                    layout
+                    profiles::android_defaults()
                 }
             }))
         })
@@ -44,8 +53,8 @@ pub fn design() -> Arc<Design> {
         .clone()
 }
 
-pub fn install_design(mut next: Design) {
-    next.apply_visual_profile();
+/// Publish an already resolved snapshot. Style edits clone this snapshot.
+pub fn install_design(next: Design) {
     *DESIGN.get().expect("initialized design").write().unwrap() = Arc::new(next);
     DESIGN_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
@@ -62,203 +71,67 @@ pub fn initialize_design() {
         return;
     };
     let loaded = load_or_create(&path);
-    let mut design = match loaded {
-        Ok(design) => design,
+    let design = match loaded {
+        Ok(mut design) => {
+            if let Err(error) = design.prepare_wallpaper() {
+                tracing::warn!(%error, "cannot load wallpaper, using built-in fallback");
+            }
+            design
+        }
         Err(error) => {
             tracing::warn!(path=%path.display(), %error, "could not load design; using built-in defaults");
-            Design::default()
+            profiles::android_defaults()
         }
     };
-    design.apply_visual_profile();
     if DESIGN.set(RwLock::new(Arc::new(design))).is_err() {
         tracing::warn!("design was already initialized");
     }
 }
 
 impl Design {
-    #[cfg(test)]
-    pub(crate) fn smart_dock_fixture() -> Self {
-        let mut layout = Self::default();
-        layout.navigation.mode = "smart_dock".into();
-        layout
+    fn prepare_wallpaper(&mut self) -> io::Result<()> {
+        if self.android.wallpaper == "image"
+            || (self.appearance.seed.is_empty() && !self.appearance.wallpaper.is_empty())
+        {
+            self.image = Some(Arc::new(crate::theme::WallpaperImage::load(Path::new(
+                &self.appearance.wallpaper,
+            ))?));
+        }
+        Ok(())
     }
 
-    /// A complete tablet stylesheet; legacy full config files otherwise freeze
-    /// every metric at the version that originally generated them. Custom keeps
-    /// those individual overrides. Neither path rewrites the user's file.
-    fn apply_visual_profile(&mut self) {
-        if self.navigation.mode == "android" {
-            // System bars share a single safe area with maximized clients.
-            self.statusbar.height = 36.;
-            self.statusbar.padding = 26.;
-            self.statusbar.font_size = 16.;
-            self.statusbar.clock_width = 56.;
-            self.statusbar.battery_width = 66.;
-            self.statusbar.item_width = 30.;
-            self.statusbar.icon_size = 19.;
-            self.dock.height = 84.;
-            self.dock.margin = if self.android.navigation == "buttons" {
-                60.
-            } else {
-                34.
-            };
-            self.dock.padding = 16.;
-            self.dock.icon_size = 60.;
-            self.dock.glyph_size = 32.;
-            self.dock.gap = 16.;
-            self.home.max_width = 1584.;
-            self.home.max_rows = 3;
-            self.home.max_columns = 8;
-            self.home.top_gap = 24.;
-            self.home.margin_x = 64.;
-            self.home.cell_height = 136.;
-            self.home.footer_height = 120.;
-            self.home.bottom_gap = 18.;
-            self.home.cell_width = 150.;
-            self.home.search_width = 620.;
-            self.home.search_height = 64.;
-            self.launcher.fullscreen = true;
-            self.launcher.width = 1620.;
-            self.launcher.tile_size = 128.;
-            self.launcher.grid_gap = 20.;
-            self.launcher.search_height = 64.;
-            self.launcher.search_inset_y = 22.;
-            self.launcher.search_inset_x = 16.;
-            self.launcher.search_label_x = 64.;
-            self.launcher.search_icon_x = 33.;
-            self.launcher.search_icon_size = 26.;
-            self.launcher.grid_header_height = 96.;
-            self.launcher.grid_padding = 54.;
-            self.launcher.bottom_padding = if self.android.navigation == "buttons" {
-                68.
-            } else {
-                38.
-            };
-            self.launcher.shadow_spread = 0.;
-            self.launcher.shadow_extra_padding = 0.;
-            self.launcher.max_columns = 9;
-            self.apps.icon_center_y = 40.;
-            self.apps.medallion_radius = 34.;
-            self.apps.label_y = 82.;
-            self.apps.glyph_size = 36.;
-            self.overview.card_width = 1180.;
-            self.overview.card_height = 640.;
-            self.overview.card_radius = 32.;
-            self.overview.gap = 28.;
-            self.overview.side_scale = 0.885;
-            self.overview.side_offset = 0.;
-            self.overview.scrim_alpha = 0.57;
-            self.quick_settings.chip_height = 64.;
-            self.shade.fullscreen = true;
-            self.shade.width = 1464.;
-            self.shade.height = 722.;
-            self.shade.margin = 32.;
-            self.shade.wide_threshold = 900.;
-            self.shade.header_button_width = 56.;
-            self.shade.clock_size = 48.;
-            self.shade.clock_line_height = 54.;
-            self.shade.brightness_y = 112.;
-            self.shade.brightness_height = 58.;
-            self.shade.brightness_icon_x = 29.;
-            self.shade.header_height = 260.;
-            self.shade.tile_label_x = 88.;
-            self.quick_settings.padding = 24.;
-            self.quick_settings.title_y = 15.;
-            self.quick_settings.subtitle_y = 74.;
-            self.quick_settings.icon_x = 44.;
-            self.quick_settings.icon_size = 28.;
-            self.quick_settings.tile_height = 120.;
-            self.quick_settings.tile_gap = 14.;
-            return;
-        }
-        if self.navigation.mode == "smart_dock" {
-            self.dock.height = self.smart_dock.height;
-            self.dock.margin = 0.0;
-            self.dock.icon_size = self.smart_dock.icon_size;
-            self.dock.glyph_size = self.smart_dock.icon_size * 0.64;
-            self.dock.padding = 10.0;
-            self.dock.gap = self.smart_dock.gap;
-            self.statusbar.height = self.smart_dock.height;
-            self.statusbar.padding = 6.0;
-            return;
-        }
-        if self.navigation.mode != "tablet" || self.navigation.visual_profile != "pixel_tablet_2025"
-        {
-            return;
-        }
-        let base = built_in_design();
-        self.home = base.home.clone();
-        self.launcher = base.launcher.clone();
-        self.dock = base.dock.clone();
-        let themed_icons = self.apps.themed_icons;
-        self.apps = base.apps.clone();
-        self.apps.themed_icons = themed_icons;
-        self.shade = base.shade.clone();
-        self.quick_settings = base.quick_settings.clone();
-        self.statusbar = base.statusbar.clone();
-        self.calendar = base.calendar.clone();
-        self.app_menu = base.app_menu.clone();
-        self.overview.grid_threshold = base.overview.grid_threshold;
-        self.overview.grid_columns = base.overview.grid_columns;
-        self.overview.grid_rows = base.overview.grid_rows;
-        self.overview.card_radius = base.overview.card_radius;
-        self.overview.app_header_height = base.overview.app_header_height;
-        self.overview.card_width = base.overview.card_width;
-        self.overview.card_height = base.overview.card_height;
-        self.overview.gap = base.overview.gap;
-        self.overview.margin = base.overview.margin;
-        self.overview.header_height = base.overview.header_height;
-        self.overview.footer_height = base.overview.footer_height;
+    #[cfg(test)]
+    pub(crate) fn smart_dock_fixture() -> Self {
+        profiles::fixture("[navigation]\nmode = 'smart_dock'")
+    }
+
+    #[cfg(test)]
+    pub(crate) fn android_fixture(navigation: &str) -> Self {
+        profiles::fixture(&format!("[android]\nnavigation = '{navigation}'"))
     }
 }
 
 fn load_or_create(path: &Path) -> io::Result<Design> {
     let _guard = super::storage::config_lock(path)?;
-    let doc = load_document(path, document::startup_defaults())?;
-    let mut design = parse_document(&doc)?;
-    if path.exists() {
-        let original = fs::read_to_string(path)?;
-        let mut user = original
-            .parse::<toml_edit::DocumentMut>()
-            .map_err(invalid)?;
-        let version = user
-            .get("schema_version")
-            .and_then(|v| v.as_integer())
-            .unwrap_or(1);
-        // Upgrade the old generated profile once. Honor an explicit compact
-        // layout override, a custom profile and any subsequent layout choice.
-        let generated = user
-            .get("navigation")
-            .and_then(|table| table.get("visual_profile"))
-            .and_then(|item| item.as_str())
-            == Some("pixel_tablet_2025");
-        let adopt_android = (version == 1 && design.navigation.mode == "tablet")
-            || (version < 3 && generated && design.navigation.mode == "smart_dock");
-        if version == 1 || adopt_android {
-            let backup = path.with_file_name("config.toml.pre-android");
-            if !backup.exists() {
-                super::storage::atomic_write(&backup, &original)?;
-            }
-            document::migrate_palette(&mut user);
-            document::replace_value(&mut user["schema_version"], toml_edit::value(3));
-            if adopt_android {
-                document::replace_value(
-                    &mut user["navigation"]["mode"],
-                    toml_edit::value("android"),
-                );
-                design.navigation.mode = "android".into();
-            }
-            atomic_write(path, &user.to_string())?;
-            design.schema_version = 3;
-        }
-    }
     if !path.exists() {
+        let doc = document::initial_document(path, document::startup_defaults())?;
+        let design = profiles::resolve(&doc, document::startup_defaults())?.1;
         atomic_write(path, &doc.to_string())?;
+        return Ok(design);
+    }
+    let original = fs::read_to_string(path)?;
+    let mut doc = original
+        .parse::<toml_edit::DocumentMut>()
+        .map_err(invalid)?;
+    let migration = profiles::Migration::prepare(&mut doc);
+    let design = profiles::resolve(&doc, document::startup_defaults())?.1;
+    if migration.needed() {
+        migration.save(path, &original, &doc)?;
     }
     Ok(design)
 }
 
-/// Create a complete commented file without acquiring a display or a seat.
+/// Create an annotated file without acquiring a display or a seat.
 pub fn initialize_file() -> io::Result<()> {
     let path = appearance_path().ok_or_else(|| io::Error::other("no configuration directory"))?;
     load_or_create(&path)?;

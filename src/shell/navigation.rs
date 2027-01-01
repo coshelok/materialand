@@ -63,6 +63,10 @@ pub fn navigation_handle_hit(w: f32, h: f32) -> RectF {
 
 /// Wide Home places search and the taskbar in a single bottom shelf.
 pub fn tablet_home_shelf(w: f32, h: f32) -> bool {
+    let d = config::design();
+    if !d.home.show_search || (w - 2. * d.home.margin_x).min(d.home.max_width) < 640. {
+        return false;
+    }
     if android_mode() {
         w >= 1080. && h >= 600.
     } else {
@@ -99,11 +103,17 @@ impl Shell {
         let changed = self.home_taskbar != shelf
             || self.home_active != active
             || self.recents_visible != overview;
+        if self.home_active != active {
+            // The navigation row changes its anchor. A stationary pointer
+            // over the old key must not highlight a key across the screen.
+            self.navigation_hover = None;
+        }
         self.recents_visible = overview;
         self.home_taskbar = shelf;
         self.home_active = active;
+        let raised = shelf || (active && super::system_bar::inline_capable(w));
         self.taskbar_surface
-            .set_target(if shelf { 0.0 } else { 1.0 });
+            .set_target(if raised { 0.0 } else { 1.0 });
         self.home_visibility
             .set_target(if home || !tablet_mode() { 1.0 } else { 0.0 });
         if self.reduce_motion {

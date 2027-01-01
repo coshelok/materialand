@@ -1,0 +1,21 @@
+# Old generated spring defaults through 0.10.0. Explicit alternatives are retained.
+
+[motion]
+sheet_stiffness = 380.0
+sheet_damping = 0.72
+spatial_stiffness = 420.0
+spatial_damping = 0.68
+responsive_stiffness = 850.0
+responsive_damping = 0.58
+effects_stiffness = 1000.0
+effects_damping = 1.0
+window_stiffness = 220.0
+window_damping = 0.76
+
+[overview]
+transition_stiffness = 180.0
+transition_damping = 0.72
+reflow_stiffness = 110.0
+reflow_damping = 0.85
+dismiss_stiffness = 260.0
+dismiss_damping = 1.0

@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Design {
+    #[serde(skip)]
+    pub image: Option<std::sync::Arc<crate::theme::WallpaperImage>>,
     pub schema_version: u32,
     pub android: Android,
     pub appearance: Appearance,
@@ -48,6 +50,9 @@ pub struct Design {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Android {
+    pub tiles: Vec<QuickAction>,
+    pub compact_tiles: Vec<QuickAction>,
+    pub tile_columns: usize,
     pub navigation: String,
     pub clock: String,
     pub show_timer: bool,
@@ -77,6 +82,9 @@ pub struct Touchpad {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Appearance {
+    pub wallpaper_mode: String,
+    pub wallpaper_x: f32,
+    pub wallpaper_y: f32,
     pub palette_source: String,
     pub color_mode: String,
     pub theme: String,
@@ -103,6 +111,20 @@ pub struct State {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Motion {
+    pub preset: String,
+    pub bounce: f32,
+    pub speed: f32,
+    pub large_speed: f32,
+    pub interaction_speed: f32,
+    pub effects_speed: f32,
+    pub launcher_speed: f32,
+    pub shade_speed: f32,
+    pub menu_speed: f32,
+    pub dock_speed: f32,
+    pub widget_speed: f32,
+    pub notification_speed: f32,
+    pub theme_speed: f32,
+
     pub sheet_stiffness: f32,
     pub sheet_damping: f32,
     pub spatial_stiffness: f32,
@@ -210,6 +232,7 @@ pub struct FloatingDock {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Launcher {
+    pub show_labels: bool,
     pub fullscreen: bool,
     pub max_columns: usize,
     pub width: f32,
@@ -249,6 +272,8 @@ pub struct Launcher {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Apps {
+    pub icon_shape: String,
+    pub label_size: f32,
     pub themed_icons: bool,
     pub medallion_radius: f32,
     pub icon_center_y: f32,
@@ -261,6 +286,10 @@ pub struct Apps {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Home {
+    pub show_search: bool,
+    pub show_labels: bool,
+    pub clock_side: String,
+    pub timer_first: bool,
     pub show_clock: bool,
     pub show_date: bool,
     pub max_rows: usize,
@@ -485,6 +514,9 @@ pub struct AppMenu {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Fonts {
+    pub family: String,
+    pub symbols: String,
+    pub scale: f32,
     pub directory: String,
 }
 
@@ -507,14 +539,11 @@ pub struct SmartDock {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum QuickAction {
-    #[serde(skip)] // Fixed Android tile.
     DarkMode,
-    #[serde(skip)]
     Quiet,
     Sound,
     Settings,
     NightLight,
-    #[serde(skip)] // Fixed layouts only.
     ReduceMotion,
     Brightness,
     Wifi,

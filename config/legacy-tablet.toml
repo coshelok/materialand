@@ -1,0 +1,108 @@
+# Generated geometry in 0.6.0 (286044f), only differences from the later template.
+
+[app_menu]
+width = 260.0
+height = 160.0
+row_inset = 8.0
+row_y = 44.0
+home_row_y = 100.0
+row_height = 48.0
+title_x = 16.0
+title_y = 14.0
+icon_x = 30.0
+icon_size = 22.0
+label_x = 52.0
+label_y = 14.0
+
+[apps]
+medallion_radius = 28.0
+icon_center_y = 34.0
+glyph_size = 28.0
+label_y = 70.0
+
+[calendar]
+width = 360.0
+height = 456.0
+heading_y = 18.0
+time_y = 44.0
+time_size = 42.0
+time_height = 52.0
+date_y = 102.0
+zone_y = 126.0
+month_y = 158.0
+nav_y = 150.0
+nav_width = 40.0
+nav_height = 36.0
+nav_right = 16.0
+weekdays_y = 196.0
+first_day_y = 226.0
+reserved_height = 256.0
+max_row_height = 32.0
+today_radius = 16.0
+day_label_offset = 10.0
+
+[dock]
+height = 80.0
+margin = 16.0
+icon_size = 56.0
+gap = 12.0
+padding = 16.0
+glyph_size = 28.0
+
+[home]
+max_rows = 5
+search_width = 600.0
+search_height = 52.0
+top_gap = 12.0
+margin_x = 24.0
+max_width = 1120.0
+footer_height = 116.0
+cell_width = 112.0
+cell_height = 112.0
+
+[launcher]
+width = 1000.0
+max_height = 800.0
+tile_size = 104.0
+search_height = 56.0
+search_inset_y = 24.0
+grid_gap = 8.0
+grid_padding = 20.0
+grid_header_height = 48.0
+
+[overview]
+card_radius = 32.0
+gap = 28.0
+margin = 48.0
+header_height = 88.0
+
+[quick_settings]
+padding = 20.0
+tile_height = 92.0
+chip_height = 40.0
+chip_gap = 8.0
+icon_x = 28.0
+icon_size = 22.0
+swatch_first_x = 13.0
+swatch_gap = 10.0
+swatch_radius = 4.0
+chip_label_x = 43.0
+chip_label_padding = 6.0
+
+[shade]
+wide_columns = 3
+width = 1000.0
+margin = 16.0
+header_height = 192.0
+clock_size = 32.0
+clock_line_height = 40.0
+brightness_y = 120.0
+brightness_height = 48.0
+brightness_icon_x = 24.0
+tile_label_x = 60.0
+
+[statusbar]
+height = 36.0
+padding = 12.0
+item_width = 28.0
+clock_width = 60.0

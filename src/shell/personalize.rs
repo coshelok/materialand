@@ -3,6 +3,7 @@ use super::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StyleChoice {
+    Widgets,
     Bloom,
     Horizon,
     Tonal,
@@ -17,6 +18,7 @@ impl StyleChoice {
     pub fn edits(self) -> config::AppearanceEdits {
         let mut edits = config::AppearanceEdits::default();
         match self {
+            Self::Widgets => (),
             Self::Bloom => edits.wallpaper = Some("bloom"),
             Self::Horizon => edits.wallpaper = Some("horizon"),
             Self::Tonal => edits.wallpaper = Some("tonal"),
@@ -30,6 +32,7 @@ impl StyleChoice {
     }
     fn label(self) -> &'static str {
         match self {
+            Self::Widgets => ui("Widgets", "Виджеты"),
             Self::Bloom => ui("Bloom", "Цветение"),
             Self::Horizon => ui("Horizon", "Горизонт"),
             Self::Tonal => ui("Tonal", "Тон"),
@@ -43,7 +46,7 @@ impl StyleChoice {
 }
 
 pub(super) const STYLE_HEIGHT: f32 = 328.;
-fn choices(panel: RectF) -> [(StyleChoice, RectF); 7] {
+fn choices(panel: RectF) -> [(StyleChoice, RectF); 8] {
     use StyleChoice::*;
     let d = config::design();
     let pad = d.quick_settings.padding;
@@ -58,9 +61,16 @@ fn choices(panel: RectF) -> [(StyleChoice, RectF); 7] {
         h,
     };
     [
-        (Bloom, slot(0., picture_w, 24., 146.)),
-        (Horizon, slot(1., picture_w, 24., 146.)),
-        (Tonal, slot(2., picture_w, 24., 146.)),
+        (
+            Widgets,
+            RectF {
+                x: panel.right() - pad - (width * 0.52).min(144.),
+                ..slot(0., (width * 0.52).min(144.), 0., 29.)
+            },
+        ),
+        (Bloom, slot(0., picture_w, 34., 136.)),
+        (Horizon, slot(1., picture_w, 34., 136.)),
+        (Tonal, slot(2., picture_w, 34., 136.)),
         (Digital, slot(0., clock_w, 188., 54.)),
         (Analog, slot(1., clock_w, 188., 54.)),
         (Timer(!d.android.show_timer), slot(0., clock_w, 254., 54.)),
@@ -68,16 +78,31 @@ fn choices(panel: RectF) -> [(StyleChoice, RectF); 7] {
     ]
 }
 
-pub fn style_hit(rect: RectF, pos: Point<f64, Logical>) -> Option<StyleChoice> {
-    if !android_mode() {
-        return None;
+fn arrangement(panel: RectF) -> RectF {
+    let pad = config::design().quick_settings.padding;
+    RectF {
+        x: panel.x + pad,
+        y: panel.y + 96. + 188.,
+        w: (panel.w - 2. * pad).max(1.),
+        h: 120.,
     }
-    choices(rect)
-        .into_iter()
-        .find_map(|(choice, r)| r.contains(pos).then_some(choice))
 }
 
 impl Shell {
+    pub fn style_hit(&self, rect: RectF, pos: Point<f64, Logical>) -> Option<StyleChoice> {
+        if !android_mode() {
+            return None;
+        }
+        let manual = self.manual_widgets();
+        if manual && arrangement(rect).contains_rounded(pos, 28.) {
+            return Some(StyleChoice::Widgets);
+        }
+        choices(rect)
+            .into_iter()
+            .take(if manual { 4 } else { 8 })
+            .find_map(|(choice, r)| r.contains(pos).then_some(choice))
+    }
+
     pub(super) fn paint_styles(
         &mut self,
         body: &mut Surface,
@@ -87,7 +112,11 @@ impl Shell {
         pad: f32,
     ) {
         let d = config::design();
-        let key = KeyHash::new().u64(t.cache_key()).f32(rect.w).finish();
+        let key = KeyHash::new()
+            .u64(t.cache_key())
+            .bool(self.manual_widgets())
+            .f32(rect.w)
+            .finish();
         if self.style_previews.as_ref().is_none_or(|(k, _)| *k != key) {
             let mut s = Surface::new(rect.w.ceil() as u32, STYLE_HEIGHT as u32);
             fonts.draw_text_role(
@@ -113,7 +142,43 @@ impl Shell {
                     (t.surface_container_high, t.on_surface)
                 };
                 let center = r.x + r.w / 2.;
-                if edit.wallpaper.is_some() {
+                if choice == StyleChoice::Widgets {
+                    s.fill_round_rect(r.x, r.y, r.w, r.h, 15., t.primary_container);
+                    let name = fit_text(fonts, material::label(), choice.label(), r.w - 10.);
+                    fonts.draw_text_centered(
+                        &mut s,
+                        (center, r.y + r.h / 2.),
+                        material::label(),
+                        &name,
+                        t.on_primary_container,
+                    );
+                } else if self.manual_widgets() && edit.wallpaper.is_none() {
+                    if choice == StyleChoice::Digital {
+                        let r = arrangement(area);
+                        s.fill_round_rect(r.x, r.y, r.w, r.h, 28., t.secondary_container);
+                        fonts.draw_icon_centered(
+                            &mut s,
+                            rect.w / 2.,
+                            r.y + 38.,
+                            "widgets",
+                            32.,
+                            t.on_secondary_container,
+                        );
+                        let name = fit_text(
+                            fonts,
+                            TextStyle::title_medium(),
+                            ui("Arrange widgets on Home", "Настроить виджеты на экране"),
+                            r.w - 20.,
+                        );
+                        fonts.draw_text_centered(
+                            &mut s,
+                            (rect.w / 2., r.y + 83.),
+                            TextStyle::title_medium(),
+                            &name,
+                            t.on_secondary_container,
+                        );
+                    }
+                } else if edit.wallpaper.is_some() {
                     let h = r.h - 32.;
                     let (pw, ph) = (r.w.ceil() as u32, h.ceil() as u32);
                     let image = match choice {
