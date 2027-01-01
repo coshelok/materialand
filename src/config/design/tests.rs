@@ -48,7 +48,7 @@ fn built_in_document_is_valid_and_partial_tables_inherit_defaults() {
         .write("dock = { height = 100 }\n[typography.body_medium]\nsize = 17\nline_height = 24\n");
     let d = fixture.read();
     assert_eq!(d.dock.height, 100.0);
-    assert_eq!(d.dock.icon_size, built_in_design().dock.icon_size);
+    assert_eq!(d.dock.icon_size, 60.);
     assert_eq!(d.typography.body_medium.size, 17.0);
     assert_eq!(
         d.typography.body_medium.kind,
@@ -60,6 +60,14 @@ fn built_in_document_is_valid_and_partial_tables_inherit_defaults() {
 fn compact_configuration_preserves_every_custom_value_and_numeric_equivalence() {
     let fixture = Fixture::new();
     let mut doc = defaults();
+    doc["motion"].as_table_mut().unwrap().remove("preset");
+    document::merge(
+        doc.as_table_mut(),
+        include_str!("../../../config/legacy-motion.toml")
+            .parse::<DocumentMut>()
+            .unwrap()
+            .as_table(),
+    );
     doc["appearance"]["theme"] = toml_edit::value("dark");
     doc["appearance"]["variant"] = toml_edit::value("Neutral");
     doc["calendar"]["height"] = toml_edit::value(380);
@@ -68,7 +76,8 @@ fn compact_configuration_preserves_every_custom_value_and_numeric_equivalence() 
     doc["dock"]["height"] = toml_edit::value(built_in_design().dock.height as i64);
     doc["input"]["touchpad"]["invert_scroll"] = toml_edit::value(true);
     doc["colors"]["dark"]["primary"] = toml_edit::value("#112233");
-    let before = parse_document(&doc).unwrap();
+    fixture.write(&doc.to_string());
+    let before = fixture.read();
     let compact = compact::compact_document(&doc).to_string();
     assert!(compact.lines().count() < 40, "{compact}");
     assert!(!compact.contains("[dock]") && !compact.contains("[motion]"));
@@ -379,20 +388,27 @@ fn configured_session() {
 
 #[test]
 fn tablet_profile_updates_legacy_geometry_without_changing_preferences_or_custom_mode() {
-    let mut design = Design::default();
-    design.navigation.mode = "tablet".into();
-    design.home.max_width = 1120.0;
-    design.dock.icon_size = 56.0;
-    design.appearance.theme = "dark".into();
-    design.appearance.reduce_motion = true;
-    design.apps.themed_icons = false;
-    design.overview.transition_stiffness = 245.0;
-    let mut custom = design.clone();
-    custom.navigation.visual_profile = "custom".into();
-    let before = custom.clone();
-    custom.apply_visual_profile();
-    assert_eq!(custom, before);
-    design.apply_visual_profile();
+    let fixture = Fixture::new();
+    let mut doc = defaults();
+    doc["motion"].as_table_mut().unwrap().remove("preset");
+    doc["navigation"]["mode"] = toml_edit::value("tablet");
+    document::merge(
+        doc.as_table_mut(),
+        include_str!("../../../config/legacy-tablet.toml")
+            .parse::<DocumentMut>()
+            .unwrap()
+            .as_table(),
+    );
+    doc["appearance"]["theme"] = toml_edit::value("dark");
+    doc["appearance"]["reduce_motion"] = toml_edit::value(true);
+    doc["apps"]["themed_icons"] = toml_edit::value(false);
+    doc["overview"]["transition_stiffness"] = toml_edit::value(245.);
+    fixture.write(&doc.to_string());
+    let design = fixture.read();
+    doc["navigation"]["visual_profile"] = toml_edit::value("custom");
+    fixture.write(&doc.to_string());
+    doc["motion"]["preset"] = toml_edit::value("expressive");
+    assert_eq!(fixture.read(), parse_document(&doc).unwrap());
     assert_eq!(design.home.max_width, 1728.0);
     assert_eq!(design.dock.icon_size, 72.0);
     assert_eq!(design.appearance.theme, "dark");
@@ -482,10 +498,10 @@ fn smart_dock_tiles_are_an_ordered_nonempty_subset() {
 #[test]
 fn android_is_default_and_only_upgrades_the_generated_smart_dock_layout() {
     let fixture = Fixture::new();
-    let mut defaults = load_or_create(&fixture.path()).unwrap();
+    let defaults = load_or_create(&fixture.path()).unwrap();
     assert_eq!(defaults.navigation.mode, "android");
     assert_eq!(defaults.schema_version, 3);
-    defaults.apply_visual_profile();
+
     assert!(defaults.launcher.fullscreen && defaults.shade.fullscreen);
     assert!(defaults.dock.margin >= 48.);
     let previous = "schema_version = 2\n[navigation]\nmode = 'smart_dock' # old layout\nvisual_profile = 'pixel_tablet_2025'\n[appearance]\nreduce_motion = true\n";
@@ -517,4 +533,251 @@ fn android_is_default_and_only_upgrades_the_generated_smart_dock_layout() {
         bad["android"][key] = toml_edit::value("invalid");
         assert!(parse_document(&bad).is_err());
     }
+}
+
+#[test]
+fn android_overrides_reset_and_compaction_share_the_live_profile() {
+    let f = Fixture::new();
+    f.write("schema_version=3\n[android]\nnavigation='gestures'\n[home]\nmax_width=1728 # keep\n[dock]\nicon_size=56\n[statusbar]\nheight=44\n[launcher]\ntile_size=140\n");
+    let (shown, before) = settings::edit(&f.path(), None, None).unwrap();
+    assert_eq!(before, f.read());
+    assert_eq!(before.dock.margin, 34.);
+    assert_eq!(before.home.max_width, 1728.);
+    assert_eq!(before.dock.icon_size, 56.);
+    assert_eq!(before.launcher.tile_size, 140.);
+    assert_eq!(before.statusbar.height, 44.);
+    let legacy = profiles::fixture("[home]\ntile_height=145");
+    assert_eq!(legacy.home.cell_height, 136.);
+    assert_eq!(
+        shown.parse::<DocumentMut>().unwrap()["dock"]["margin"].as_float(),
+        Some(34.)
+    );
+    let compact =
+        compact::compact_document(&fs::read_to_string(f.path()).unwrap().parse().unwrap());
+    f.write(&compact.to_string());
+    assert_eq!(before, f.read());
+    let saved = fs::read_to_string(f.path()).unwrap();
+    assert!(settings::edit(&f.path(), Some("dock.icon_size"), Some("96")).is_err());
+    assert_eq!(saved, fs::read_to_string(f.path()).unwrap());
+    let next = settings::edit(&f.path(), Some("dock.icon_size"), None)
+        .unwrap()
+        .1;
+    assert_eq!(next.dock.icon_size, 60.);
+    assert_eq!(next.home.max_width, 1728.);
+    assert_eq!(next, f.read());
+    assert_eq!(
+        settings::edit(&f.path(), Some("android.navigation"), Some("'buttons'"))
+            .unwrap()
+            .1
+            .dock
+            .margin,
+        60.
+    );
+}
+
+#[test]
+fn generated_android_file_migrates_once_without_losing_customizations() {
+    let f = Fixture::new();
+    let mut generated = defaults();
+    generated["motion"].as_table_mut().unwrap().remove("preset");
+    for template in [
+        include_str!("../../../config/legacy-tablet.toml"),
+        include_str!("../../../config/legacy-motion.toml"),
+    ] {
+        document::merge(
+            generated.as_table_mut(),
+            template.parse::<DocumentMut>().unwrap().as_table(),
+        );
+    }
+    generated["motion"]["window_damping"] = toml_edit::value(0.9);
+    generated["dock"]["gap"] = toml_edit::value(17);
+    generated["android"]["navigation"] = toml_edit::value("gestures");
+    generated["calendar"]["grid_padding"] = toml_edit::value(10);
+    generated["input"]["touchpad"]["invert_scroll"] = toml_edit::value(true);
+    let text = generated.to_string();
+    f.write(&text);
+    let checked = f.read();
+    assert_eq!(text, fs::read_to_string(f.path()).unwrap());
+    let d = load_or_create(&f.path()).unwrap();
+    assert_eq!(d, checked);
+    assert_eq!(
+        (d.home.max_width, d.dock.gap, d.dock.margin),
+        (1584., 17., 34.)
+    );
+    assert_eq!(d.calendar.grid_padding, 10.);
+    assert_eq!(d.motion.window_damping, 0.9);
+    assert_eq!(d.motion.window_stiffness, 350.);
+    assert!(d.input.touchpad.invert_scroll);
+    assert_eq!(
+        fs::read_to_string(f.path().with_file_name("config.toml.pre-profile")).unwrap(),
+        text
+    );
+    let migrated = fs::read_to_string(f.path()).unwrap();
+    assert_eq!(d, load_or_create(&f.path()).unwrap());
+    assert_eq!(migrated, fs::read_to_string(f.path()).unwrap());
+}
+
+#[test]
+fn presets_preserve_explicit_coefficients_and_apply_speed_once() {
+    for name in ["expressive", "standard", "smooth", "responsive", "legacy"] {
+        let d=profiles::fixture(&format!("[motion]\npreset='{name}'\nspeed=1.5\nlarge_speed=2\nwindow_stiffness=300\nwindow_damping=0.9\n"));
+        assert_eq!(d.motion.window_stiffness, 2700.);
+        assert_eq!(d.motion.window_damping, 0.9);
+        assert!(d.motion.effects_damping >= 1. && d.overview.dismiss_damping >= 1.);
+    }
+    assert_eq!(
+        profiles::fixture("[motion]\npreset='legacy'")
+            .motion
+            .spatial_stiffness,
+        420.
+    );
+    let calm = profiles::fixture("[motion]\nbounce=0");
+    assert_eq!(calm.motion.responsive_damping, 1.);
+    assert_eq!(calm.overview.transition_damping, 1.);
+    for invalid in [
+        "preset='other'",
+        "speed=nan",
+        "effects_speed=3",
+        "large_speed=0",
+        "bounce=2",
+    ] {
+        let f = Fixture::new();
+        f.write(&format!("[motion]\n{invalid}"));
+        assert!(load_or_create(&f.path()).is_err());
+    }
+}
+
+#[test]
+fn android_tile_editor_validates_persists_and_resets_independently() {
+    let fixture = Fixture::new();
+    fixture.write("schema_version = 3\n[smart_dock]\ntiles=['sound'] # independent\n");
+    let path = fixture.path();
+    let update = |key, value| settings::edit(&path, Some(key), value);
+    let before = fs::read_to_string(&path).unwrap();
+    for (key, bad) in [
+        ("android.tiles", "[]"),
+        ("android.tiles", "['wifi','wifi']"),
+        ("android.tiles", "['brightness']"),
+        ("android.tiles", "['settings']"),
+        ("android.compact_tiles", "['sound']"),
+        ("android.compact_tiles", "['quiet','quiet']"),
+        ("android.tile_columns", "0"),
+        ("android.tile_columns", "4"),
+    ] {
+        assert!(update(key, Some(bad)).is_err(), "{bad}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), before);
+    }
+    update("android.tiles", Some("['quiet','wifi']")).unwrap();
+    update("android.compact_tiles", Some("[]")).unwrap();
+    update("android.tile_columns", Some("3")).unwrap();
+    let d = fixture.read();
+    assert_eq!(d.android.tiles, [QuickAction::Quiet, QuickAction::Wifi]);
+    assert!(d.android.compact_tiles.is_empty());
+    assert_eq!(d.android.tile_columns, 3);
+    for key in [
+        "android.tiles",
+        "android.tile_columns",
+        "android.compact_tiles",
+    ] {
+        update(key, None).unwrap();
+    }
+    let d = fixture.read();
+    assert_eq!(d.android, built_in_design().android);
+    assert_eq!(d.smart_dock.tiles, [QuickAction::Sound]);
+    assert!(fs::read_to_string(&path).unwrap().contains("# independent"));
+}
+
+#[test]
+fn previewing_a_preset_never_changes_the_saved_overrides() {
+    let f = Fixture::new();
+    let text = "schema_version=3\n[motion]\nwindow_damping=0.88\n";
+    f.write(text);
+    let d = settings::preview_at(&f.path(), "smooth").unwrap();
+    assert_eq!(d.motion.spatial_damping, 1.);
+    assert_eq!(d.motion.window_damping, 0.88);
+    assert!(settings::preview_at(&f.path(), "broken").is_err());
+    assert_eq!(fs::read_to_string(f.path()).unwrap(), text);
+    let reference = default_config_reference().parse::<DocumentMut>().unwrap();
+    assert_eq!(
+        parse_document(&reference).unwrap(),
+        profiles::android_defaults()
+    );
+}
+
+#[test]
+fn image_wallpaper_and_palette_share_one_validated_asset() {
+    let f = Fixture::new();
+    let mut image = tiny_skia::Pixmap::new(8, 4).unwrap();
+    image.fill(tiny_skia::Color::from_rgba8(240, 110, 40, 128));
+    let file = f.0.join("personal.png");
+    image.save_png(&file).unwrap();
+    f.write("schema_version=3\n[appearance]\nseed=''\n");
+    let path = f.path();
+    let set = |key: &str, raw: &str| settings::edit(&path, Some(key), Some(raw));
+    assert!(set("android.wallpaper", "'image'").is_err());
+    let d = set("appearance.wallpaper", &format!("'{}'", file.display()))
+        .unwrap()
+        .1;
+    let art = d.image.unwrap();
+    assert_eq!((art.pixels.width(), art.pixels.height()), (8, 4));
+    let p = art.pixels.pixel(0, 0).unwrap();
+    assert_eq!((p.red(), p.alpha()), (120, 128));
+    assert_eq!(art.seed >> 24, 255);
+    assert!(set("android.wallpaper", "'image'").is_ok());
+    let before = fs::read_to_string(&path).unwrap();
+    for (key, bad) in [
+        ("appearance.wallpaper", "'/dev/null'"),
+        ("appearance.wallpaper", "'/missing/file.jpg'"),
+        ("appearance.wallpaper_mode", "'stretch'"),
+        ("appearance.wallpaper_x", "1.1"),
+        ("apps.icon_shape", "'missing'"),
+        ("home.clock_side", "'other'"),
+        ("fonts.scale", "1.26"),
+    ] {
+        assert!(set(key, bad).is_err(), "{key}");
+    }
+    assert_eq!(before, fs::read_to_string(path).unwrap());
+}
+
+#[test]
+fn explicit_layout_is_stable_across_version_migration_and_restarts() {
+    let f = Fixture::new();
+    let partial = "[navigation]\nmode='tablet'\n[dock]\ngap=18\n";
+    f.write(partial);
+    let design = load_or_create(&f.path()).unwrap();
+    assert_eq!(design.navigation.mode, "tablet");
+    assert_eq!(design.dock.gap, 18.);
+    assert_eq!(fs::read_to_string(f.path()).unwrap(), partial);
+    let prior =
+        "schema_version=2\n[navigation]\nmode='tablet'\nvisual_profile='pixel_tablet_2025'\n";
+    f.write(prior);
+    let d = settings::edit(&f.path(), Some("navigation.mode"), Some("'smart_dock'"))
+        .unwrap()
+        .1;
+    assert_eq!(d.navigation.mode, "smart_dock");
+    assert_eq!(d, load_or_create(&f.path()).unwrap());
+    assert_eq!(
+        fs::read_to_string(f.path().with_file_name("config.toml.pre-android")).unwrap(),
+        prior
+    );
+    for version in ["0", "-1", "'3'", "999"] {
+        let saved = format!("schema_version={version}\n[navigation]\nmode='tablet'");
+        f.write(&saved);
+        assert!(load_or_create(&f.path()).is_err());
+        assert_eq!(fs::read_to_string(f.path()).unwrap(), saved);
+    }
+}
+
+#[test]
+fn failed_font_preparation_preserves_the_original_settings_file() {
+    let f = Fixture::new();
+    let original = "# Keep my comment\n[fonts]\nfamily = 'roboto'\n";
+    f.write(original);
+    fs::write(f.0.join("Regular.ttf"), b"broken").unwrap();
+    let path = format!("'{}'", f.0.display());
+    let result = settings::edit_with(&f.path(), Some("fonts.directory"), Some(&path), |d| {
+        crate::graphics::text::Fonts::for_design(d).map(drop)
+    });
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::InvalidData);
+    assert_eq!(fs::read_to_string(f.path()).unwrap(), original);
 }

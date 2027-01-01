@@ -4,16 +4,26 @@ use super::*;
 pub fn shade_brightness_rect(w: f32, h: f32) -> RectF {
     let r = quick_settings_rect(w, h);
     let d = config::design();
+    let (padding, y, height) = if android_mode() {
+        let (y, height) = shade_controls::level_dimensions();
+        (d.quick_settings.padding.min(r.w * 0.18), y, height)
+    } else {
+        (
+            d.quick_settings.padding,
+            d.shade.brightness_y,
+            d.shade.brightness_height,
+        )
+    };
     RectF {
-        x: r.x + d.quick_settings.padding,
-        y: r.y + d.shade.brightness_y,
-        w: (r.w - 2.0 * d.quick_settings.padding).max(1.0),
-        h: d.shade.brightness_height,
+        x: r.x + padding,
+        y: r.y + y,
+        w: (r.w - 2.0 * padding).max(1.0),
+        h: height,
     }
 }
 pub fn shade_brightness_hit(w: f32, h: f32, pos: Point<f64, Logical>) -> Option<f32> {
     let r = shade_brightness_rect(w, h);
-    r.contains(pos)
+    r.contains_rounded(pos, r.h / 2.)
         .then(|| shade_brightness_value(w, h, pos.x as f32))
 }
 pub fn shade_brightness_value(w: f32, h: f32, x: f32) -> f32 {

@@ -58,7 +58,9 @@ impl State {
             next.appearance.color_mode = mode.into();
         }
         config::install_design(next);
-        self.shell.mark_dirty();
+        if changes.wallpaper.is_some() {
+            self.shell.invalidate_wallpaper();
+        }
         self.queue_appearance(changes);
     }
 

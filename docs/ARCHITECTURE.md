@@ -101,7 +101,11 @@ later steps must not impose a 30 Hz or 20 Hz simulation-time cap.
 
 The listening socket, output and GPU are separate resources. Dropping/reopening a GPU preserves Wayland clients and desktop state. A private session bus has the compositor process lifetime and isolates normal D-Bus activation from a parent desktop.
 
-`config/default.toml` is the source of built-in design values. Before fonts, devices and windows are initialized, a partial user `config.toml` is merged and validated into one immutable typed design snapshot. Layout, rendering, input geometry, window placement, typography, Material roles and motion constructors consume that snapshot. Runtime caches therefore require no filesystem reads or configuration locks.
+`config/default.toml` is the source of built-in design values. Before fonts, devices and windows are initialized, a partial user `config.toml` is merged and validated into one immutable typed design snapshot. Layout, rendering, input geometry, window placement, typography, Material roles and motion constructors consume that snapshot. A short read lock clones the shared snapshot. The Settings listener validates edits and decodes wallpaper assets outside the frame loop. `config::design::profiles` resolves the selected layout and preset before merging user keys. The live snapshot includes scaled springs and typography. Never apply the layout or multiply coefficients a second time.
+
+Settings cancels stale pointer targets on geometry changes and reflows clients when reserved space changes. The wallpaper cache keeps one opaque endpoint and at most one fading buffer. A reverse swaps them, complements opacity and reverses its derivative. A third palette retains the dominant endpoint. A resize or reduced motion discards the old endpoint. The app drawer keeps its search text separate from the header and limits reusable result buffers by count and bytes.
+
+Detailed contracts are in [window transforms and Recents](WINDOW_MOTION.md), [notification motion](NOTIFICATION_MOTION.md), [Quick Settings](QUICK_SETTINGS.md) and [the UX review](UX_REVIEW.md).
 
 Light/dark mode, palette and reduced motion save to the same TOML document. Preference writes reread the user file, validate it, change only those keys and preserve other values and comments. The legacy `appearance` file migrates when the new file is absent. Appearance, dock pins and home shortcuts share atomic file replacement under the XDG configuration directory. See [Design configuration](DESIGN.md) for the schema and update contract.
 

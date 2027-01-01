@@ -16,7 +16,7 @@ pub fn button_navigation() -> bool {
     d.navigation.mode == "android" && d.android.navigation == "buttons"
 }
 
-fn inline_capable(w: f32) -> bool {
+pub(super) fn inline_capable(w: f32) -> bool {
     w >= 960. && button_navigation()
 }
 
@@ -35,8 +35,11 @@ impl Shell {
     }
 
     pub(super) fn dock_y_offset(&self, w: f32) -> f32 {
-        if self.inline_navigation(w) {
-            (config::design().dock.margin - 6.) + self.taskbar_offset()
+        if inline_capable(w) {
+            // The very same spring drives both the surface tone and its
+            // translation into the bottom row. Never jump by one nav row.
+            let inline = self.taskbar_surface.value().clamp(0., 1.);
+            (config::design().dock.margin - 6.) * inline + self.taskbar_offset()
         } else {
             self.taskbar_offset()
         }
@@ -101,10 +104,15 @@ impl Shell {
         let area = self.navigation_buffer_rect(w, h);
         let buttons = button_navigation();
         let panel = self.launcher_progress().max(self.quick_settings_progress()) > 0.48;
+        let theme = &if !panel && android_mode() {
+            self.wallpaper_foreground(*theme)
+        } else {
+            *theme
+        };
         let light_ink = android_mode()
             && (self.recents_visible
                 || self.quick_settings_progress() > 0.48
-                || !panel && config::design().android.wallpaper != "tonal");
+                || !panel && matches!(config::design().android.wallpaper.as_str(), "horizon"));
         let ink = if light_ink {
             Color::WHITE
         } else {
@@ -169,5 +177,72 @@ impl Shell {
             self.navigation_handle.as_ref().unwrap().buffer.clone(),
             (f64::from(area.x), f64::from(area.y)).into(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn android_home_keeps_dock_and_icons_in_place_across_each_handoff() {
+        if !config::android_test() {
+            return;
+        }
+        let (w, h) = (1920., 1080.);
+        let items = [DockItem::Launcher];
+        let mut shell = Shell::new(vec![], ThemeSpec::default());
+        let sync = |shell: &mut Shell, home, overview| {
+            shell.sync_home_context(w, h, home, overview);
+            shell.sync_dock(w, &items);
+        };
+        let icon = |shell: &Shell| shell.dock_item_rect(w, h, items.len(), 0);
+        sync(&mut shell, true, false);
+        shell.tick(2.);
+        let rest = icon(&shell);
+        shell.reveal_home();
+        assert_eq!(shell.home_offset(), 0.);
+        sync(&mut shell, false, false);
+        assert_eq!(icon(&shell), rest);
+        shell.tick(2.);
+        let inline = icon(&shell);
+        assert!((inline.y - rest.y - (config::design().dock.margin - 6.)).abs() < 0.01);
+        assert_eq!(shell.home_visibility.value(), 0.);
+        shell.navigation_hover = Some(SystemKey::Home);
+        shell.reveal_home();
+        assert_eq!(
+            shell.home_offset(),
+            0.,
+            "first visible frame of a minimized app"
+        );
+        sync(&mut shell, true, false);
+        assert_eq!(shell.navigation_hover, None);
+        assert_eq!(icon(&shell), inline);
+        for i in 1..=7 {
+            shell.tick(1. / 144.);
+            assert_eq!(shell.home_offset(), 0.);
+            let current = icon(&shell);
+            assert!(current.y > rest.y && current.y < inline.y);
+            let center = (
+                f64::from(current.x + current.w / 2.),
+                f64::from(current.y + current.h / 2.),
+            )
+                .into();
+            assert_eq!(
+                shell.dock_hit(w, h, items.len(), center),
+                Some(0),
+                "step {i}"
+            );
+        }
+        let held = icon(&shell);
+        sync(&mut shell, true, true);
+        assert_eq!(icon(&shell), held);
+        shell.tick(0.03);
+        let returning = icon(&shell);
+        sync(&mut shell, true, false);
+        assert_eq!(icon(&shell), returning);
+        shell.set_reduce_motion(true);
+        assert_eq!(icon(&shell), rest);
+        assert_eq!(shell.home_offset(), 0.);
     }
 }

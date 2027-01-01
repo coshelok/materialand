@@ -1,0 +1,41 @@
+name: Publish Materialand RC1
+on:
+  push:
+    branches:
+      - release/v0.11.0-rc1
+    paths:
+      - .github/workflows/publish-rc1.yml
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish the verified source snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          if gh release view v0.11.0-rc1 --repo "$GH_REPO" >/dev/null 2>&1; then
+            echo "Release already exists"
+            exit 0
+          fi
+          cat > /tmp/rc-notes.md <<'NOTES'
+          # Pixel-inspired desktop refresh — RC1
+          
+          This is a release candidate, not a stable release.
+          
+          - Refreshed Home, adaptive app artwork, Google Sans typography and original Bloom wallpapers.
+          - Reworked quick settings, notifications, style and app-drawer surfaces, gestures and window transitions.
+          - Editable Home widget board, custom widget definitions and updated settings.
+          - Fixed dock/search geometry on resize, duplicate AIMP entries, Telegram/Discord fallback icons, label contrast and alphabet index legibility.
+          
+          ## Validation
+          Local formatting, all-targets check, strict Clippy and locked release build passed. 405 tests passed, 47 ignored. The binary reports 0.11.0-rc1.
+          
+          Direct DRM startup, physical gestures, hardware compatibility and live animation performance still require verification. XWayland and multi-monitor support are not implemented.
+          
+          **Full changelog:** https://github.com/coshelok/materialand/compare/v0.10.0...v0.11.0-rc1
+          NOTES
+          gh release create v0.11.0-rc1 --repo "$GH_REPO" --target ba506ac610a2e809b85bf5f0f658eca35b086afa --title "Materialand v0.11.0-rc1" --prerelease --notes-file /tmp/rc-notes.md

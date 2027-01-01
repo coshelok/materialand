@@ -199,6 +199,7 @@ impl State {
             self.windows.pending_resize.remove(window);
             self.shell.decoration_controls.remove(window);
         }
+        let from_card = !minimized && self.capture_restored_card(window);
         let loc = if minimized {
             self.windows
                 .space
@@ -262,6 +263,10 @@ impl State {
             self.windows.space.map_element(window.clone(), loc, false);
             let app_id = self.window_meta(window).app_id;
             self.shell.on_window_mapped(window, &app_id);
+            if from_card {
+                // Recents is already transforming this live surface.
+                self.shell.cancel_window_open(window);
+            }
             let serial = self.next_serial();
             self.windows.space.raise_element(window, false);
             self.focus_window(Some(window.clone()), serial);

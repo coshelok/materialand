@@ -194,6 +194,17 @@ fn raster(mut buffer: MemoryRenderBuffer, w: u32, h: u32) -> Surface {
             Ok(vec![])
         })
         .unwrap();
+    // Home textures may be cropped on both axes at compact heights.
+    // Identify the full row from its backing byte count, never the crop width.
+    let (w, h) = if w == 0 {
+        let pixels = data.len() as u32 / 4;
+        let side = config::design().launcher.tile_size.ceil().max(1.) as u32;
+        let tile = pixels.is_multiple_of(side) && (side..=side.max(184)).contains(&(pixels / side));
+        let height = if h <= side && tile { side } else { h };
+        (pixels / height, height)
+    } else {
+        (w, h)
+    };
     Surface {
         pixmap: tiny_skia::Pixmap::from_vec(data, tiny_skia::IntSize::from_wh(w, h).unwrap())
             .unwrap(),
@@ -309,29 +320,21 @@ fn write_tablet_design_previews() {
             shell.open_app_menu(apps[0].clone(), (960.0, 650.0).into(), vec![]);
             for selected in 0..2 {
                 shell.app_menu.as_mut().unwrap().selected = selected;
-                let (buffer, loc) = shell
-                    .render_app_menu(&theme, &mut fonts, w as f32, h as f32, None)
+                let menu = shell
+                    .render_app_menu(&theme, &mut fonts, w as f32, h as f32)
                     .unwrap();
-                let rect = shell
-                    .app_menu
-                    .as_ref()
-                    .unwrap()
-                    .layout(w as f32, h as f32)
-                    .rect;
-                let pad = config::design().shadow.padding;
+                let surface = &shell.app_menu_layer.as_ref().unwrap().surface;
                 let mut menu_canvas = Surface {
                     pixmap: canvas.pixmap.clone(),
                 };
-                menu_canvas.blit(
-                    &raster(
-                        buffer,
-                        (rect.w + 2.0 * pad).ceil() as u32,
-                        (rect.h + 2.0 * pad).ceil() as u32,
-                    ),
-                    SkTransform::from_translate(loc.x as f32, loc.y as f32),
-                    1.0,
-                    None,
-                );
+                for (layer, alpha) in &menu.pieces {
+                    paint_preview_layer(
+                        &mut menu_canvas,
+                        layer,
+                        *alpha,
+                        (surface.width(), surface.pixmap.height()),
+                    );
+                }
                 menu_canvas
                     .pixmap
                     .save_png(format!(
@@ -562,8 +565,24 @@ fn shade_preview_size(shell: &Shell, layer: &LayerFrame, w: f32, h: f32) -> (u32
     }
     let surface = if shade_split(w) && layer.loc.x >= f64::from(notification_panel(w, h).x) {
         &shell.notice_layer.as_ref().unwrap().surface
-    } else if android_mode() && layer.loc.x as f32 > quick_settings_rect(w, h).x + 1. {
-        &shell.shade_levels.as_ref().unwrap().surface
+    } else if android_mode()
+        && (!shell.notifications_open || shade_split(w))
+        && layer.loc.x as f32 > quick_settings_rect(w, h).x + 1.
+    {
+        // Sliders and tile buffers are cropped vertically while scrolling
+        // or revealing. Their source spans the entire native raster width.
+        let width = layer.source.unwrap().w.ceil().max(1.) as u32;
+        let mut height = 0;
+        layer
+            .buffer
+            .clone()
+            .render()
+            .draw::<_, ()>(|pixels| {
+                height = pixels.len() as u32 / (width * 4);
+                Ok(vec![])
+            })
+            .unwrap();
+        return (width, height);
     } else {
         &shell.qs_layer.as_ref().unwrap().surface
     };
@@ -571,14 +590,20 @@ fn shade_preview_size(shell: &Shell, layer: &LayerFrame, w: f32, h: f32) -> (u32
 }
 
 fn paint_home_preview(canvas: &mut Surface, frame: &OverlayFrame, area: RectF, opacity: f32) {
-    let side = config::design().launcher.tile_size.ceil() as u32;
     for (i, (layer, alpha)) in frame.pieces.iter().enumerate() {
         let size = if i == 0 {
-            (area.w.ceil() as u32, area.h.ceil() as u32)
-        } else if let Some(full) = layer.source.filter(|r| r.w > side as f32) {
-            // Home cards have independent rectangular buffers, even under a drawer transform.
-            (full.w as u32, full.h as u32)
+            let fixed = layer.source.unwrap_or(area);
+            (fixed.w.ceil() as u32, fixed.h.ceil() as u32)
+        } else if let Some(full) = layer.source {
+            (0, full.h.round().max(1.) as u32)
         } else {
+            let side = (config::design()
+                .home
+                .page_dot_radius
+                .min(config::design().home.nav_height * 0.5)
+                * 2.)
+                .ceil()
+                .max(1.) as u32;
             (side, side)
         };
         paint_preview_layer(canvas, layer, *alpha * opacity, size);
@@ -636,6 +661,9 @@ fn paint_preview_taskbar(
     w: u32,
     h: u32,
 ) {
+    if shell.placing_widgets() {
+        return;
+    }
     // Fixture applications stand in for pinned apps; never change user pins.
     let mut items = vec![DockItem::Launcher];
     if android_mode() {
@@ -644,19 +672,12 @@ fn paint_preview_taskbar(
         items.extend(shell.apps.iter().take(5).cloned().map(DockItem::Launch));
     }
     shell.sync_dock(w as f32, &items);
-    let rect = shell.dock_rect(w as f32, h as f32, items.len());
-    let pad = floating_dock_padding();
-    let (buffer, loc) = shell.render_dock(theme, fonts, w as f32, h as f32, &items, None, None);
-    canvas.blit(
-        &raster(
-            buffer,
-            (rect.w.ceil() + 2.0 * pad) as u32,
-            (rect.h.ceil() + 2.0 * pad) as u32,
-        ),
-        SkTransform::from_translate(loc.x as f32, loc.y as f32),
-        1.0,
-        None,
-    );
+    let frame = shell.render_dock(theme, fonts, w as f32, h as f32, &items, None);
+    for (layer, alpha) in &frame.pieces {
+        // Dock slices are horizontal. Each carries the full source height.
+        let source = layer.source.unwrap();
+        paint_preview_layer(canvas, layer, *alpha, (0, source.h as u32));
+    }
 }
 
 fn paint_preview_bars(
@@ -668,14 +689,16 @@ fn paint_preview_bars(
     h: u32,
 ) {
     let (buffer, _) = shell.render_statusbar(theme, fonts, w as f32);
-    let (handle, loc) = shell.render_navigation_handle(theme, w as f32, h as f32);
-    let bounds = shell.navigation_buffer_rect(w as f32, h as f32);
-    canvas.blit(
-        &raster(handle, bounds.w.ceil() as u32, bounds.h.ceil() as u32),
-        SkTransform::from_translate(loc.x as f32, loc.y as f32),
-        1.0,
-        None,
-    );
+    if !shell.placing_widgets() {
+        let (handle, loc) = shell.render_navigation_handle(theme, w as f32, h as f32);
+        let bounds = shell.navigation_buffer_rect(w as f32, h as f32);
+        canvas.blit(
+            &raster(handle, bounds.w.ceil() as u32, bounds.h.ceil() as u32),
+            SkTransform::from_translate(loc.x as f32, loc.y as f32),
+            1.0,
+            None,
+        );
+    }
     canvas.blit(
         &raster(buffer, w, config::design().statusbar.height.ceil() as u32),
         SkTransform::identity(),
@@ -1043,3 +1066,4 @@ fn launcher_full_hd_visual_regression() {
 mod windows;
 
 mod android_pc;
+mod workspace;

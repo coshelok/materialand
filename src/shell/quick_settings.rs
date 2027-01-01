@@ -13,7 +13,7 @@ impl Shell {
         variant: ColorVariant,
         mask: Option<CircleMask>,
     ) -> OverlayFrame {
-        if tablet_mode() && config::design().shade.fullscreen && mask.is_none() {
+        if shade_reveals() && mask.is_none() {
             return self
                 .render_tablet_shade(theme, fonts, win_w, win_h, progress, brightness, variant);
         }
@@ -134,9 +134,9 @@ impl Shell {
         );
         if separate_tiles {
             let placement = self.quick_settings_placement(win_w, win_h, progress);
-            self.append_desktop_tiles(&mut frame, fonts, theme, placement, brightness, p);
+            self.append_control_tiles(&mut frame, fonts, theme, placement, brightness, p);
         }
-        if tablet_mode() && config::design().shade.fullscreen {
+        if shade_reveals() {
             let key = theme.cache_key();
             if !self.shade_backdrop.select(key) {
                 let mut surface = Surface::new(1, 1);
@@ -186,7 +186,7 @@ impl Shell {
     ) {
         let design = crate::config::design();
         let pad = design.shadow.padding;
-        if !(tablet_mode() && design.shade.fullscreen) {
+        if !shade_reveals() {
             layer.shadow_round_rect(
                 pad,
                 pad,
@@ -197,14 +197,20 @@ impl Shell {
                 theme.shadow,
             );
         }
-        if android_mode() || !dual_column || self.connection_page.is_some() || self.appearance_page
+        if android_mode() && shade_reveals() {
+            // The GPU crops to the rounded contour, including at rest.
+            layer.clear(theme.surface_container_low);
+        } else if android_mode()
+            || !dual_column
+            || self.connection_page.is_some()
+            || self.appearance_page
         {
             layer.fill_round_rect(
                 pad,
                 pad,
                 rect.w,
                 rect.h,
-                if tablet_mode() && design.shade.fullscreen {
+                if shade_reveals() {
                     0.0
                 } else {
                     design.shape.extra_large
@@ -336,7 +342,9 @@ impl Shell {
                 theme.on_surface,
             );
         }
-        if separate_tiles {
+        // The entire body is made of independent textures in this mode.
+        // Avoid allocating a transparent panel and computing two masks for it.
+        if separate_tiles && (!android_mode() || self.system_status.error.is_none()) {
             return;
         }
         if self.notifications_open {
@@ -364,7 +372,7 @@ impl Shell {
                 );
                 self.paint_player(&mut body, fonts, theme, r);
             }
-            for (icon, label, action) in tiles() {
+            for (icon, label, action) in tiles().filter(|_| !separate_tiles) {
                 let i = quick_action_index(action);
                 let Some(tile) = quick_setting_tile(rect, action) else {
                     continue;
@@ -403,7 +411,7 @@ impl Shell {
                 );
             }
 
-            if !smart_dock() {
+            if !smart_dock() && !separate_tiles {
                 let button = shade_style_button(rect);
                 let x = button.x - rect.x + pad;
                 let y = button.y - rect.y + pad - self.shade_scroll;
@@ -540,28 +548,41 @@ impl Shell {
                 }
                 let (a, b, c) = swatches[i];
                 let cy = y + ch / 2.0;
+                // Compress the colour samples before shortening the label.
+                // Keep the text origin fixed when the selection changes.
+                let q = &design.quick_settings;
+                let sample_scale = if android_mode() {
+                    (cw / 286.).clamp(0.45, 1.)
+                } else {
+                    1.
+                };
+                let label_x = q.chip_label_x * sample_scale;
+                let style = if android_mode() && cw < 190. {
+                    material::label()
+                } else {
+                    material::body()
+                };
                 body.circle(
-                    x + design.quick_settings.swatch_first_x,
+                    x + q.swatch_first_x * sample_scale,
                     cy,
-                    design.quick_settings.swatch_radius,
+                    q.swatch_radius * sample_scale,
                     a,
                 );
                 body.circle(
-                    x + design.quick_settings.swatch_first_x + design.quick_settings.swatch_gap,
+                    x + q.swatch_first_x * sample_scale + q.swatch_gap * sample_scale,
                     cy,
-                    design.quick_settings.swatch_radius,
+                    q.swatch_radius * sample_scale,
                     b,
                 );
                 body.circle(
-                    x + design.quick_settings.swatch_first_x
-                        + 2.0 * design.quick_settings.swatch_gap,
+                    x + q.swatch_first_x * sample_scale + 2.0 * q.swatch_gap * sample_scale,
                     cy,
-                    design.quick_settings.swatch_radius,
+                    q.swatch_radius * sample_scale,
                     c,
                 );
                 let name = fit_text(
                     fonts,
-                    material::body(),
+                    style,
                     if android::russian() {
                         match variant_i {
                             ColorVariant::TonalSpot => "Пастель",
@@ -577,14 +598,19 @@ impl Shell {
                     } else {
                         variant_i.name()
                     },
-                    cw - design.quick_settings.chip_label_x
-                        - design.quick_settings.chip_label_padding,
+                    (cw - label_x
+                        - if android_mode() && !selected {
+                            14.
+                        } else {
+                            q.chip_label_padding
+                        })
+                    .max(1.),
                 );
                 fonts.draw_text_role(
                     &mut body,
-                    x + design.quick_settings.chip_label_x,
-                    cy - material::body().line_height / 2.0,
-                    material::body(),
+                    x + label_x,
+                    cy - style.line_height / 2.0,
+                    style,
                     &name,
                     on,
                 );
@@ -863,7 +889,7 @@ impl Shell {
     }
 }
 impl Shell {
-    fn append_desktop_tiles(
+    pub(super) fn append_control_tiles(
         &mut self,
         frame: &mut OverlayFrame,
         fonts: &mut Fonts,
@@ -874,9 +900,10 @@ impl Shell {
     ) {
         let rect = placement.source;
         let design = config::design();
+        let header = controls_header(rect, false);
         let viewport = RectF {
-            y: rect.y + quick_tiles_top(),
-            h: (rect.h - quick_tiles_top()).max(0.0),
+            y: rect.y + header,
+            h: (rect.h - header).max(0.0),
             ..rect
         };
         let inset = self.tile_inset();
@@ -887,9 +914,54 @@ impl Shell {
                 frame.pieces.push((layer, alpha));
             }
         }
+        let theme_key = theme.cache_key();
+        let radius = shade_radius();
+        let android = android_mode();
+        if android {
+            let mut slot = shade_style_button(rect);
+            slot.y -= self.shade_scroll;
+            let key = KeyHash::new()
+                .u64(theme_key)
+                .f32(slot.w)
+                .f32(slot.h)
+                .bool(self.hover_tile == Some(ShadeTile::Style))
+                .bool(self.focus_tile == Some(ShadeTile::Style))
+                .finish();
+            if self
+                .style_motion
+                .tile
+                .as_ref()
+                .is_none_or(|(old, _)| *old != key)
+            {
+                let mut raster = Surface::new(slot.w.ceil() as u32, slot.h.ceil() as u32);
+                self.paint_control_tile(
+                    &mut raster,
+                    fonts,
+                    theme,
+                    RectF {
+                        x: 0.,
+                        y: 0.,
+                        ..slot
+                    },
+                    None,
+                    ui("Style", "Стиль"),
+                    "palette",
+                );
+                self.style_motion.tile = Some((key, raster.to_memory_buffer()));
+            }
+            let buffer = self.style_motion.tile.as_ref().unwrap().1.clone();
+            if let Some(mut layer) = LayerFrame::clipped(buffer, slot, viewport, placement) {
+                layer.rounded = Some(RoundedClip {
+                    rect: placement.target,
+                    radius,
+                });
+                frame.pieces.push((layer, alpha));
+            }
+        }
+        let position = quick_setting_positions(rect);
         for spec @ (_, _, action) in tiles() {
             let i = quick_action_index(action);
-            let Some(mut tile) = quick_setting_tile(rect, action) else {
+            let Some(mut tile) = position(action) else {
                 continue;
             };
             tile.y += inset - self.shade_scroll;
@@ -898,33 +970,48 @@ impl Shell {
             }
             let press = PressKey::Tile(i);
             let mut key = KeyHash::new()
-                .u64(theme.cache_key())
+                .u64(theme_key)
                 .f32(tile.w)
                 .f32(tile.h)
                 .f32(self.press_scale(press))
                 .f32(self.switch_spring(action))
                 .bool(self.press_tile == Some(action));
-            let offset = (
-                tile.x - rect.x + design.shadow.padding,
-                tile.y - rect.y + design.shadow.padding,
-            );
+            let offset = if android {
+                key = key
+                    .bool(self.hover_tile == Some(ShadeTile::Control(action)))
+                    .bool(self.focus_tile == Some(ShadeTile::Control(action)));
+                (0., 0.)
+            } else {
+                (
+                    tile.x - rect.x + design.shadow.padding,
+                    tile.y - rect.y + design.shadow.padding,
+                )
+            };
             if let Some((cx, cy, r, a)) = self.ripple_draw(press) {
                 key = key.f32(cx - offset.0).f32(cy - offset.1).f32(r).f32(a);
             }
             key = match action {
+                QuickAction::Sound => key.u64(self.status_revision),
                 QuickAction::Wifi | QuickAction::Bluetooth => {
                     let radio = if action == QuickAction::Wifi {
                         &self.system_status.wifi
                     } else {
                         &self.system_status.bluetooth
                     };
-                    key.str(&radio.label).bool(radio.busy).bool(radio.available)
+                    key.str(&radio.label)
+                        .bool(radio.busy)
+                        .bool(radio.available)
+                        .u64(self.status_revision)
                 }
                 QuickAction::Brightness => key
                     .f32(brightness)
                     .bool(self.brightness_available)
                     .bool(self.brightness_error),
-                QuickAction::NightLight => key.bool(self.night_light_available),
+                QuickAction::NightLight => key
+                    .bool(self.night_light_available)
+                    .bool(self.night_light_on),
+                QuickAction::Quiet => key.bool(self.notifications.quiet),
+                QuickAction::ReduceMotion => key.bool(self.reduce_motion),
                 _ => key,
             };
             let key = key.finish();
@@ -933,25 +1020,37 @@ impl Shell {
                 .is_none_or(|(old, _)| *old != key)
             {
                 let mut raster = Surface::new(tile.w.ceil() as u32, tile.h.ceil() as u32);
-                self.paint_desktop_tile(
-                    &mut raster,
-                    fonts,
-                    theme,
-                    RectF {
-                        x: 0.0,
-                        y: 0.0,
-                        ..tile
-                    },
-                    i,
-                    spec,
-                    brightness,
-                    offset,
-                );
+                let local = RectF {
+                    x: 0.,
+                    y: 0.,
+                    ..tile
+                };
+                if android {
+                    self.paint_control_tile(
+                        &mut raster,
+                        fonts,
+                        theme,
+                        local,
+                        Some(action),
+                        spec.1,
+                        spec.0,
+                    );
+                } else {
+                    self.paint_desktop_tile(
+                        &mut raster,
+                        fonts,
+                        theme,
+                        local,
+                        i,
+                        spec,
+                        brightness,
+                        offset,
+                    );
+                }
                 self.desktop_tiles[i] = Some((key, raster.to_memory_buffer()));
             }
             let buffer = self.desktop_tiles[i].as_ref().unwrap().1.clone();
             if let Some(mut layer) = LayerFrame::clipped(buffer, tile, viewport, placement) {
-                let radius = design.shape.extra_large;
                 if tile.bottom() > rect.bottom() - radius
                     && (tile.x < rect.x + radius || tile.right() > rect.right() - radius)
                 {

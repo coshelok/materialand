@@ -20,6 +20,10 @@ pub fn on_pointer_motion(state: &mut State, location: Point<f64, Logical>, time:
             .clamp(0.0, f64::from((state.display.size.h - 1).max(0))),
     ));
     state.cursor = location;
+    if state.shell.editing_widgets() {
+        state.shell.widget_motion(location);
+        return;
+    }
     if let Some(switcher) = &mut state.switcher {
         switcher.hover = switcher.hit(state.display.size, location);
         return;
@@ -150,7 +154,15 @@ pub fn on_pointer_motion(state: &mut State, location: Point<f64, Logical>, time:
     refresh_focus(state, time);
 }
 pub(super) fn refresh_focus(state: &mut State, time: u32) {
-    let focus = match target(state, state.cursor) {
+    let selected = target(state, state.cursor);
+    state.shell.hover_tile = match selected {
+        Target::Shell(
+            super::target::Control::Quick(a) | super::target::Control::ConnectionPage(a),
+        ) => Some(shell::ShadeTile::Control(a)),
+        Target::Shell(super::target::Control::AppearancePage) => Some(shell::ShadeTile::Style),
+        _ => None,
+    };
+    let focus = match selected {
         Target::Window(WindowHit::Client {
             surface, origin, ..
         }) => Some((surface, origin)),
@@ -212,6 +224,20 @@ fn release_volume(state: &mut State) {
 }
 
 pub(crate) fn pointer_button(state: &mut State, button: u32, pressed: bool, time: u32) {
+    if state.shell.editing_widgets() && !state.forwarded_buttons.contains(&button) {
+        if pressed {
+            state.swallowed_buttons.insert(button);
+            state.super_tap.cancel();
+        } else if !state.swallowed_buttons.remove(&button) {
+            return;
+        }
+        if button == BTN_LEFT {
+            state.shell.consume_menu_release = false;
+            state.shell.widget_button(state.cursor, pressed);
+            state.shell.consume_menu_release = pressed && !state.shell.editing_widgets();
+        }
+        return;
+    }
     if super::switcher::button(state, button, pressed) {
         if state.switcher.is_none() && !pressed {
             refresh_focus(state, time);
@@ -232,6 +258,7 @@ pub(crate) fn pointer_button(state: &mut State, button: u32, pressed: bool, time
         if state.swallowed_buttons.remove(&button) {
             if button == BTN_LEFT {
                 if !super::gestures::direct::end(state, time) {
+                    state.overview.release_timestamp(time);
                     finish_compositor_press(state, state.cursor);
                 }
                 refresh_focus(state, time);
@@ -293,7 +320,11 @@ pub(crate) fn pointer_button(state: &mut State, button: u32, pressed: bool, time
         let rect = menu
             .layout(state.display.size.w as f32, state.display.size.h as f32)
             .rect;
-        if !rect.contains(state.cursor) {
+        if !rect.contains(state.shell.app_menu_point(
+            state.display.size.w as f32,
+            state.display.size.h as f32,
+            state.cursor,
+        )) {
             state.shell.close_app_menu();
             state.shell.consume_menu_release = button == BTN_LEFT;
             state.swallowed_buttons.insert(button);
@@ -414,6 +445,9 @@ pub(crate) fn pointer_button(state: &mut State, button: u32, pressed: bool, time
             state.swallowed_buttons.insert(button);
             if button == BTN_LEFT {
                 super::target::press(state, control, state.cursor);
+                if state.overview.open {
+                    state.overview.press_timestamp(time);
+                }
             } else if button == 0x111 {
                 if matches!(control, super::target::Control::SplitDivider) {
                     state.end_split();
@@ -432,7 +466,7 @@ pub(crate) fn pointer_button(state: &mut State, button: u32, pressed: bool, time
                 && !state.overview.open
             {
                 super::navigation::open_shade(state, true);
-                state.shell.appearance_page = true;
+                state.shell.set_style_page(true, false);
             }
         }
     }

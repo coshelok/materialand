@@ -6,6 +6,40 @@ pub(super) fn row_spring(value: f32) -> Spring {
     Spring::at(value, d.reflow_stiffness, d.reflow_damping)
 }
 
+/// Pixel velocity for either axis. Coalesced samples can share a timestamp.
+/// Keep the previous timed position in that case so the next delta includes
+/// all movement. An idle hold before release discards fling momentum.
+#[derive(Clone, Copy, Default)]
+pub(super) struct DragVelocity {
+    sample: Option<(f32, u32)>,
+    pub speed: f32,
+}
+impl DragVelocity {
+    pub fn update(&mut self, pos: f32, time: u32) {
+        if let Some((last, prev_time)) = self.sample {
+            let elapsed = time.wrapping_sub(prev_time);
+            if elapsed == 0 {
+                return;
+            }
+            self.speed = if elapsed > 100 {
+                0.
+            } else {
+                let speed = (pos - last) * 1000. / elapsed as f32;
+                crate::motion::filtered_velocity(self.speed, speed, elapsed, 4000.)
+            };
+        }
+        self.sample = Some((pos, time));
+    }
+    pub fn expire(&mut self, time: u32) {
+        if self
+            .sample
+            .is_some_and(|(_, last)| time.wrapping_sub(last) > 100)
+        {
+            *self = Self::default();
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct CardMotion {
     slot: Spring,
@@ -13,8 +47,7 @@ pub(super) struct CardMotion {
     grid_y: Spring,
     slot_target: f32,
     offset: Spring,
-    drag_sample: Option<(f32, u32)>,
-    drag_velocity: f32,
+    pub(super) drag_velocity: DragVelocity,
     exit_edge: Option<f32>,
     waiting: Option<f32>,
     close_ready: bool,
@@ -28,13 +61,19 @@ impl CardMotion {
             grid_y: row_spring(slot % d.grid_rows as f32),
             slot_target: slot,
             offset: Spring::at(0.0, d.dismiss_stiffness, d.dismiss_damping),
-            drag_sample: None,
-            drag_velocity: 0.0,
+            drag_velocity: DragVelocity::default(),
             exit_edge: None,
             waiting: None,
             close_ready: false,
         }
     }
+    pub fn retune(&mut self, row: Spring, dismiss: Spring) {
+        self.slot.retune(row);
+        self.grid_x.retune(row);
+        self.grid_y.retune(row);
+        self.offset.retune(dismiss);
+    }
+
     pub fn slot(&self) -> f32 {
         self.slot.value()
     }
@@ -67,28 +106,17 @@ impl CardMotion {
     }
     pub fn hold(&mut self) {
         self.offset.snap(self.offset.value());
-        self.drag_sample = None;
-        self.drag_velocity = 0.0;
+        self.drag_velocity = DragVelocity::default();
     }
     pub fn drag_to(&mut self, offset: f32, time: u32) {
-        if let Some((last, last_time)) = self.drag_sample {
-            let elapsed = time.wrapping_sub(last_time);
-            if (1..=100).contains(&elapsed) {
-                let velocity = (offset - last) * 1000.0 / elapsed as f32;
-                self.drag_velocity =
-                    (self.drag_velocity * 0.4 + velocity * 0.6).clamp(-4000.0, 4000.0);
-            } else {
-                self.drag_velocity = 0.0;
-            }
-        }
-        self.offset.snap(offset.min(0.0));
-        self.drag_sample = Some((offset, time));
+        let offset = offset.min(0.);
+        self.offset.snap(offset);
+        self.drag_velocity.update(offset, time);
     }
     pub fn return_from_drag(&mut self, reduced: bool) {
         self.offset.set_target(0.0);
-        self.offset.set_velocity(self.drag_velocity);
-        self.drag_sample = None;
-        self.drag_velocity = 0.0;
+        self.offset.set_velocity(self.drag_velocity.speed);
+        self.drag_velocity = DragVelocity::default();
         if reduced {
             self.offset.finish();
         }
@@ -100,9 +128,8 @@ impl CardMotion {
         self.exit_edge = Some(edge);
         self.offset
             .set_target(edge - config::design().overview.card_height);
-        self.offset.set_velocity(self.drag_velocity.min(0.0));
-        self.drag_sample = None;
-        self.drag_velocity = 0.0;
+        self.offset.set_velocity(self.drag_velocity.speed.min(0.0));
+        self.drag_velocity = DragVelocity::default();
         if reduced {
             self.offset.finish();
         }
@@ -147,6 +174,44 @@ impl CardMotion {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn drag_filter_tracks_time_including_wrap_coalescing_and_release_after_hold() {
+        let run = |dt| {
+            let mut v = DragVelocity::default();
+            for elapsed in (0u32..=80).step_by(dt) {
+                v.update(-(elapsed as f32), (u32::MAX - 40).wrapping_add(elapsed));
+            }
+            v
+        };
+        let mut v = run(4);
+        for dt in [1, 5, 8, 16, 20, 40] {
+            assert!((v.speed - run(dt).speed).abs() < 0.001);
+        }
+        assert!(v.speed < -900.);
+        let prev = v.speed;
+        v.update(-85., 39);
+        assert_eq!(v.speed, prev);
+        v.update(-90., 49);
+        assert!(v.speed < prev);
+        v.expire(150);
+        assert_eq!(v.speed, 0.);
+    }
+
+    #[test]
+    fn interrupted_return_uses_measured_velocity_and_paused_return_stays_in_place() {
+        let mut card = CardMotion::new(0.);
+        card.drag_to(-10., 10);
+        card.drag_to(-36., 25);
+        let mut paused = card.clone();
+        card.return_from_drag(false);
+        card.tick(0.001, false);
+        assert!(card.offset() < -36.);
+        paused.drag_velocity.expire(140);
+        paused.return_from_drag(false);
+        paused.tick(0.001, false);
+        assert!(paused.offset() > -36.);
+    }
+
     #[test]
     fn released_card_keeps_moving_up_and_requests_close_only_after_leaving_the_screen() {
         for hz in [60, 144, 240] {

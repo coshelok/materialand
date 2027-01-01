@@ -245,7 +245,7 @@ impl Drag {
     }
 }
 pub(super) fn cancel_control(state: &mut State) {
-    state.shell.notice_drag = None;
+    state.shell.release_notice(false);
     if matches!(
         state.launcher_swipe.direct.map(|d| d.origin),
         Some(Origin::ShadeItem(..))
@@ -292,6 +292,9 @@ pub(in crate::input) fn motion(state: &mut State, time: u32) -> bool {
             Action::Cancel
         };
         cancel_control(state);
+        if matches!(drag.action, Action::Page) {
+            state.launcher_swipe.page = Some(PageDrag::begin(state, true));
+        }
         state.launcher_swipe.direct = Some(drag);
     }
     let (w, h) = (drag.size.0 as f32, drag.size.1 as f32);
@@ -308,9 +311,22 @@ pub(in crate::input) fn motion(state: &mut State, time: u32) -> bool {
         state.launcher_swipe.y = delta.y;
     }
     if let Action::Dismiss(id, revision) = drag.action {
-        state.shell.notice_drag = Some((id, revision, delta.x as f32));
+        // This gesture owns the same clock and filter as panel pulls.
+        let swipe = &mut state.launcher_swipe;
+        if let Some((last, previous)) = swipe.sample {
+            let elapsed = time.wrapping_sub(last);
+            if (1..=100).contains(&elapsed) {
+                let speed = (delta.x - previous) as f32 * 1000. / elapsed as f32;
+                swipe.velocity =
+                    crate::motion::filtered_velocity(swipe.velocity, speed, elapsed, 4000.);
+            } else if elapsed > 100 {
+                swipe.velocity = 0.;
+            }
+        }
+        swipe.sample = Some((time, delta.x));
+        state.shell.drag_notice(id, revision, delta.x as f32);
     }
-    if matches!(drag.action, Action::Panel) {
+    if matches!(drag.action, Action::Panel | Action::Page) {
         let dx = delta.x - state.launcher_swipe.x;
         let dy = delta.y - state.launcher_swipe.y;
         swipe_update(state, DEVICE, dx, dy, time);
@@ -328,19 +344,19 @@ pub(in crate::input) fn end(state: &mut State, time: u32) -> bool {
         cancel_swipe(state);
         return true;
     }
-    if matches!(drag.action, Action::Panel) {
+    if matches!(drag.action, Action::Panel | Action::Page) {
         swipe_end(state, DEVICE, false, time);
         return true;
     }
     let matched = matches!(drag.action, Action::Tap) && origin(state) == Some(drag.origin);
-    if !matched {
+    if !matched && !matches!(drag.action, Action::Dismiss(..)) {
         cancel_control(state);
     }
-    let context = std::mem::take(&mut state.launcher_swipe).context;
-    if context != Some(SwipeContext::current(state)) {
+    let swipe = std::mem::take(&mut state.launcher_swipe);
+    if swipe.context != Some(SwipeContext::current(state)) {
+        state.shell.cancel_notice();
         return true;
     }
-    let (w, h) = (drag.size.0 as f32, drag.size.1 as f32);
     let delta = state.cursor - drag.start;
     let enough = delta.x.abs() >= 64.;
     match drag.action {
@@ -357,22 +373,37 @@ pub(in crate::input) fn end(state: &mut State, time: u32) -> bool {
             Origin::ShadeOutside => state.shell.set_quick_settings_open(false),
             _ => {}
         },
-        Action::Dismiss(id, revision)
-            if delta.x.abs() >= 88.
-                && delta.x.abs() > delta.y.abs() * 1.25
-                && revision == state.shell.notifications.revision =>
-        {
+        Action::Dismiss(id, revision) => {
+            let velocity = if swipe
+                .sample
+                .is_some_and(|(last, _)| time.wrapping_sub(last) <= 100)
+            {
+                swipe.velocity
+            } else {
+                0.
+            };
+            let dismiss = state.shell.notice_drag.is_some_and(|(held, seen, dx)| {
+                let outward = velocity * dx.signum();
+                // A short, deliberate flick can finish a swipe. A brisk reversal
+                // cancels even a long drag, including a re-grab on the way home.
+                held == id
+                    && seen == revision
+                    && revision == state.shell.notifications.revision
+                    && delta.x.abs() > delta.y.abs() * 1.25
+                    && dx.abs() >= 48.
+                    && (dx.abs() >= 88. || outward > 800.)
+                    && outward > -420.
+            });
+            state.shell.release_notice_with_velocity(dismiss, velocity);
+            if !dismiss {
+                return true;
+            }
             crate::input::target::press(
                 state,
                 Control::Notification(shell::NotificationHit::Dismiss(id)),
                 state.cursor,
             );
             state.shell.consume_menu_release = false;
-        }
-        Action::Page if enough => {
-            state
-                .shell
-                .turn_home_page(w, h, if delta.x < 0. { 1 } else { -1 })
         }
         Action::Previous if enough => crate::input::home::previous_task(state),
         Action::Back if enough => {

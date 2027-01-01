@@ -2,6 +2,7 @@
 use super::*;
 pub fn show_home(state: &mut State) {
     super::prepare_shell_overlay(state);
+    let from_recents = state.capture_recents_home();
     state.overview.close(state.shell.reduce_motion);
     state.shell.cancel_presses();
     if let Some(button) = state.interaction.button() {
@@ -16,8 +17,14 @@ pub fn show_home(state: &mut State) {
     // Clearing focus once avoids activating other windows as we hide them.
     let serial = state.next_serial();
     state.focus_window(None, serial);
+    let had_windows = !windows.is_empty();
     for window in windows {
         state.minimize_window(&window);
+    }
+    if from_recents {
+        // The live card owns the exit. A second spring to the dock would
+        // pull it toward the desktop, then flash back as Recents settles.
+        state.shell.clear_departures();
     }
     if shell::android_mode() {
         state.shell.turn_home_page(
@@ -26,7 +33,9 @@ pub fn show_home(state: &mut State) {
             i32::MIN,
         );
     }
-    state.shell.reveal_home();
+    if !shell::android_mode() || (had_windows && !from_recents) {
+        state.shell.reveal_home();
+    }
 }
 pub(super) fn launch_or_focus(
     state: &mut State,

@@ -2,12 +2,14 @@
 use super::*;
 
 mod drawer;
-pub(super) use drawer::{drawer_buttons, Drawer};
+pub(crate) use drawer::drawer_buttons;
+pub(super) use drawer::Drawer;
 mod favorites;
 pub(super) use favorites::default_pins;
+mod artwork;
 mod icons;
 mod wallpaper;
-pub(super) use wallpaper::{bloom, horizon};
+pub(super) use wallpaper::{bloom, bloom_photo, horizon};
 
 fn system_russian() -> bool {
     static RU: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -20,7 +22,7 @@ fn system_russian() -> bool {
     })
 }
 
-pub(super) fn russian() -> bool {
+pub(crate) fn russian() -> bool {
     let d = config::design();
     d.navigation.mode == "android"
         && (d.android.language == "ru" || d.android.language == "auto" && system_russian())

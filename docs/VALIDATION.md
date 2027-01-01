@@ -1,5 +1,116 @@
 # Validation
 
+## Current desktop UX pass, 2026-12-31
+
+Start with the [visual review and measurements](UX_REVIEW.md). The baseline
+was 15706ea with the incoming local changes. It passed 341 tests with 38
+ignored. In this working tree, formatting, diff whitespace, all-targets
+check, strict Clippy and the locked offline release build passed. The
+default suite passed 375 with 45 ignored in both debug and release. The Android filter passed 40
+with 11 ignored. This is a subset. The executable reports 0.10.0.
+
+Run the following from the project root.
+
+```sh
+cargo fmt --all -- --check
+git diff --check
+cargo check --all-targets --locked --offline
+cargo clippy --all-targets --locked --offline -- -D warnings
+cargo test --locked --offline
+cargo test --locked --offline android_
+cargo test --release --locked --offline
+cargo build --release --locked --offline
+PYTHONPYCACHEPREFIX="$PWD/target/test-python" python -m py_compile src/app/settings.py tools/*.py
+EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 cargo test --locked --offline egl_ -- --ignored --test-threads=1
+EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 cargo test --locked --offline -- --ignored --skip write_ --skip measure_theme_input_preparation --skip android_search_typing_cpu --test-threads=1
+```
+
+The two surfaceless EGL shader tests passed. Mesa warned about forced software
+rendering when an explicit device is selected. There was no /dev/dri available.
+The broader opt-in command **failed** with two passed and 27 failed.
+Twenty-five tests reached EPERM during the Wayland server flush in
+`desktop/integration_tests.rs` before client interaction, including the new
+Home to Recents interruption test. Two system-service tests could not start
+their private buses. A standalone private D-Bus server could not bind a socket.
+No existing display or session bus was used as a fallback. Repeat on a host
+that supports private Unix sockets and Wayland descriptor passing.
+
+The Python source and tools compile. A headless import with the release
+default document verified the 13 choice lists, 7 primary Motion keys and 4
+ordered controls. The GTK editor, its drag source, frame clock and file
+chooser still require a graphical session. The release executable validated
+a copy of the user's config without writing, saved an exact pre-profile
+backup on initialization, produced byte-identical results on repeat init,
+retained the original window damping through compaction and validated a
+fresh config in a separate XDG_CONFIG_HOME.
+
+### Native fixtures and visual index
+
+The tests use the regular shell painters with deterministic test data.
+Run with no preview size override for the Full HD index. ffmpeg with libx264
+is required for the three silent clips. The index script checks PNG headers
+and links local files. Run it after the writers have exited successfully.
+
+```sh
+cargo test --release --locked --offline -- --ignored --test-threads=1 \
+  write_android_previews write_android_style_frames write_android_notice_frames \
+  write_android_workspace_frames write_android_motion_preview \
+  write_tablet_window_lifecycle_preview write_tablet_geometry_motion_preview
+MATERIALAND_SAVE_PREVIEWS=1 cargo test --release --locked --offline windows_full_hd_visual_regression
+python tools/preview_gallery.py
+for clip in android-motion tablet-window-lifecycle tablet-window-modes; do
+  ffmpeg -v error -xerror -i "target/visual-audit/$clip.mp4" -f null -
+done
+```
+
+Open `target/visual-audit/index.html` locally. For variant passes preserve the
+default images by running the same test executable from a different working
+directory. `MATERIALAND_PREVIEW_LANGUAGE=ru`, `MATERIALAND_PREVIEW_CLOCK_SIDE=right`,
+`MATERIALAND_PREVIEW_NAVIGATION=gestures`, `MATERIALAND_PREVIEW_IMAGE=/path/to/photo.jpg`,
+`MATERIALAND_PREVIEW_SIZE=720x420`, `MATERIALAND_PREVIEW_FULLSCREEN=false` and
+`MATERIALAND_PREVIEW_SCENE=apps,search,empty` are fixture controls for
+`write_android_previews`. A standalone test process takes
+`MATERIALAND_ANDROID_FIXTURE=1` to select the Android profile. Normal Cargo
+runs use the test helper to isolate the process.
+
+### Paired CPU protocol
+
+```sh
+python tools/motion_response.py
+MATERIALAND_ANDROID_FIXTURE=1 cargo test --release --locked --offline write_android_cpu_samples -- --ignored --nocapture
+MATERIALAND_ANDROID_FIXTURE=1 cargo test --release --locked --offline android_search_typing_cpu -- --ignored --nocapture
+cargo test --release --locked --offline measure_theme_input_preparation -- --ignored --nocapture
+python tools/measure_cpu.py target/ux-pass/baseline-test target/ux-pass/verified-test >target/ux-pass/paired.json
+```
+
+The last command needs **test executables** from both builds. Save each
+executable printed by `cargo test --release --locked --offline --no-run`
+under a different name before rebuilding. For an older snapshot, copy
+only the `write_android_cpu_samples` test from `src/shell/previews/android_pc.rs`
+before compiling it. The two measurement paths and inputs must agree.
+The local `target/ux-pass/before` contains the incoming source plus that probe.
+The script alternates execution order, starts a new process for each probe,
+captures maximum RSS with wait4, saves each run's summary and reports
+medians over five runs. This measures the CPU work of individual functions.
+It excludes scene submission, GPU work, presentation, input latency and
+power. The working directory under target is local evidence and is not
+part of the source distribution.
+
+### Changed regression expectations
+
+- A launcher row cache now keeps recent queries as well as visible rows.
+  The new checks bound count and pixel storage, count rerasterizations and
+  verify reuse on Backspace. Limiting the cache to the current viewport
+  would discard those entries.
+- Compact shade keyboard navigation scrolls just enough to expose the first
+  row at 720 × 420. The taller fixture still checks zero scroll. The tile
+  cache test finishes the Reduce motion switch before isolating a Wi-Fi press.
+- Profile tests load TOML so they exercise resolution before user overrides.
+  Config tests also cover resetting a key and recognized full legacy files.
+- Geometry tests cover a disappearing endpoint at fixed gesture progress.
+  The ignored Wayland version asserts order, continuity, retained focus
+  ownership and early selection. See [window motion](WINDOW_MOTION.md).
+
 ## Window frames and Alt+Tab
 
 Use the CPU checks, optional timing probe and Wayland integration tests

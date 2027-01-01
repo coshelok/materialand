@@ -25,12 +25,17 @@ impl Shell {
                     center.1 - diameter / 2. + 2.,
                     diameter,
                     diameter,
-                    diameter / 2.,
+                    diameter
+                        * if design.apps.icon_shape == "circle" {
+                            0.5
+                        } else {
+                            0.28
+                        },
                     6.,
                     Theme::with_alpha(theme.shadow, 0.28),
                 );
             }
-            self.adaptive_icon(s, fonts, theme, &app.icon, center, diameter);
+            self.draw_adaptive(s, fonts, theme, &app.icon, center, diameter, on_home);
         } else {
             // Desktop icon themes mix square and freeform assets. A common circular
             // container gives them a stable silhouette without recoloring the logo.
@@ -66,10 +71,19 @@ impl Shell {
                 );
             }
         }
-        let label_style = if android_mode() {
+        if !(if on_home {
+            design.home.show_labels
+        } else {
+            design.launcher.show_labels
+        }) {
+            return;
+        }
+        let android = android_mode();
+        let size = (design.apps.label_size * design.fonts.scale).round();
+        let style = if android {
             TextStyle {
-                size: 17.,
-                line_height: 23.,
+                size,
+                line_height: size + 4.,
                 ..TextStyle::title_small()
             }
         } else if tablet_mode() {
@@ -77,74 +91,81 @@ impl Shell {
         } else {
             TextStyle::body_medium()
         };
+        let wallpaper = android && on_home;
+        let width = if wallpaper {
+            (s.width() as f32 - 6.).max(1.)
+        } else {
+            design.launcher.tile_size
+        };
         let caption = truncate(
             &app.name,
-            if android_mode() {
+            if android {
                 64
             } else {
                 design.apps.label_max_chars
             },
         );
-        let width = design.launcher.tile_size;
-        let label = fit_text(fonts, label_style, &caption, width);
-        let lines = if android_mode() && label != caption {
-            label
-                .trim_end_matches('…')
-                .rfind(char::is_whitespace)
-                .map(|split| {
-                    let (first, rest) = caption.split_at(split);
-                    [
-                        first.to_string(),
-                        fit_text(fonts, label_style, rest.trim(), width),
-                    ]
-                })
+        let first = fit_text(fonts, style, &caption, width);
+        let remaining = design.launcher.tile_size - design.apps.label_y;
+        let split =
+            (android && !on_home && first != caption && remaining >= 2. * style.line_height + 2.)
+                .then(|| first.trim_end_matches('…').rfind(char::is_whitespace))
+                .flatten();
+        let lines = if let Some(at) = split {
+            let (left, right) = caption.split_at(at);
+            [left.to_owned(), fit_text(fonts, style, right.trim(), width)]
         } else {
-            None
-        }
-        .unwrap_or([label, String::new()]);
-        for (i, label) in lines.into_iter().enumerate() {
-            if label.is_empty() {
-                continue;
-            }
-            let label_y = y + design.apps.label_y + 20. * i as f32;
-            let lw = fonts.text_width_styled(label_style, &label);
-            let home_label = on_home && android_mode();
-            if home_label {
-                // Keep white labels readable even on the bright lake reflection.
-                // The glyph halo is cached with the shortcut, not painted each frame.
+            [first, String::new()]
+        };
+        let count = if lines[1].is_empty() { 1. } else { 2. };
+        let height = style.line_height * count;
+        let top = if android {
+            design
+                .apps
+                .label_y
+                .min(design.launcher.tile_size - height - 2.)
+                .max(0.)
+        } else {
+            design.apps.label_y
+        };
+        for (i, line) in lines.iter().enumerate().filter(|(_, l)| !l.is_empty()) {
+            // A row shares one baseline even when a name has no ascenders.
+            // Keep the shadow in the cached caption, off the animation path.
+            let left = center.0 - fonts.text_width_styled(style, line) * 0.5;
+            let baseline = y + top + style.line_height * i as f32;
+            let ink = if wallpaper {
+                let light = theme.is_dark
+                    || matches!(design.android.wallpaper.as_str(), "image" | "horizon");
+                let shadow = if light { Color::BLACK } else { Color::WHITE };
                 for (dx, dy, a) in [
-                    (-1., -1., 0.55),
-                    (0., -1., 0.65),
-                    (1., -1., 0.55),
-                    (-1., 0., 0.70),
-                    (1., 0., 0.70),
-                    (-1., 1., 0.60),
-                    (0., 1., 0.75),
-                    (1., 1., 0.60),
-                    (0., 2., 0.42),
+                    (-1., 0., 0.62),
+                    (1., 0., 0.62),
+                    (0., -1., 0.62),
+                    (-1., -1., 0.38),
+                    (1., -1., 0.38),
+                    (-1., 1., 0.48),
+                    (1., 1., 0.48),
+                    (0., 2., 0.40),
+                    (0., 1., 0.85),
                 ] {
                     fonts.draw_text_role(
                         s,
-                        center.0 - lw / 2. + dx,
-                        label_y + dy,
-                        label_style,
-                        &label,
-                        Theme::with_alpha(Color::BLACK, a),
+                        left + dx,
+                        baseline + dy,
+                        style,
+                        line,
+                        Theme::with_alpha(shadow, a),
                     );
                 }
-            }
-            fonts.draw_text_role(
-                s,
-                x + design.launcher.tile_size / 2.0 - lw / 2.0,
-                label_y,
-                label_style,
-                &label,
-                if home_label {
+                if light {
                     Color::WHITE
                 } else {
                     theme.on_surface
-                },
-            );
+                }
+            } else {
+                theme.on_surface
+            };
+            fonts.draw_text_role(s, left, baseline, style, line, ink);
         }
     }
 }

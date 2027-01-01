@@ -3,15 +3,66 @@ use super::*;
 #[derive(Clone, Copy, Debug)]
 pub struct WindowPose {
     pub source: RectF,
+    /// Bounds of the uniformly scaled surface tree, including any cropped area.
     pub target: RectF,
+    pub clip: Option<RoundedClip>,
     pub alpha: f32,
 }
 impl WindowPose {
+    /// Ease the mask away when the committed, square frame catches up.
+    pub(crate) fn transition_radius(frame: RectF, rect: RectF) -> f32 {
+        let distance = (rect.x - frame.x)
+            .abs()
+            .max((rect.y - frame.y).abs())
+            .max((rect.right() - frame.right()).abs())
+            .max((rect.bottom() - frame.bottom()).abs());
+        config::design().shape.medium * crate::motion::smooth_opacity(distance / 48.)
+    }
+
+    /// Soft limit with unit slope at landing. Measure travel in screen space
+    /// so a rebound stays small on large displays and offscreen Recents slots.
+    pub(crate) fn spatial_progress(progress: f32, from: RectF, to: RectF) -> f32 {
+        if progress <= 1. {
+            return progress.max(0.);
+        }
+        let span = (to.x - from.x)
+            .abs()
+            .max((to.y - from.y).abs())
+            .max((to.right() - from.right()).abs())
+            .max((to.bottom() - from.bottom()).abs())
+            .max((to.w - from.w).abs())
+            .max((to.h - from.h).abs())
+            .max(1.);
+        let limit = (config::design().motion.overshoot_limit - 1.).min(8. / span);
+        if limit > 0. {
+            1. + limit * ((progress - 1.) / limit).tanh()
+        } else {
+            1.
+        }
+    }
+
+    pub fn visible_rect(&self) -> RectF {
+        self.clip.map_or(self.target, |clip| clip.rect)
+    }
+
+    /// Client-side decorations and popups can extend beyond an unclipped frame.
+    pub fn covers(
+        &self,
+        point: Point<f64, Logical>,
+        surface_at: impl FnOnce(Point<f64, Logical>) -> bool,
+    ) -> bool {
+        if let Some(clip) = self.clip {
+            return clip.rect.contains_rounded(point, clip.radius);
+        }
+        self.target.contains(point) || self.source_point(point).is_some_and(surface_at)
+    }
+
     /// Uniformly cover an animated contour; the renderer clips to that contour.
     pub fn cover(source: RectF, viewport: RectF, alpha: f32) -> Self {
         let scale = (viewport.w / source.w.max(1.0)).max(viewport.h / source.h.max(1.0));
         Self {
             source,
+            clip: None,
             target: RectF {
                 x: viewport.x + (viewport.w - source.w * scale) / 2.0,
                 y: viewport.y + (viewport.h - source.h * scale) / 2.0,
@@ -25,6 +76,7 @@ impl WindowPose {
     pub(super) fn centered(frame: RectF, scale: f32, alpha: f32) -> Self {
         Self {
             source: frame,
+            clip: None,
             target: RectF {
                 x: frame.x + frame.w * (1.0 - scale) / 2.0,
                 y: frame.y + frame.h * (1.0 - scale) / 2.0,
@@ -61,7 +113,7 @@ pub(in crate::shell) struct Entrance {
     first_tick: bool,
 }
 impl Entrance {
-    pub(super) fn new(origin: Option<RectF>) -> Self {
+    pub(in crate::shell) fn new(origin: Option<RectF>) -> Self {
         let design = crate::config::design();
         let mut progress = Spring::at(
             0.0,
@@ -83,7 +135,7 @@ impl Entrance {
         motion.reverse(false);
         motion
     }
-    pub(super) fn reverse(&mut self, opening: bool) {
+    pub(in crate::shell) fn reverse(&mut self, opening: bool) {
         let d = &config::design().motion;
         self.progress
             .set_panel_target(opening, d.window_stiffness, d.window_damping);
@@ -91,13 +143,13 @@ impl Entrance {
     pub(super) fn progress(&self) -> f32 {
         self.progress.value().clamp(0.0, 1.0)
     }
-    pub(super) fn built(&mut self) {
+    pub(in crate::shell) fn built(&mut self) {
         self.built = true;
     }
     pub(super) fn presented(&self) -> bool {
         self.presented
     }
-    pub(super) fn present(&mut self) {
+    pub(in crate::shell) fn present(&mut self) {
         self.presented |= self.built;
     }
     pub(in crate::shell) fn step(&mut self, dt: f32) -> bool {
@@ -116,25 +168,20 @@ impl Entrance {
     pub(in crate::shell) fn settled(&self) -> bool {
         self.progress.settled()
     }
-    pub(super) fn pose(&self, frame: RectF) -> WindowPose {
+    pub(in crate::shell) fn pose(&self, frame: RectF) -> WindowPose {
         let design = crate::config::design();
         let progress = self.progress.value().max(0.0);
-        // Keep a large window's landing subtle. The soft limit has unit slope
-        // at the crossing, so reversing at or beyond the target stays smooth.
-        let limit = (design.motion.overshoot_limit - 1.0).min(8.0 / frame.w.max(frame.h).max(1.0));
-        let t = if progress <= 1.0 {
-            progress
-        } else if limit > 0.0 {
-            1.0 + limit * ((progress - 1.0) / limit).tanh()
-        } else {
-            1.0
-        };
-        // Opacity stays at the endpoint while geometry rebounds.
-        let opacity_progress = progress.min(1.0);
-        let alpha = (design.motion.window_initial_alpha
-            + opacity_progress * design.motion.window_alpha_gain)
-            .min(1.0)
-            * crate::motion::smooth_opacity(opacity_progress / 0.12);
+        let origin = self.origin.unwrap_or_else(|| {
+            WindowPose::centered(frame, design.motion.window_initial_scale, 1.).target
+        });
+        let t = WindowPose::spatial_progress(progress, origin, frame);
+        // Keep both alpha endpoints flat. With a custom gain below one, the
+        // quadratic remainder still reaches full opacity before the handoff.
+        let p = progress.min(1.);
+        let gain = design.motion.window_alpha_gain;
+        let initial = design.motion.window_initial_alpha;
+        let alpha = initial * crate::motion::smooth_opacity(p / 0.12)
+            + (1. - initial) * crate::motion::smooth_opacity(p * (gain + (1. - gain).max(0.) * p));
         let Some(icon) = self.origin else {
             return WindowPose::centered(
                 frame,
@@ -148,8 +195,50 @@ impl Entrance {
         let scale = start_scale + (1.0 - start_scale) * t;
         let cx = (icon.x + icon.w / 2.0) * (1.0 - t) + (frame.x + frame.w / 2.0) * t;
         let cy = (icon.y + icon.h / 2.0) * (1.0 - t) + (frame.y + frame.h / 2.0) * t;
+        if android_mode() && t < 1.0 {
+            // A centered entrance interrupted by Home starts with a large
+            // virtual origin. Introduce the crop gradually as it becomes an icon.
+            let amount = crate::motion::smooth_opacity(
+                2.0 * (1.0 - start_scale / design.motion.window_initial_scale.max(0.01)),
+            );
+            let rest = 1.0 - t;
+            let radius = (icon.w.min(icon.h) * 0.48).min(36.0);
+            let radius = amount * rest * rest * (radius + 112.0 * t);
+            if amount > 0. {
+                // Unfold the long axis a beat later and lift off the dock.
+                // The arc and its slope vanish at landing. The same progress
+                // drives both directions, including mid-flight reversals.
+                let arc = amount * t * rest * rest;
+                let lag = 0.64 * arc;
+                // The square-to-native correction must reach zero with a
+                // flat slope before the uncropped rebound takes over.
+                let correction = amount * rest * rest * (1. + t);
+                let w = frame.w * scale + (icon.w - frame.w * start_scale) * correction
+                    - (frame.w - icon.w).max(0.0)
+                        * lag
+                        * (1.0 - frame.h / frame.w.max(1.0)).max(0.0);
+                let h = frame.h * scale + (icon.h - frame.h * start_scale) * correction
+                    - (frame.h - icon.h).max(0.0)
+                        * lag
+                        * (1.0 - frame.w / frame.h.max(1.0)).max(0.0);
+                let lift = (icon.y + icon.h / 2.0 - frame.y - frame.h / 2.0).max(0.0);
+                let rect = RectF {
+                    x: cx - w / 2.0,
+                    y: cy - 0.88 * arc * lift - h / 2.0,
+                    w,
+                    h,
+                };
+                let mut pose = WindowPose::cover(frame, rect, alpha);
+                pose.clip = Some(RoundedClip {
+                    rect,
+                    radius: radius.min(w.min(h) * 0.49),
+                });
+                return pose;
+            }
+        }
         WindowPose {
             source: frame,
+            clip: None,
             target: RectF {
                 x: cx - frame.w * scale / 2.0,
                 y: cy - frame.h * scale / 2.0,
@@ -175,6 +264,9 @@ mod tests {
     #[test]
     #[ignore = "writes a synthetic window lifecycle video using the actual transition; requires ffmpeg"]
     fn write_tablet_window_lifecycle_preview() {
+        if !config::android_test() {
+            return;
+        }
         use std::io::Write;
         use std::process::{Command, Stdio};
         std::fs::create_dir_all("target/visual-audit").unwrap();
@@ -192,6 +284,7 @@ mod tests {
             w: 72.0,
             h: 72.0,
         };
+        let backdrop = crate::shell::wallpaper::paint_wallpaper(&theme, 1920, 1080);
         let mut client = Surface::new(1680, 756);
         client.fill_round_rect(0.0, 0.0, 1680.0, 756.0, 24.0, theme.surface_container_low);
         fonts.draw_text_role(
@@ -212,6 +305,9 @@ mod tests {
                 theme.secondary_container,
             );
         }
+        // An off-center circle exposes any non-uniform client scaling.
+        client.circle(1092., 413., 104., theme.primary_container);
+        client.circle(1092., 413., 68., theme.primary);
         let mut encoder = Command::new("ffmpeg")
             .args([
                 "-v",
@@ -247,7 +343,9 @@ mod tests {
         let mut motion = Entrance::new(Some(icon));
         motion.built();
         motion.present();
-        let mut csv = String::from("frame,x,y,width,height,alpha\n");
+        let mut overview = crate::desktop::overview::Overview::default();
+        let card = crate::desktop::overview::Carousel::new(1920., 1080.).fit(0., 0., frame);
+        let mut csv = String::from("frame,x,y,width,height,alpha,visible_x,visible_y,visible_width,visible_height,radius,recents\n");
         for index in 0..180 {
             if matches!(index, 36 | 80) {
                 motion.reverse(false);
@@ -255,17 +353,50 @@ mod tests {
             if matches!(index, 40 | 125) {
                 motion.reverse(true);
             }
-            motion.step(1.0 / 60.0);
-            motion.step(1.0 / 60.0);
-            let pose = motion.pose(frame);
-            let mut canvas = Surface::new(1920, 1080);
-            canvas.clear(theme.background);
+            // Enter Recents during a minimize, cancel it and leave the
+            // client suspended. Later interrupt a restore in both directions.
+            if matches!(index, 83 | 87 | 90 | 104 | 127 | 131 | 135 | 156) {
+                overview.retarget_progress(matches!(index, 83 | 90 | 127 | 135));
+            }
+            if index > 0 {
+                for _ in 0..2 {
+                    motion.step(1.0 / 60.0);
+                    overview.tick(1.0 / 60.0);
+                }
+            }
+            let recents = overview.motion_progress();
+            let pose = crate::desktop::overview::card_pose(
+                motion.pose(frame),
+                card,
+                0.,
+                config::design().overview.card_radius,
+                recents,
+            );
+            let visible = pose.visible_rect();
+            let radius = pose.clip.map_or(0., |c| c.radius);
+            let mask = pose
+                .clip
+                .map(|c| round_rect_path(c.rect.x, c.rect.y, c.rect.w, c.rect.h, c.radius));
+            let mut canvas = backdrop.duplicate();
+            if recents > 0. {
+                canvas.fill_round_rect(
+                    0.,
+                    0.,
+                    1920.,
+                    1080.,
+                    0.,
+                    Theme::with_alpha(
+                        theme.scrim,
+                        overview.progress() * config::design().overview.scrim_alpha,
+                    ),
+                );
+            }
             fonts.draw_text_role(
                 &mut canvas,
                 24.0,
                 16.0,
                 TextStyle::body_small(),
-                "Open / minimize / reverse / Home / restore",
+                "Open / minimize / reverse / Home / restore / Recents",
                 theme.on_surface_variant,
             );
             canvas.fill_round_rect(840.0, 964.0, 240.0, 104.0, 52.0, theme.surface_container);
@@ -283,17 +414,50 @@ mod tests {
                 SkTransform::from_scale(pose.target.w / frame.w, pose.target.h / frame.h)
                     .post_translate(pose.target.x, pose.target.y),
                 pose.alpha,
-                None,
+                mask.as_ref(),
             );
-            if matches!(index, 20 | 38 | 44 | 84 | 96 | 120 | 132) {
+            if matches!(
+                index,
+                0 | 1
+                    | 2
+                    | 4
+                    | 20
+                    | 38
+                    | 44
+                    | 82
+                    | 83
+                    | 84
+                    | 87
+                    | 90
+                    | 96
+                    | 104
+                    | 107
+                    | 120
+                    | 125
+                    | 126
+                    | 127
+                    | 130
+                    | 132
+                    | 136
+                    | 150
+                    | 179
+            ) {
                 canvas
                     .pixmap
                     .save_png(format!("target/visual-audit/tablet-window-{index}.png"))
                     .unwrap();
             }
             csv.push_str(&format!(
-                "{index},{},{},{},{},{}\n",
-                pose.target.x, pose.target.y, pose.target.w, pose.target.h, pose.alpha
+                "{index},{},{},{},{},{},{},{},{},{},{radius},{recents}\n",
+                pose.target.x,
+                pose.target.y,
+                pose.target.w,
+                pose.target.h,
+                pose.alpha,
+                visible.x,
+                visible.y,
+                visible.w,
+                visible.h
             ));
             input.write_all(canvas.pixmap.data()).unwrap();
         }
@@ -426,6 +590,117 @@ mod tests {
             ),
             (300.0, 120.0, 900.0, 600.0, 1.0)
         );
+    }
+
+    #[test]
+    fn android_icon_morph_preserves_crop_and_momentum() {
+        if !config::android_test() {
+            return;
+        }
+        let icon = RectF {
+            x: 924.,
+            y: 980.,
+            w: 72.,
+            h: 72.,
+        };
+        for frame in [
+            RectF {
+                x: 120.,
+                y: 100.,
+                w: 1680.,
+                h: 756.,
+            },
+            RectF {
+                x: 710.,
+                y: 90.,
+                w: 500.,
+                h: 900.,
+            },
+        ] {
+            let mut motion = Entrance::new(Some(icon));
+            let start = motion.pose(frame);
+            let visible = start.visible_rect();
+            assert!((visible.w - icon.w).abs() < 3. && (visible.h - icon.h).abs() < 3.);
+            assert!(start.clip.is_some());
+            assert!(
+                !start.covers((f64::from(visible.x), f64::from(visible.y)).into(), |_| {
+                    true
+                })
+            );
+            motion.built();
+            motion.present();
+            for _ in 0..8 {
+                motion.step(1. / 120.);
+            }
+            let mid = motion.pose(frame);
+            let r = mid.visible_rect();
+            assert!(r.w > icon.w && r.h > icon.h);
+            assert!((mid.target.w / mid.target.h - frame.w / frame.h).abs() < 0.001);
+            motion.reverse(false);
+            let reversed = motion.pose(frame);
+            assert_eq!(reversed.visible_rect(), r);
+            assert_eq!(reversed.alpha, mid.alpha);
+            motion.step(0.04);
+            motion.reverse(true);
+            for _ in 0..240 {
+                motion.step(1. / 120.);
+            }
+            let end = motion.pose(frame);
+            assert!(motion.settled());
+            assert!(end.clip.is_none());
+            assert_eq!(end.target, frame);
+            assert_eq!(end.alpha, 1.);
+        }
+    }
+
+    #[test]
+    fn android_crop_velocity_matches_native_rebound_at_the_handoff() {
+        if !config::android_test() {
+            return;
+        }
+        let icon = RectF {
+            x: 250.,
+            y: 920.,
+            w: 60.,
+            h: 60.,
+        };
+        for frame in [
+            RectF {
+                x: 0.,
+                y: 36.,
+                w: 1920.,
+                h: 904.,
+            },
+            RectF {
+                x: 580.,
+                y: 42.,
+                w: 410.,
+                h: 930.,
+            },
+        ] {
+            let mut entrance = Entrance::new(Some(icon));
+            let dt = 0.0005;
+            entrance.progress.snap(1. - dt);
+            let before = entrance.pose(frame);
+            entrance.progress.snap(1. + dt);
+            let after = entrance.pose(frame);
+            assert!(before.clip.unwrap().radius < 0.001);
+            for (a, b) in [
+                (before.visible_rect(), after.visible_rect()),
+                (before.target, after.target),
+            ] {
+                for (low, center, high) in [
+                    (a.w, frame.w, b.w),
+                    (a.h, frame.h, b.h),
+                    (a.x, frame.x, b.x),
+                    (a.y, frame.y, b.y),
+                ] {
+                    // Forward and backward differences should agree within
+                    // a few thousandths of a pixel at this sample interval.
+                    assert!(((center - low) - (high - center)).abs() < 0.006);
+                }
+            }
+        }
     }
 
     #[test]

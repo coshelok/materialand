@@ -1,8 +1,8 @@
 # Historical Pixel visual passes
 
-The active brief is now [Pixel Tablet 2025 at Full HD](TABLET_REDESIGN.md).
-The notes below record earlier work and its historical evidence; their size
-matrices and acceptance statements are not the current visual target.
+See the [current Android desktop UX review](UX_REVIEW.md) and
+[active implementation plan](TODO.md). The [Tablet study](TABLET_REDESIGN.md)
+and the notes below preserve earlier targets and evidence.
 
 # Pixel visual pass
 

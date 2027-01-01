@@ -1,4 +1,5 @@
 //! Shared dock/home shortcut actions for launcher, dock and home tiles.
+use super::placement::CardPlacement;
 use super::*;
 #[derive(Clone)]
 pub struct AppMenu {
@@ -113,6 +114,23 @@ impl Shell {
     ) {
         self.cancel_presses();
         self.consume_menu_release = false;
+        // Reopening the same shortcut reverses its flight without a jump.
+        // Another shortcut owns new content and starts a fresh entrance.
+        let resume = self
+            .exiting_app_menu
+            .as_ref()
+            .is_some_and(|menu| menu.app == app && menu.point == point && menu.windows == windows);
+        self.exiting_app_menu = None;
+        if !resume {
+            self.app_menu_layer.clear();
+            self.app_menu_motion
+                .snap(if self.reduce_motion || !android_mode() {
+                    1.
+                } else {
+                    0.
+                });
+        }
+        self.app_menu_motion.set_target(1.);
         self.app_menu = Some(AppMenu {
             app,
             point,
@@ -125,9 +143,66 @@ impl Shell {
         });
     }
     pub fn close_app_menu(&mut self) {
-        self.app_menu = None;
+        if let Some(menu) = self.app_menu.take() {
+            if !self.reduce_motion
+                && android_mode()
+                && self.app_menu_layer.as_ref().is_some()
+                && self.app_menu_motion.value() > 0.
+            {
+                self.exiting_app_menu = Some(menu);
+                self.app_menu_motion.set_target(0.);
+            } else {
+                self.finish_app_menu_motion();
+            }
+        }
         self.consume_menu_release = false;
     }
+
+    pub(super) fn finish_app_menu_motion(&mut self) {
+        self.exiting_app_menu = None;
+        self.app_menu_motion
+            .snap(if self.app_menu.is_some() { 1. } else { 0. });
+        if self.app_menu.is_none() {
+            self.app_menu_layer.clear();
+        }
+    }
+
+    pub(super) fn tick_app_menu(&mut self, dt: f32) -> bool {
+        let active = self.app_menu_motion.step_panel(dt);
+        if !active && self.exiting_app_menu.is_some() {
+            self.finish_app_menu_motion();
+            return true;
+        }
+        active
+    }
+
+    fn menu_placement(&self, menu: &AppMenu, w: f32, h: f32) -> CardPlacement {
+        let source = menu.layout(w, h).rect;
+        let progress = self.app_menu_motion.value().clamp(0., 1.);
+        let scale = 0.88 + 0.12 * progress;
+        let anchor = (menu.point.x as f32).clamp(source.x, source.right());
+        CardPlacement {
+            source,
+            target: RectF {
+                x: anchor + (source.x - anchor) * scale,
+                y: source.bottom() - source.h * scale,
+                w: source.w * scale,
+                h: source.h * scale,
+            },
+        }
+    }
+
+    pub(crate) fn app_menu_point(
+        &self,
+        w: f32,
+        h: f32,
+        point: Point<f64, Logical>,
+    ) -> Point<f64, Logical> {
+        self.app_menu
+            .as_ref()
+            .map_or(point, |menu| self.menu_placement(menu, w, h).unmap(point))
+    }
+
     pub fn activate_pin_menu(&mut self) {
         let Some(menu) = &self.app_menu else {
             return;
@@ -159,16 +234,66 @@ impl Shell {
         }
     }
     pub fn render_app_menu(
-        &self,
+        &mut self,
         theme: &Theme,
         fonts: &mut Fonts,
         w: f32,
         h: f32,
-        mask: Option<CircleMask>,
-    ) -> Option<(MemoryRenderBuffer, Point<f64, Logical>)> {
-        let design = crate::config::design();
-        let menu = self.app_menu.as_ref()?;
+    ) -> Option<OverlayFrame> {
+        let menu = self.app_menu.as_ref().or(self.exiting_app_menu.as_ref())?;
         let layout = menu.layout(w, h);
+        let placement = self.menu_placement(menu, w, h);
+        let pad = config::design().shadow.padding;
+        let key = KeyHash::new()
+            .u64(theme.cache_key())
+            .f32(layout.rect.w)
+            .f32(layout.rect.h)
+            .u64(layout.rows.start as u64)
+            .u64(layout.rows.end as u64)
+            .u64(menu.selected as u64)
+            .bool(menu.error)
+            .bool(self.is_pinned(&menu.app))
+            .bool(self.is_on_home(&menu.app))
+            .finish();
+        // Closing uses the last visible raster, even if an action changed
+        // pin state or the catalog in the meantime.
+        if self.app_menu.is_some() && !self.app_menu_layer.select(key) {
+            let surface = self.paint_app_menu(theme, fonts, menu, &layout);
+            let buffer = surface.to_memory_buffer();
+            self.app_menu_layer.store(CachedLayer {
+                key,
+                surface,
+                buffer,
+            });
+        }
+        let layer = self.app_menu_layer.as_ref()?;
+        let scale = placement.target.w / placement.source.w;
+        let loc = (
+            f64::from(placement.target.x - pad * scale),
+            f64::from(placement.target.y - pad * scale),
+        )
+            .into();
+        let size = Some(
+            (
+                (layer.surface.width() as f32 * scale).round().max(1.) as i32,
+                (layer.surface.pixmap.height() as f32 * scale)
+                    .round()
+                    .max(1.) as i32,
+            )
+                .into(),
+        );
+        let alpha = crate::motion::smooth_opacity(self.app_menu_motion.value());
+        Some(OverlayFrame::single(layer.buffer.clone(), loc, size, alpha))
+    }
+
+    fn paint_app_menu(
+        &self,
+        theme: &Theme,
+        fonts: &mut Fonts,
+        menu: &AppMenu,
+        layout: &MenuLayout,
+    ) -> Surface {
+        let design = config::design();
         let rect = layout.rect;
         let mut surface = Surface::new(
             (rect.w + 2.0 * design.shadow.padding).ceil() as u32,
@@ -319,16 +444,104 @@ impl Shell {
                 on,
             );
         }
-        let buffer = surface.to_memory_buffer();
-        Some(masked_from(
-            &surface,
-            mask,
-            &buffer,
-            (
-                f64::from(rect.x - design.shadow.padding),
-                f64::from(rect.y - design.shadow.padding),
-            )
-                .into(),
-        ))
+        surface
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn android_app_menu_motion_reuses_raster_and_tracks_input() {
+        if !config::android_test() {
+            return;
+        }
+        let (w, h) = (1920., 1080.);
+        let spec = ThemeSpec::default();
+        let mut shell = Shell::new_pending_icons(vec![], spec);
+        let mut fonts = Fonts::load().unwrap();
+        let theme = spec.dark();
+        let app = shell.terminal_app.clone();
+        let anchor = (1860., 1000.).into();
+        shell.open_app_menu(app.clone(), anchor, vec![]);
+        let draw = |shell: &mut Shell, fonts: &mut Fonts| {
+            shell.render_app_menu(&theme, fonts, w, h).unwrap()
+        };
+        let start = draw(&mut shell, &mut fonts);
+        assert_eq!(start.pieces[0].1, 0.);
+        let raster = shell
+            .app_menu_layer
+            .as_ref()
+            .unwrap()
+            .surface
+            .pixmap
+            .data()
+            .as_ptr();
+        shell.tick(0.06);
+        let mid = draw(&mut shell, &mut fonts);
+        assert!(mid.pieces[0].1 > 0. && mid.pieces[0].1 < 1.);
+        assert!(mid.pieces[0].0.size.unwrap().w > start.pieces[0].0.size.unwrap().w);
+        let menu = shell.app_menu.as_ref().unwrap();
+        let row = shell
+            .menu_placement(menu, w, h)
+            .map_rect(menu.layout(w, h).button(0));
+        let p = (f64::from(row.x + row.w / 2.), f64::from(row.y + row.h / 2.)).into();
+        assert_eq!(
+            menu.layout(w, h).hit(shell.app_menu_point(w, h, p)),
+            Some(0)
+        );
+        shell.tick(1.);
+        let rest = draw(&mut shell, &mut fonts);
+        assert_eq!(rest.pieces[0].1, 1.);
+        assert_eq!(
+            shell
+                .app_menu_layer
+                .as_ref()
+                .unwrap()
+                .surface
+                .pixmap
+                .data()
+                .as_ptr(),
+            raster
+        );
+        shell.close_app_menu();
+        assert!(shell.app_menu.is_none());
+        assert_eq!(draw(&mut shell, &mut fonts).pieces[0].1, 1.);
+        shell.tick(0.06);
+        let closing = draw(&mut shell, &mut fonts);
+        assert!(closing.pieces[0].1 < 1.);
+        shell.open_app_menu(app.clone(), anchor, vec![]);
+        let reversed = draw(&mut shell, &mut fonts);
+        assert_eq!(closing.pieces[0].0.loc, reversed.pieces[0].0.loc);
+        assert_eq!(closing.pieces[0].0.size, reversed.pieces[0].0.size);
+        assert_eq!(closing.pieces[0].1, reversed.pieces[0].1);
+        assert_eq!(
+            shell
+                .app_menu_layer
+                .as_ref()
+                .unwrap()
+                .surface
+                .pixmap
+                .data()
+                .as_ptr(),
+            raster
+        );
+        shell.close_app_menu();
+        shell.tick(1.);
+        assert!(shell.render_app_menu(&theme, &mut fonts, w, h).is_none());
+        shell.open_app_menu(app.clone(), anchor, vec![]);
+        shell.set_reduce_motion(true);
+        assert_eq!(draw(&mut shell, &mut fonts).pieces[0].1, 1.);
+        shell.close_app_menu();
+        assert!(shell.render_app_menu(&theme, &mut fonts, w, h).is_none());
+        shell.set_reduce_motion(false);
+        shell.open_app_menu(app.clone(), anchor, vec![]);
+        shell.tick(0.06);
+        draw(&mut shell, &mut fonts);
+        shell.close_app_menu();
+        shell.open_app_menu(app, (120., 120.).into(), vec![]);
+        assert!(shell.exiting_app_menu.is_none());
+        assert_eq!(draw(&mut shell, &mut fonts).pieces[0].1, 0.);
     }
 }

@@ -1,4 +1,6 @@
 //! Winit owns only the host window/EGL framebuffer. Client coordinates stay logical.
+#[cfg(feature = "inspection")]
+mod inspection;
 use crate::{app, graphics::scene, input, Result};
 use calloop::{generic::Generic, EventLoop, Interest, Mode as PollMode, PostAction};
 use smithay::{
@@ -15,6 +17,8 @@ use std::{
     time::{Duration, Instant},
 };
 pub fn run() -> Result<()> {
+    #[cfg(feature = "inspection")]
+    let mut trace = inspection::Trace::open()?;
     let (mut backend, events) = winit::init_from_attributes::<GlesRenderer>(
         ::winit::window::Window::default_attributes()
             .with_inner_size(::winit::dpi::PhysicalSize::new(1920, 1080))
@@ -41,6 +45,7 @@ pub fn run() -> Result<()> {
     let mut refresh = host_refresh(backend.window());
     resize(&mut state, size, refresh);
     let mut tracker = OutputDamageTracker::new(size, 1.0, Transform::Flipped180);
+    let mut last_swap_size = None;
     let mut ticker = app::Ticker::new(&mut state, wake);
     let mut animating = false;
     let mut dirty = true;
@@ -72,6 +77,8 @@ pub fn run() -> Result<()> {
                 }
                 WinitEvent::CloseRequested => state.running = false,
                 WinitEvent::Input(event) => {
+                    #[cfg(feature = "inspection")]
+                    trace.input();
                     dirty = true;
                     match event {
                         InputEvent::Keyboard { event } => input::on_keyboard(&mut state, &event),
@@ -123,20 +130,34 @@ pub fn run() -> Result<()> {
         let frame_start = Instant::now();
         let was_animating = animating;
         animating = ticker.tick(&mut state, budget);
+        #[cfg(feature = "inspection")]
+        trace.tick(frame_start, refresh, animating);
         dirty |= was_animating || animating;
         if dirty && size.w > 0 && size.h > 0 {
             // Smithay keeps the EGL window bound between swaps. On the first frame
             // or after a resize the fresh tracker requests the entire output.
             // Bind errors leave the scene dirty; a later event/tick can retry safely.
-            let age = backend.buffer_age().unwrap_or(0);
+            // On Mesa, querying buffer age can latch the old back buffer
+            // before Winit has resized its EGL window. A fresh tracker needs
+            // a complete frame in any case.
+            let age = if last_swap_size == Some(size) {
+                backend.buffer_age().unwrap_or(0)
+            } else {
+                0
+            };
             let rendered = match backend.bind() {
                 Ok((renderer, mut framebuffer)) => {
                     state.validate_imports(renderer);
                     let elements = scene::build_ui(&mut state, renderer, size);
-                    tracker
+                    #[cfg(feature = "inspection")]
+                    trace.scene();
+                    let result = tracker
                         .render_output(renderer, &mut framebuffer, age, &elements, Color32F::BLACK)
                         .map(|result| result.damage.cloned())
-                        .map_err(|error| tracing::warn!(?error, "nested frame failed"))
+                        .map_err(|error| tracing::warn!(?error, "nested frame failed"));
+                    #[cfg(feature = "inspection")]
+                    trace.render(renderer, &framebuffer, size, matches!(result, Ok(Some(_))));
+                    result
                 }
                 Err(error) => {
                     tracing::warn!(?error, "nested framebuffer unavailable");
@@ -146,6 +167,9 @@ pub fn run() -> Result<()> {
             if let Ok(damage) = rendered {
                 if let Some(rects) = damage {
                     backend.submit(Some(&rects))?;
+                    last_swap_size = Some(size);
+                    #[cfg(feature = "inspection")]
+                    trace.submit(backend.renderer());
                 }
                 state.shell.window_frame_presented();
                 scene::send_frames_all(&state);
@@ -153,6 +177,8 @@ pub fn run() -> Result<()> {
                 dirty = false;
             }
         }
+        #[cfg(feature = "inspection")]
+        trace.finish(&state)?;
         next_frame = frame_start + budget;
     }
     Ok(())

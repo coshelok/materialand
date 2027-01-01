@@ -2,29 +2,7 @@
 //! including explicitly empty ones, always take precedence.
 use super::*;
 
-const SETTINGS_ID: &str = "org.materialand.Settings.desktop";
-
-/// Treat Settings like a regular application for pinning, dragging, restoring
-/// and search. Only the current executable is used, never a shell or PATH.
-fn settings() -> Option<AppEntry> {
-    let path = std::env::current_exe().ok()?;
-    let path = path.to_str()?;
-    let escaped = path
-        .replace('\\', "\\\\")
-        .replace('"', "\\\"")
-        .replace('%', "%%");
-    let app = AppEntry {
-        name: ui("Settings", "Настройки").into(),
-        icon: "materialand-settings".into(),
-        exec: format!("\"{escaped}\" --settings"),
-        desktop_id: Some(SETTINGS_ID.into()),
-        desktop_file: None,
-        terminal: false,
-        actions: Default::default(),
-        search_terms: vec!["settings".into(), "настройки".into(), "materialand".into()].into(),
-    };
-    (app.command() == [path, "--settings"]).then_some(app)
-}
+use config::SETTINGS_ID;
 
 fn role(app: &AppEntry) -> &'static str {
     let icon = config::icon_for_key(&app.icon);
@@ -73,14 +51,36 @@ pub(in crate::shell) fn default_pins(apps: &[AppEntry], terminal: &AppEntry) -> 
 }
 
 impl Shell {
+    pub(crate) fn builtin_settings() -> Option<AppEntry> {
+        let mut settings = config::settings_app()?;
+        if android_mode() {
+            settings.name = ui("Settings", "Настройки").into();
+            settings.icon = "materialand-settings".into();
+            settings.search_terms = ["settings", "настройки", "materialand"]
+                .map(String::from)
+                .into();
+            for action in std::sync::Arc::make_mut(&mut settings.actions) {
+                action.name = ui("Sound", "Звук").into();
+            }
+        }
+        Some(settings)
+    }
+
     pub(crate) fn session_apps(mut apps: Vec<AppEntry>) -> Vec<AppEntry> {
-        apps.retain(|a| a.desktop_file.is_some() || a.desktop_id.as_deref() != Some(SETTINGS_ID));
-        if android_mode()
+        // A catalog refresh, a language change and a mode switch can all
+        // supply the built-in entry. Preserve a real installed desktop file.
+        let builtin = apps
+            .iter()
+            .position(|a| a.desktop_file.is_none() && a.desktop_id.as_deref() == Some(SETTINGS_ID));
+        if let Some(i) = builtin {
+            apps.remove(i);
+        }
+        if (android_mode() || builtin.is_some())
             && !apps
                 .iter()
                 .any(|a| a.desktop_id.as_deref() == Some(SETTINGS_ID))
         {
-            if let Some(settings) = settings() {
+            if let Some(settings) = Self::builtin_settings() {
                 let name = settings.name.to_lowercase();
                 let index = apps.partition_point(|a| a.name.to_lowercase() < name);
                 apps.insert(index, settings);
@@ -175,7 +175,13 @@ mod tests {
         s.replace_apps(apps, s.terminal_app.clone());
         assert_eq!(s.pinned.len(), 4);
         assert!(!s.is_pinned(&item));
-        let only_settings = Shell::session_apps(Vec::new());
+        let scan = config::settings_app().unwrap();
+        let original_id = scan.identity();
+        let only_settings = Shell::session_apps(vec![scan]);
+        assert_eq!(original_id, only_settings[0].identity());
+        assert_eq!(only_settings[0].actions.len(), 1);
+        assert!(only_settings[0].matches_app_id("org.materialand.Settings"));
+        assert_eq!(only_settings, Shell::session_apps(Vec::new()));
         assert_eq!(only_settings.len(), 1);
         assert!(default_pins(&only_settings, &s.terminal_app).is_empty());
     }

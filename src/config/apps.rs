@@ -3,7 +3,7 @@ use super::*;
 mod discovery;
 mod entry;
 pub use discovery::scan_apps;
-pub(crate) use discovery::{data_dirs, desktop_dirs, scan_with_watch};
+pub(crate) use discovery::{data_dirs, desktop_dirs, scan_with_watch, settings_app, SETTINGS_ID};
 use entry::{locale_keys, read_entry};
 
 #[cfg(test)]
@@ -129,7 +129,7 @@ pub fn icon_for_key(key: &str) -> &'static str {
         "public"
     } else if has("code") || has("editor") || has("nvim") || has("vim") || has("emacs") {
         "code"
-    } else if has("music") || has("spotify") || has("audio") || has("player") {
+    } else if has("music") || has("aimp") || has("spotify") || has("audio") || has("player") {
         "music_note"
     } else if has("photo") || has("image") || has("gimp") || has("inkscape") || has("viewer") {
         "photo"

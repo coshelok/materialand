@@ -39,8 +39,8 @@ pub use design::check_file as check_design_file;
 pub use design::compact_file as compact_config_file;
 pub use design::initialize_file as initialize_design_file;
 pub use design::{
-    built_in_design, design, initialize_design, install_design, settings_document, Design,
-    QuickAction, DEFAULT_CONFIG, DESIGN_GENERATION,
+    built_in_design, default_config_reference, design, initialize_design, install_design,
+    preview_motion, settings_document, Design, QuickAction, DEFAULT_CONFIG, DESIGN_GENERATION,
 };
 
 /// Run tests which modify the process-wide design in their own test process.
@@ -60,8 +60,10 @@ pub(crate) fn android_test() -> bool {
         return false;
     }
     let _ = design();
-    let mut next = Design::default();
+    let mut next = Design::android_fixture("buttons");
     next.android.language = "en".into();
     install_design(next);
     true
 }
+
+pub(crate) mod widgets;

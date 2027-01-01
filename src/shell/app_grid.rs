@@ -12,7 +12,15 @@ impl Shell {
         pressed: bool,
         on_home: bool,
     ) -> MemoryRenderBuffer {
+        let d = config::design();
+        let size = d.launcher.tile_size.ceil() as u32;
+        let width = if on_home && android_mode() {
+            self.home.caption_width() as u32
+        } else {
+            size
+        };
         let key = KeyHash::new()
+            .u32(width)
             .u64(theme.cache_key())
             .str(&app.name)
             .str(&app.icon)
@@ -36,12 +44,11 @@ impl Shell {
         {
             return piece.buffer.clone();
         }
-        let d = config::design();
-        let size = d.launcher.tile_size.ceil() as u32;
-        let mut surface = Surface::new(size, size);
+        let mut surface = Surface::new(width, size);
+        let inset = (width - size) as f32 / 2.;
         if pressed {
             surface.fill_round_rect(
-                0.0,
+                inset,
                 0.0,
                 size as f32,
                 size as f32,
@@ -49,7 +56,15 @@ impl Shell {
                 Theme::with_alpha(theme.primary, d.state.pressed),
             );
         }
-        self.draw_launcher_tile(&mut surface, fonts, theme, app, (0.0, 0.0), scale, on_home);
+        self.draw_launcher_tile(
+            &mut surface,
+            fonts,
+            theme,
+            app,
+            (inset, 0.0),
+            scale,
+            on_home,
+        );
         let buffer = surface.to_memory_buffer();
         let cache = self.app_tiles.entry(id).or_default();
         cache.push(Piece {

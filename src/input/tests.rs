@@ -1089,7 +1089,7 @@ fn app_menu_scroll_and_keyboard_share_bounded_rows_with_pointer_hits() {
     assert!(menu.layout(480., 200.).rows.contains(&menu.selected));
     assert!(state
         .shell
-        .render_app_menu(&state.theme, &mut state.fonts, 480., 360., None)
+        .render_app_menu(&state.theme, &mut state.fonts, 480., 360.)
         .is_some());
     test_key(&mut state, 9, true); // Escape
     test_key(&mut state, 9, false);

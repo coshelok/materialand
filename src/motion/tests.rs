@@ -239,3 +239,22 @@ fn opacity_has_soft_endpoints_and_never_follows_overshoot() {
         last = value;
     }
 }
+
+#[test]
+fn live_retune_preserves_velocity_pose_target_and_settles() {
+    for hz in [30., 60., 90., 120., 144., 165., 240.] {
+        let mut s = Spring::spatial(0.);
+        s.set_target(1.);
+        s.step(0.061);
+        let before = (s.value(), s.velocity(), s.target());
+        s.retune(Spring::responsive(0.).scaled(1.4));
+        assert_eq!(before, (s.value(), s.velocity(), s.target()));
+        s.set_target(0.);
+        assert_eq!(before.1, s.velocity());
+        for _ in 0..(2. * hz) as usize {
+            s.step(1. / hz);
+        }
+        assert!(!s.step(1. / hz));
+        assert_eq!((s.value(), s.velocity()), (0., 0.));
+    }
+}

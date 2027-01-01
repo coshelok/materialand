@@ -3,18 +3,21 @@
 # Dimensions and coordinates are logical pixels unless noted; durations are seconds.
 # Opacity and color mixes use 0..1; scale 1 means full size. Colors use #RRGGBB.
 # Spring stiffness sets speed; damping ratios below 1 produce a bouncy response.
-# Partial files are supported: omitted values inherit startup environment/built-in defaults.
+# Partial files are supported: omitted values inherit the selected layout and preset.
 # Validate edits without opening a session: materialand --check-config.
 
 schema_version = 3  # Materialand Android desktop.
 
 [android]
 navigation = "buttons"  # buttons for Back, Home and Recents, or gestures for a single handle.
-wallpaper = "bloom"  # bloom, horizon or tonal. Each follows the light and dark palette.
+wallpaper = "bloom"  # bloom, horizon, tonal or image (appearance.wallpaper).
 clock = "digital"  # digital or analog. home.show_clock controls visibility.
 show_timer = true  # Show the focus timer on wide Home screens.
 show_player = true  # Show controls on Home when a media player is available.
 language = "auto"  # auto uses the session locale. Choose en or ru to override.
+tiles = ["wifi", "bluetooth", "sound", "dark_mode", "night_light", "quiet", "reduce_motion"]  # Visible Android tiles in reading order. Style always comes last.
+compact_tiles = ["night_light", "quiet", "reduce_motion"]  # Half-width switches. Wi-Fi, Bluetooth and audio need a full tile.
+tile_columns = 2  # Maximum number of full tiles across (1–3). Narrow panels wrap automatically.
 
 # Material palette source and local appearance preferences.
 [appearance]
@@ -23,7 +26,10 @@ color_mode = "auto"  # auto, light or dark
 theme = "light"  # Initial mode: "light" or "dark".
 variant = "Tonal spot"  # Palette: "Tonal spot", "Vibrant", "Expressive", "Content", "Fidelity", "Rainbow", "Fruit salad", "Neutral", "Monochrome".
 seed = "#6b85b3"  # Palette seed as #RRGGBB; use "" to extract colors from wallpaper.
-wallpaper = ""  # Image path for palette extraction when seed is empty; does not display the image.
+wallpaper = ""  # Local image path. Use android.wallpaper = "image" to display it.
+wallpaper_mode = "fill"  # fill, fit or center, always preserving the source aspect ratio.
+wallpaper_x = 0.5  # Horizontal anchor, left (0) to right (1).
+wallpaper_y = 0.5  # Vertical anchor, top (0) to bottom (1).
 reduce_motion = false  # true snaps animations to their final state; false enables motion.
 
 # Shared corner radii in logical pixels; individual components select a size.
@@ -41,16 +47,29 @@ ripple = 0.12  # Touch/click ripple opacity.
 
 # Spring stiffness: higher = faster. Damping ratio: lower = bouncier, 1 = no oscillation.
 [motion]
-sheet_stiffness = 380.0  # Drawer/shade entrance; dismissal uses 1.8 times this stiffness.
-sheet_damping = 0.72  # Entrance rebound; dismissal uses at least critical damping (1.0).
-spatial_stiffness = 420.0  # Spring stiffness for panels, dock resizing and home-page changes.
-spatial_damping = 0.68  # Damping ratio for spatial motion.
-responsive_stiffness = 850.0  # Spring stiffness for press feedback.
-responsive_damping = 0.58  # Damping ratio for responsive motion.
-effects_stiffness = 1000.0  # Spring stiffness for opacity/effect transitions.
+preset = "expressive"  # expressive, standard, smooth, responsive or legacy. Explicit spring pairs take priority.
+bounce = 1.0  # Rebound strength, 0 to 1.5. Zero uses at least critical damping.
+speed = 1.0  # All motion speed multiplier, 0.5 to 2.0.
+large_speed = 1.0  # Sheets, windows and Recents speed multiplier, 0.5 to 2.0.
+interaction_speed = 1.0  # Press feedback and switches speed multiplier, 0.5 to 2.0.
+effects_speed = 1.0  # Opacity, scroll and ripple speed multiplier, 0.5 to 2.0.
+launcher_speed = 1.0  # All apps speed multiplier, 0.5 to 2.0.
+shade_speed = 1.0  # Quick Settings speed multiplier, 0.5 to 2.0.
+menu_speed = 1.0  # Context menu speed multiplier, 0.5 to 2.0.
+dock_speed = 1.0  # Dock position and size speed multiplier, 0.5 to 2.0.
+widget_speed = 1.0  # Home widgets speed multiplier, 0.5 to 2.0.
+theme_speed = 1.0  # Wallpaper crossfade multiplier, 0.5 to 2.0.
+notification_speed = 1.0  # Swipe return and list reflow speed multiplier, 0.5 to 2.0.
+sheet_stiffness = 480.0  # Drawer/shade entrance; dismissal uses 1.8 times this stiffness.
+sheet_damping = 0.81  # Entrance rebound; dismissal uses at least critical damping (1.0).
+spatial_stiffness = 700.0  # Spring stiffness for panels, dock resizing and home-page changes.
+spatial_damping = 0.75  # Damping ratio for spatial motion.
+responsive_stiffness = 1380.0  # Spring stiffness for press feedback.
+responsive_damping = 0.72  # Damping ratio for responsive motion.
+effects_stiffness = 1750.0  # Spring stiffness for opacity/effect transitions.
 effects_damping = 1.0  # Effect damping ratio; keep >= 1 to avoid opacity overshoot.
-window_stiffness = 220.0  # Spring stiffness for app-opening animations.
-window_damping = 0.76  # Damping ratio for a soft landing when an app opens.
+window_stiffness = 350.0  # Spring stiffness for app-opening animations.
+window_damping = 0.86  # Damping ratio for a soft landing when an app opens.
 ripple_duration = 0.35  # Seconds for the critically damped click ripple to reach 99% of its radius.
 overshoot_limit = 1.06  # Maximum panel/control progress; 1.06 allows 6% overshoot.
 panel_initial_scale = 0.86  # Initial brightness/power panel scale relative to final size.
@@ -135,6 +154,7 @@ outline_width = 1.0  # Tonal outline width in logical pixels.
 
 # App drawer with a fixed search field and a scrollable grid; dimensions are logical pixels.
 [launcher]
+show_labels = true  # Show names in the app grid. Search results always include text.
 fullscreen = true  # In tablet mode, fill the work area with an Android-style all-apps surface.
 max_columns = 8  # Maximum number of app columns on a wide tablet/laptop display.
 width = 1728.0  # Preferred drawer width.
@@ -173,7 +193,9 @@ empty_label_y = 180.0  # Empty search-result message Y within the drawer.
 
 # App tiles shared by the home screen and launcher; dimensions are logical pixels.
 [apps]
-themed_icons = false  # Use a single tonal family for fallback icons. Original app artwork is preserved.
+icon_shape = "circle"  # Android containers: circle, squircle or rounded_square. Logos stay intact.
+label_size = 17.0  # Android app captions in logical pixels, 12 to 22.
+themed_icons = false  # Apply the wallpaper palette to Home and dock logos. All apps keeps full color.
 medallion_radius = 36.0  # Radius of the tonal circle behind an app glyph.
 icon_center_y = 44.0  # Icon center Y relative to the tile's top edge.
 glyph_size = 36.0  # App glyph size inside the medallion.
@@ -184,6 +206,10 @@ tertiary_icons = ["public", "photo", "calendar_month"]  # App icon keys using th
 
 # Home-screen shortcut grid and page navigation; dimensions are logical pixels.
 [home]
+show_search = true  # Show the Home search field alongside the favorites.
+show_labels = true  # Show names under Home shortcuts.
+clock_side = "left"  # left or right, including the date. Wide screens move the cards to the opposite side.
+timer_first = false  # Place the timer before media in reading order when both cards fit.
 show_clock = true  # Show the clock on the desktop.
 show_date = true  # Show the clickable date on the desktop.
 max_rows = 3  # Maximum workspace rows; cells stretch to fill available height.
@@ -453,6 +479,9 @@ label_y = 16.0  # Action label top offset inside its row.
 
 # Font discovery; bundled and system fonts remain available as fallbacks.
 [fonts]
+family = "auto"  # Android uses Google Sans, older layouts use Roboto. Choose auto, google_sans or roboto.
+symbols = "auto"  # Android uses Material Symbols Rounded. Choose auto, rounded or classic.
+scale = 1.0  # Scale shell text roles and Android captions from 0.85 to 1.25.
 directory = ""  # Optional font search directory; "" uses automatic discovery.
 
 # Touchpad finger scrolling in applications and the launcher; mouse-wheel direction is independent.
@@ -490,7 +519,7 @@ tray = ["notifications", "wifi", "bluetooth", "battery", "clock"]  # Visible ite
 
 [navigation]
 mode = "android"  # android, smart_dock, tablet or desktop.
-visual_profile = "pixel_tablet_2025"  # Complete Full HD tablet geometry; custom uses individual geometry overrides below.
+visual_profile = "pixel_tablet_2025"  # Legacy migration hint. Explicit geometry wins in every layout.
 tablet_maximize_apps = true  # Open resizable primary apps in the tablet work area; dialogs stay floating.
 width = 232.0  # Width of the invisible launcher animation origin; no bottom buttons are drawn.
 height = 44.0  # Height of the invisible launcher origin; does not reserve screen space.
@@ -526,11 +555,11 @@ app_header_height = 48.0  # Per-app icon and title strip above each live preview
 side_scale = 0.90  # Scale of neighboring recent-app cards relative to the centered one, 0.5..1.
 side_offset = 20.0  # Downward offset of neighboring recent-app cards.
 scrim_alpha = 0.40  # Dim the wallpaper behind recent apps, 0..1.
-transition_stiffness = 180.0  # Spring stiffness for entering/leaving recents; lower values move more gently.
-transition_damping = 0.72  # Damping ratio for recents; below 1 adds a soft overshoot.
-reflow_stiffness = 110.0  # Spring stiffness for cards sliding into a vacated position.
-reflow_damping = 0.85  # Damping ratio for the recent-app row after removing a card.
-dismiss_stiffness = 260.0  # Spring stiffness for continuing an upward card dismissal after release.
+transition_stiffness = 340.0  # Spring stiffness for entering/leaving recents; lower values move more gently.
+transition_damping = 0.87  # Damping ratio for recents; below 1 adds a soft overshoot.
+reflow_stiffness = 360.0  # Spring stiffness for cards sliding into a vacated position.
+reflow_damping = 0.89  # Damping ratio for the recent-app row after removing a card.
+dismiss_stiffness = 520.0  # Spring stiffness for continuing an upward card dismissal after release.
 dismiss_damping = 1.0  # Damping ratio for card dismissal; at least 1 prevents a downward rebound.
 dismiss_threshold = 80.0  # Upward drag distance in logical pixels required to dismiss a card.
 close_response_timeout = 2.0  # Seconds before returning a card if its app ignores or cancels the close request.

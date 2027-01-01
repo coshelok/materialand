@@ -29,6 +29,17 @@ impl AppIcons {
             }
             if let Some(image) = resolver
                 .find(&app.icon, size)
+                // Older desktop files may retain the upstream short name
+                // after a distribution switches to a reverse-DNS icon.
+                .or_else(|| {
+                    let alias = match app.icon.as_str() {
+                        "aimp" => "ru.aimp.app",
+                        "aimp-ac" => "ru.aimp.app.uac",
+                        "aimp-ate" => "ru.aimp.app.ute",
+                        _ => return None,
+                    };
+                    resolver.find(alias, size)
+                })
                 .and_then(|p| pixels::load(&p, size))
             {
                 let Some(next) = remaining.checked_sub(image.pixmap.data().len()) else {

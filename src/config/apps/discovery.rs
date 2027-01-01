@@ -44,7 +44,6 @@ pub fn scan_apps() -> Vec<AppEntry> {
 }
 
 pub(crate) fn scan_with_watch(dirs: &[PathBuf], mut watch: impl FnMut(&Path)) -> Vec<AppEntry> {
-    const SETTINGS_ID: &str = "org.materialand.Settings.desktop";
     let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
         .into_iter()
         .filter_map(|key| std::env::var(key).ok())
@@ -97,13 +96,15 @@ pub(crate) fn scan_with_watch(dirs: &[PathBuf], mut watch: impl FnMut(&Path)) ->
         }
     }
     if !seen.contains(SETTINGS_ID) {
-        apps.extend(settings_app(SETTINGS_ID));
+        apps.extend(settings_app());
     }
     apps.sort_by_cached_key(|a| a.name.to_lowercase());
     apps
 }
 
-fn settings_app(id: &str) -> Option<AppEntry> {
+pub(crate) const SETTINGS_ID: &str = "org.materialand.Settings.desktop";
+
+pub(crate) fn settings_app() -> Option<AppEntry> {
     let exe = std::env::current_exe().ok()?;
     let escaped = exe
         .to_string_lossy()
@@ -124,8 +125,8 @@ fn settings_app(id: &str) -> Option<AppEntry> {
         }]
         .into(),
         search_terms: Default::default(),
-        desktop_id: None,
-        desktop_file: Some(id.into()),
+        desktop_id: Some(SETTINGS_ID.into()),
+        desktop_file: None,
     })
 }
 

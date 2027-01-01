@@ -1,5 +1,15 @@
 # Desktop and Material references
 
+## Android workspace on PC, 2026-12-31
+
+The [UX review](UX_REVIEW.md) compares the incoming working tree and the
+current one with the September 2025 Pixel Drop, the Bliss OS xylobium-x86
+documentation and independent Smart Dock 1.15.0. See the implementation
+notes for [Quickstep and window motion](WINDOW_MOTION.md),
+[SystemUI and notifications](NOTIFICATION_MOTION.md) and
+[dual shade and personalization](QUICK_SETTINGS.md). The references below
+are historical.
+
 ## Smart Dock desktop — 2026-12-01
 
 Bliss OS documents Smart Dock as a selectable default for desktop builds. The project uses that launcher as the reference for desktop navigation. The application menu opens above the left end of the taskbar, the calendar and quick settings above the system tray. Pixel-style clock geometry remains a desktop widget. The palette comes from the user's system palette export. [Bliss OS launcher options](https://docs.blissos.org/configuration/configuration-through-command-line-parameters/) · [Smart Dock screenshot](https://github.com/axel358/smartdock/blob/main/fastlane/metadata/android/en-US/images/phoneScreenshots/1.png)

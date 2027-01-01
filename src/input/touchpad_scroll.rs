@@ -17,8 +17,7 @@ pub(crate) struct TouchpadScroll {
     last_time: Option<u32>,
     velocity: f64,
     coasting: bool,
-    page_distance: f64,
-    page_sent: bool,
+    page: Option<gestures::PageDrag>,
     interrupted: bool,
 }
 fn available(state: &State) -> bool {
@@ -27,6 +26,7 @@ fn available(state: &State) -> bool {
         && state.forwarded_buttons.is_empty()
         && state.swallowed_buttons.is_empty()
         && state.shortcut_drag.is_none()
+        && !state.shell.editing_widgets()
         && state.shell.app_menu.is_none()
         && !state.shell.calendar.open
         && !state.shell.power_open
@@ -93,16 +93,23 @@ fn pick(state: &State) -> Option<Owner> {
             .contains(pos)
             .then_some(Owner::Launcher);
     }
-    (valid(state, Owner::Home) && shell::home_layout(w, h).grid.contains(state.cursor))
+    (valid(state, Owner::Home) && shell::home_layout(w, h).area.contains(state.cursor))
         .then_some(Owner::Home)
 }
+fn cancel_page(state: &mut State) {
+    if let Some(page) = state.touchpad_scroll.page.take() {
+        page.finish(state, None);
+    }
+}
 pub(crate) fn stop(state: &mut State) {
+    cancel_page(state);
     if state.touchpad_scroll.owner.is_some() {
         state.shell.stop_touchpad_scroll();
     }
     state.touchpad_scroll = Default::default();
 }
 pub(crate) fn interrupt(state: &mut State) {
+    cancel_page(state);
     if state.touchpad_scroll.coasting {
         state.touchpad_scroll = Default::default();
     } else {
@@ -111,6 +118,24 @@ pub(crate) fn interrupt(state: &mut State) {
     }
     state.shell.stop_touchpad_scroll();
 }
+// Smithay 0.7 drops winit's TouchPhase. A separate Wayland axis stop
+// reaches us as a zero vector. A vertical sample also has x == 0, so only
+// the former can release the held page. Leave other layers and clients
+// on their existing continuous-axis path.
+pub(super) fn nested_home(state: &mut State, device: String, x: f64, y: f64, time: u32) -> bool {
+    if state.touchpad_scroll.owner != Some(Owner::Home) {
+        if !shell::android_mode() || x.abs() <= y.abs() * 1.4 || pick(state) != Some(Owner::Home) {
+            return false;
+        }
+        let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
+        if state.shell.home_pages(w, h) < 2 {
+            return false;
+        }
+    }
+    let horizontal = (x != 0. || y == 0.).then_some(x);
+    input(state, device, horizontal, Some(y), time)
+}
+
 // Deltas are already in the configured scroll direction. None means no event on that axis.
 pub(super) fn input(
     state: &mut State,
@@ -145,6 +170,9 @@ pub(super) fn input(
             return true;
         }
         state.shell.stop_touchpad_scroll();
+        if owner == Owner::Home {
+            scroll.page = Some(gestures::PageDrag::begin(state, false));
+        }
         scroll.owner = Some(owner);
         scroll.interrupted = false;
         scroll.device = device;
@@ -160,6 +188,23 @@ pub(super) fn input(
         state.touchpad_scroll = scroll;
         return true;
     };
+    if owner == Owner::Home {
+        if let Some(mut page) = scroll.page.take() {
+            if !valid(state, owner) || !page.owns(state) {
+                page.finish(state, None);
+            } else if delta == 0. {
+                page.finish(state, Some(time));
+            } else {
+                page.update(state, delta, time);
+                scroll.page = Some(page);
+            }
+        }
+        if delta != 0. {
+            scroll.last_time = Some(time);
+            state.touchpad_scroll = scroll;
+        }
+        return true;
+    }
     if delta == 0.0 {
         let fresh = scroll
             .last_time
@@ -194,22 +239,7 @@ pub(super) fn input(
             }
         }
         scroll.last_time = Some(time);
-        if owner == Owner::Home {
-            scroll.page_distance += delta;
-            if !scroll.page_sent
-                && scroll.page_distance.abs()
-                    >= f64::from(config::design().input.touchpad.swipe_distance)
-            {
-                state.shell.turn_home_page(
-                    state.display.size.w as f32,
-                    state.display.size.h as f32,
-                    if scroll.page_distance > 0.0 { 1 } else { -1 },
-                );
-                scroll.page_sent = true;
-            }
-        } else {
-            apply(state, owner, delta);
-        }
+        apply(state, owner, delta);
     } else {
         scroll.interrupted = true;
         scroll.velocity = 0.0;
@@ -239,6 +269,11 @@ fn coast(velocity: f64, dt: f64, friction: f64) -> (f64, f64) {
 pub(crate) fn tick(state: &mut State, dt: f32) -> bool {
     let mut scroll = std::mem::take(&mut state.touchpad_scroll);
     if !scroll.coasting {
+        if scroll.page.as_ref().is_some_and(|page| !page.owns(state)) {
+            scroll.page.take().unwrap().finish(state, None);
+            state.touchpad_scroll = scroll;
+            return true;
+        }
         state.touchpad_scroll = scroll;
         return false;
     }

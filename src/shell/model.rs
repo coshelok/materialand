@@ -36,6 +36,9 @@ impl Shell {
             taskbar_surface: Spring::effects(0.0),
             terminal,
             app_menu: None,
+            exiting_app_menu: None,
+            app_menu_layer: LayerCache::default(),
+            app_menu_motion: Spring::responsive(0.).scaled(config::design().motion.menu_speed),
             consume_menu_release: false,
             launcher_open: false,
             filtered: Default::default(),
@@ -73,6 +76,7 @@ impl Shell {
             split_handle: Vec::new(),
             connection_page: None,
             appearance_page: false,
+            style_motion: Default::default(),
             brightness_available: false,
             brightness_error: false,
             night_light_available: false,
@@ -89,6 +93,9 @@ impl Shell {
             spec,
             using_system_palette: false,
             wallpaper: None,
+            previous_wallpaper: None,
+            wallpaper_revision: 0,
+            wallpaper_fade: Spring::effects(0.).scaled(config::design().motion.theme_speed),
             topbar_cache: Vec::new(),
             dock_cache: Vec::new(),
             decor_cache: HashMap::new(),
@@ -104,6 +111,7 @@ impl Shell {
             shade_surface: LayerCache::default(),
             notice_layer: LayerCache::default(),
             notice_drag: None,
+            notice_motion: Default::default(),
             notice_scroll: Spring::effects(0.0),
             notice_scroll_target: 0.0,
             brightness_layer: LayerCache::default(),
@@ -135,8 +143,8 @@ impl Shell {
             power: Spring::spatial(0.0),
             power_page: Spring::responsive(1.),
             night_light: Spring::effects(0.0),
-            switches: std::array::from_fn(|_| Spring::spatial(0.)),
-            slider: Spring::spatial(0.0),
+            switches: std::array::from_fn(|_| Spring::responsive(0.)),
+            slider: Spring::responsive(0.0),
             window_in: HashMap::new(),
             window_out: HashMap::new(),
             window_geometry: HashMap::new(),
@@ -148,6 +156,8 @@ impl Shell {
             press_top: None,
             press_dock: None,
             press_tile: None,
+            hover_tile: None,
+            focus_tile: None,
             press_chip: None,
             press_launch: None,
             press_power: None,
@@ -160,5 +170,7 @@ impl Shell {
 
     pub fn mark_dirty(&mut self) {
         self.wallpaper = None;
+        self.previous_wallpaper = None;
+        self.wallpaper_fade.snap(0.);
     }
 }

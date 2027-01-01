@@ -71,7 +71,7 @@ impl Shell {
     pub fn quick_settings_placement(&self, w: f32, h: f32, progress: f32) -> CardPlacement {
         let design = crate::config::design();
         let source = quick_settings_rect(w, h);
-        if tablet_mode() && design.shade.fullscreen {
+        if shade_reveals() {
             // Content stays at native size; the contour expands downward over it.
             return CardPlacement {
                 source,

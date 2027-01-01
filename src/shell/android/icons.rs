@@ -6,7 +6,15 @@ use tiny_skia::{FillRule, GradientStop, LinearGradient, Paint, SpreadMode};
 fn ink(rgb: u32) -> Color {
     Color::from_rgba8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8, 255)
 }
-fn tones(icon: &str, key: &str) -> (u32, u32) {
+fn fallback_icon(key: &str) -> &'static str {
+    match key.to_ascii_lowercase().as_str() {
+        "telegram" | "telegram-desktop" | "org.telegram.desktop" => "send",
+        "discord" | "com.discordapp.discord" => "forum",
+        _ => config::icon_for_key(key),
+    }
+}
+
+fn fallback_tones(icon: &str, key: &str) -> (u32, u32) {
     match icon {
         "public" => (0x4bdddb, 0x2457eb),
         "folder" => (0xffda58, 0xff9632),
@@ -21,7 +29,7 @@ fn tones(icon: &str, key: &str) -> (u32, u32) {
         "mail" => (0x63b0ff, 0x3048cd),
         "calendar_month" => (0xf9fcff, 0xd5e9ff),
         "movie" | "mic" => (0xff8699, 0xc5244d),
-        "person" | "chat" => (0x76cdff, 0x1862ed),
+        "person" | "chat" | "send" | "forum" => (0x76cdff, 0x1862ed),
         "photo_camera" => (0x726681, 0x1d1b32),
         "download" | "map" => (0x7ad696, 0x008878),
         "palette" => (0xec8de0, 0x7842cf),
@@ -38,6 +46,26 @@ fn tones(icon: &str, key: &str) -> (u32, u32) {
     }
 }
 
+/// Only the plate changes silhouette. Installed artwork keeps its aspect
+/// ratio and its own alpha, even if the application has no symbolic variant.
+fn plate(shape: &str, x: f32, y: f32, r: f32) -> Path {
+    match shape {
+        "circle" => PathBuilder::from_circle(x, y, r).unwrap(),
+        "rounded_square" => round_rect_path(x - r, y - r, 2. * r, 2. * r, r * 0.44),
+        _ => {
+            let mut p = PathBuilder::new();
+            let c = r * 0.84;
+            p.move_to(x, y - r);
+            p.cubic_to(x + c, y - r, x + r, y - c, x + r, y);
+            p.cubic_to(x + r, y + c, x + c, y + r, x, y + r);
+            p.cubic_to(x - c, y + r, x - r, y + c, x - r, y);
+            p.cubic_to(x - r, y - c, x - c, y - r, x, y - r);
+            p.close();
+            p.finish().unwrap()
+        }
+    }
+}
+
 impl Shell {
     #[allow(clippy::too_many_arguments)]
     pub(in crate::shell) fn adaptive_icon(
@@ -49,29 +77,46 @@ impl Shell {
         center: (f32, f32),
         diameter: f32,
     ) {
+        self.draw_adaptive(s, fonts, t, key, center, diameter, false);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::shell) fn draw_adaptive(
+        &self,
+        s: &mut Surface,
+        fonts: &mut Fonts,
+        t: &Theme,
+        key: &str,
+        center: (f32, f32),
+        diameter: f32,
+        home: bool,
+    ) {
         let (x, y) = center;
         let r = 0.5 * diameter;
         if r < 0.5 {
             return;
         }
-        let icon = config::icon_for_key(key);
-        let tint = config::design().apps.themed_icons;
-        if self.app_icons.get(key).is_some() {
-            s.circle(
-                x,
-                y,
-                r,
-                Theme::mix(t.surface_container_high, Color::WHITE, 0.65),
-            );
-            self.app_icon(key).paint(s, center, 1.54 * r);
+        let icon = fallback_icon(key);
+        let design = config::design();
+        let tones = (home && design.apps.themed_icons).then_some(if t.is_dark {
+            (t.on_primary, t.primary)
+        } else {
+            (t.primary_fixed, t.on_primary_fixed_variant)
+        });
+        let path = plate(&design.apps.icon_shape, x, y, r);
+        if self
+            .app_icons
+            .get(key)
+            .is_some_and(|image| artwork::draw(s, image, &path, center, diameter, tones))
+        {
             return;
         }
-        if tint {
-            s.circle(x, y, r, t.primary_fixed);
-            fonts.draw_icon_centered(s, x, y, icon, r * 1.14, t.on_primary_fixed);
+        if let Some((plate, ink)) = tones {
+            s.fill_path(&path, plate);
+            fonts.draw_icon_centered(s, x, y, icon, r * 1.14, ink);
             return;
         }
-        let (top, base) = tones(icon, key);
+        let (top, base) = fallback_tones(icon, key);
         let shader = LinearGradient::new(
             tiny_skia::Point::from_xy(x - r * 0.5, y - r),
             tiny_skia::Point::from_xy(x + r * 0.45, y + r),
@@ -84,7 +129,7 @@ impl Shell {
         )
         .unwrap();
         s.pixmap.fill_path(
-            &PathBuilder::from_circle(x, y, r).unwrap(),
+            &path,
             &Paint {
                 shader,
                 anti_alias: true,
@@ -212,5 +257,17 @@ impl Shell {
             }
             _ => fonts.draw_icon_centered(s, x, y, icon, 1.26 * r, white),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn messenger_fallbacks_are_distinct_without_changing_app_roles() {
+        assert_eq!(fallback_icon("org.telegram.desktop"), "send");
+        assert_eq!(fallback_icon("discord"), "forum");
+        assert_eq!(config::icon_for_key("org.telegram.desktop"), "chat");
+        assert_eq!(config::icon_for_key("discord"), "chat");
     }
 }

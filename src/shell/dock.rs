@@ -1,8 +1,222 @@
-//! Dock.
+//! Cached dock artwork. The compositor transforms each tile from its natural
+//! size, independently of the shelf, running indicators and state layers.
 use super::*;
 
+const CACHE_LIMIT: usize = 80;
+const ART_PAD: f32 = 8.;
+
+fn put(
+    frame: &mut OverlayFrame,
+    buffer: MemoryRenderBuffer,
+    source: RectF,
+    target: RectF,
+    alpha: f32,
+) {
+    if alpha <= 0.001 || target.w < 0.5 || target.h < 0.5 {
+        return;
+    }
+    frame.pieces.push((
+        LayerFrame {
+            rounded: None,
+            buffer,
+            source: Some(source),
+            loc: (f64::from(target.x), f64::from(target.y)).into(),
+            size: Some((target.w.round() as i32, target.h.round() as i32).into()),
+        },
+        alpha,
+    ));
+}
+
+fn local(width: f32, height: f32) -> RectF {
+    RectF {
+        x: 0.,
+        y: 0.,
+        w: width,
+        h: height,
+    }
+}
+
+fn centered(cx: f32, cy: f32, diameter: f32) -> RectF {
+    RectF {
+        x: cx - diameter / 2.,
+        y: cy - diameter / 2.,
+        w: diameter,
+        h: diameter,
+    }
+}
+
 impl Shell {
-    #[allow(clippy::too_many_arguments)]
+    fn dock_texture(
+        &mut self,
+        key: u64,
+        paint: impl FnOnce(&Self) -> Surface,
+    ) -> MemoryRenderBuffer {
+        if let Some(piece) = self.dock_cache.iter().find(|p| p.key == key) {
+            return piece.buffer.clone();
+        }
+        let surface = paint(self);
+        let buffer = surface.to_memory_buffer();
+        self.dock_cache.insert(
+            0,
+            Piece {
+                key,
+                surface,
+                buffer: buffer.clone(),
+            },
+        );
+        self.dock_cache.truncate(CACHE_LIMIT);
+        buffer
+    }
+
+    fn dock_background(&mut self, frame: &mut OverlayFrame, t: &Theme, rect: RectF, opacity: f32) {
+        if opacity <= 0.001 {
+            return;
+        }
+        // Keep both semicircles and their shadows at 1:1. Only the straight
+        // eight-pixel middle strip changes width as the collection reflows.
+        let pad = floating_dock_padding();
+        let cap = (rect.h / 2.).ceil();
+        let mid = 8.;
+        let key = KeyHash::new().u64(t.cache_key()).u32(0).finish();
+        let texture = self.dock_texture(key, |_| {
+            floating_dock::surface(t, 2. * cap + mid, rect.h, 1.)
+        });
+        let height = rect.h.ceil() + pad * 2.;
+        let edge = pad + cap;
+        let width = rect.w.round() + 2. * pad;
+        let x = (rect.x - pad).round();
+        let y = (rect.y - pad).round();
+        if width <= 2. * edge || smart_dock() {
+            put(
+                frame,
+                texture,
+                local(2. * edge + mid, height),
+                RectF {
+                    x,
+                    y,
+                    w: width,
+                    h: height,
+                },
+                opacity,
+            );
+            return;
+        }
+        for (src, dst, from, to) in [
+            (0., 0., edge, edge),
+            (edge, edge, mid, width - 2. * edge),
+            (edge + mid, width - edge, edge, edge),
+        ] {
+            put(
+                frame,
+                texture.clone(),
+                RectF {
+                    x: src,
+                    ..local(from, height)
+                },
+                RectF {
+                    x: x + dst,
+                    y,
+                    w: to,
+                    h: height,
+                },
+                opacity,
+            );
+        }
+    }
+
+    fn dock_art(&self, theme: &Theme, fonts: &mut Fonts, item: &DockItem, active: bool) -> Surface {
+        let design = config::design();
+        let side = design.dock.icon_size;
+        let extent = side.ceil() as u32 + 2 * ART_PAD as u32;
+        let mut s = Surface::new(extent, extent);
+        let c = extent as f32 * 0.5;
+        let r = side * 0.5;
+        if android_mode() {
+            s.shadow_round_rect(
+                c - r,
+                c - r + 2.,
+                side,
+                side,
+                r,
+                5.,
+                Theme::with_alpha(theme.shadow, 0.25),
+            );
+            match item {
+                DockItem::Launcher => {
+                    s.circle(c, c, r, theme.primary_container);
+                    for i in -1..=1 {
+                        for j in -1..=1 {
+                            s.circle(
+                                c + i as f32 * r * 0.36,
+                                c + j as f32 * r * 0.36,
+                                r * 0.095,
+                                theme.on_primary_container,
+                            );
+                        }
+                    }
+                }
+                DockItem::Launch(app) => {
+                    self.draw_adaptive(&mut s, fonts, theme, &app.icon, (c, c), side, true)
+                }
+                DockItem::Focus { key, .. } => {
+                    self.draw_adaptive(&mut s, fonts, theme, key, (c, c), side, true)
+                }
+            }
+            return s;
+        }
+
+        if tablet_mode() {
+            s.circle(c, c, r, theme.surface_container_high);
+        }
+        if matches!(item, DockItem::Launcher) {
+            s.circle(c, c, r, theme.primary_container);
+            fonts.draw_icon_centered(
+                &mut s,
+                c,
+                c,
+                "apps",
+                design.dock.glyph_size,
+                theme.on_primary_container,
+            );
+            return s;
+        }
+        let k = match item {
+            DockItem::Launch(app) => &app.icon,
+            DockItem::Focus { key, .. } => key,
+            DockItem::Launcher => unreachable!(),
+        };
+        let (fill, on) = app_colors(theme, k);
+        if self.app_icons.get(k).is_none() {
+            s.circle(c, c, r, fill);
+        }
+        if active {
+            s.fill_round_rect(
+                c - r,
+                c - r,
+                side,
+                side,
+                if tablet_mode() { r } else { design.shape.large },
+                theme.primary_container,
+            );
+        }
+        let artwork = side * if tablet_mode() { 0.82 } else { 1. };
+        if !self.app_icon(k).paint(&mut s, (c, c), artwork) {
+            fonts.draw_icon_centered(
+                &mut s,
+                c,
+                c,
+                config::icon_for_key(k),
+                design.dock.glyph_size,
+                if active {
+                    theme.on_primary_container
+                } else {
+                    on
+                },
+            );
+        }
+        s
+    }
+
     pub fn render_dock(
         &mut self,
         theme: &Theme,
@@ -11,244 +225,129 @@ impl Shell {
         win_h: f32,
         items: &[DockItem],
         focused: Option<&Window>,
-        mask: Option<CircleMask>,
-    ) -> (MemoryRenderBuffer, Point<f64, Logical>) {
-        let design = crate::config::design();
+    ) -> OverlayFrame {
+        let design = config::design();
+        let d = &design.dock;
         let rect = self.dock_rect(win_w, win_h, items.len());
-        let pad = floating_dock_padding();
-        let loc = Point::from(((rect.x - pad) as f64, (rect.y - pad) as f64));
-        let mut key = KeyHash::new()
-            .i32(win_w.round() as i32)
-            .i32(win_h.round() as i32)
-            .u64(theme.cache_key())
-            .i32(rect.w.round() as i32)
-            .bool(self.home_taskbar)
-            .bool(self.home_active)
-            .str(&self.clock)
-            .u32(self.calendar.now.day)
-            .i32(self.hover_dock.map_or(-1, |i| i as i32));
-        for item in items {
-            match item {
-                DockItem::Launcher => key = key.u32(1),
-                DockItem::Launch(app) => key = key.u32(2).str(&app.icon),
-                DockItem::Focus { window, key: k, .. } => {
-                    key = key.u32(3).str(k).bool(focused == Some(window));
-                }
-            }
-        }
-        let cache_key = key.finish();
-        let animating = (self.dock_animating() || !self.taskbar_surface.settled())
-            || self.press.keys().any(|k| matches!(k, PressKey::Dock(_)));
-        if !animating {
-            if let Some(piece) = self.dock_cache.iter().find(|p| p.key == cache_key) {
-                return masked_from(&piece.surface, mask, &piece.buffer, loc);
-            }
-        }
         let background = if tablet_home_shelf(win_w, win_h) {
-            self.taskbar_surface.value().clamp(0.0, 1.0)
+            self.taskbar_surface.value().clamp(0., 1.)
         } else {
-            1.0
+            1.
         };
-        let mut s = floating_dock::surface(theme, rect.w, rect.h, background);
-        let foreground = floating_dock::foreground(theme);
-
+        let mut frame = OverlayFrame {
+            pieces: Vec::with_capacity(4 + items.len() * 2),
+        };
+        self.dock_background(&mut frame, theme, rect, background);
+        let extent = d.icon_size.ceil() + 2. * ART_PAD;
+        let theme_key = theme.cache_key();
         for (i, item) in items.iter().enumerate() {
-            let cy = pad + rect.h / 2.0;
-            let item_rect = self.dock_item_rect(win_w, win_h, items.len(), i);
-            let icon_size = item_rect.w;
-            if icon_size < 0.5 {
+            let at = self.dock_item_rect(win_w, win_h, items.len(), i);
+            if at.w < 0.5 {
                 continue;
             }
-            let unit = icon_size / design.dock.icon_size;
-            let cx = pad + item_rect.x - rect.x + icon_size / 2.0;
-            let key = PressKey::Dock(i);
-            let scale = self.press_scale(key);
-            if android_mode() && self.home_taskbar {
-                let r = icon_size * scale * 0.5;
-                s.shadow_round_rect(
-                    cx - r,
-                    cy - r + 2.,
-                    r * 2.,
-                    r * 2.,
-                    r,
-                    5.,
-                    Theme::with_alpha(theme.shadow, 0.30),
-                );
-            }
-
-            if tablet_mode() && !android_mode() {
-                s.circle(
-                    cx,
-                    cy,
-                    icon_size / 2.0 * scale,
-                    theme.surface_container_high,
-                );
-            }
-            let artwork_scale = if tablet_mode() { 0.82 } else { 1.0 };
-            match item {
-                DockItem::Launcher if android_mode() => {
-                    let r = icon_size * scale / 2.;
-                    let (bg, fg) = if self.home_taskbar {
-                        (theme.primary_container, theme.on_primary_container)
-                    } else {
-                        (theme.primary, theme.on_primary)
-                    };
-                    s.circle(cx, cy, r, bg);
-                    for i in -1..=1 {
-                        for j in -1..=1 {
-                            s.circle(
-                                cx + i as f32 * r * 0.36,
-                                cy + j as f32 * r * 0.36,
-                                r * 0.095,
-                                fg,
-                            );
-                        }
-                    }
+            let (cx, cy) = (at.x + at.w / 2., at.y + at.h / 2.);
+            let (icon, running, active) = match item {
+                DockItem::Launcher => ("", false, false),
+                DockItem::Launch(app) => (app.icon.as_str(), false, false),
+                DockItem::Focus { window, key, .. } => {
+                    (key.as_str(), true, focused == Some(window))
                 }
-                DockItem::Launch(app) if android_mode() => {
-                    self.adaptive_icon(
-                        &mut s,
-                        fonts,
-                        theme,
-                        &app.icon,
-                        (cx, cy),
-                        icon_size * scale,
-                    );
-                }
-                DockItem::Launcher => {
-                    s.circle(cx, cy, icon_size / 2.0 * scale, theme.primary_container);
-                    fonts.draw_icon_centered(
-                        &mut s,
-                        cx,
-                        cy,
-                        "apps",
-                        design.dock.glyph_size * scale * unit,
-                        theme.on_primary_container,
-                    );
-                }
-                DockItem::Launch(app) => {
-                    if !self.app_icon(&app.icon).paint(
-                        &mut s,
-                        (cx, cy),
-                        icon_size * scale * artwork_scale,
-                    ) {
-                        let icon = config::icon_for_key(&app.icon);
-                        let (fill, on) = app_colors(theme, &app.icon);
-                        s.circle(cx, cy, icon_size / 2.0 * scale, fill);
-                        fonts.draw_icon_centered(
-                            &mut s,
-                            cx,
-                            cy,
-                            icon,
-                            design.dock.glyph_size * scale * unit,
-                            on,
-                        );
-                    }
-                }
-                DockItem::Focus { window, key: k, .. } => {
-                    let icon = config::icon_for_key(k);
-                    let active = focused == Some(window);
-                    let (fill, on) = app_colors(theme, k);
-                    if android_mode() {
-                        self.adaptive_icon(&mut s, fonts, theme, k, (cx, cy), icon_size * scale);
-                    } else {
-                        if self.app_icons.get(k).is_none() {
-                            s.circle(cx, cy, icon_size / 2.0 * scale, fill);
-                        }
-                        if active {
-                            let w = icon_size * scale;
-                            let h = icon_size * scale;
-                            s.fill_round_rect(
-                                cx - w / 2.0,
-                                cy - h / 2.0,
-                                w,
-                                h,
-                                if tablet_mode() {
-                                    w / 2.0
-                                } else {
-                                    design.shape.large
-                                },
-                                theme.primary_container,
-                            );
-                        }
-                        if !self.app_icon(k).paint(
-                            &mut s,
-                            (cx, cy),
-                            icon_size * scale * artwork_scale,
-                        ) {
-                            fonts.draw_icon_centered(
-                                &mut s,
-                                cx,
-                                cy,
-                                icon,
-                                design.dock.glyph_size * scale * unit,
-                                if active {
-                                    theme.on_primary_container
-                                } else {
-                                    on
-                                },
-                            );
-                        }
-                    }
-                    // Indicator dot for running apps.
-                    s.fill_round_rect(
-                        cx - if active {
-                            design.dock.indicator_active_width / 2.0
-                        } else {
-                            design.dock.indicator_width / 2.0
-                        },
-                        pad + rect.h - design.dock.indicator_bottom,
-                        if active {
-                            design.dock.indicator_active_width
-                        } else {
-                            design.dock.indicator_width
-                        },
-                        design.dock.indicator_height,
-                        design.dock.indicator_radius,
-                        if tablet_mode() {
-                            theme.primary
-                        } else {
-                            theme.on_primary_fixed_variant
-                        },
-                    );
-                }
+            };
+            let mut key = KeyHash::new()
+                .u64(theme_key)
+                .u32(1)
+                .bool(matches!(item, DockItem::Launcher))
+                .str(icon)
+                .bool(active && !android_mode());
+            match config::icon_for_key(icon) {
+                "schedule" => key = key.str(&self.clock),
+                "calendar_month" => key = key.u32(self.calendar.now.day),
+                _ => {}
             }
-
-            let hovered = self.hover_dock == Some(i);
-            let pressed = self.press_dock == Some(i);
-            if hovered || pressed {
-                let opacity = if pressed {
-                    design.state.pressed
-                } else {
-                    design.state.hover
-                };
-                s.circle(
-                    cx,
-                    cy,
-                    icon_size / 2.0 + design.dock.feedback_padding,
-                    theme.state_layer(foreground, opacity),
-                );
-            }
-            let mut cb = PathBuilder::new();
-            cb.push_circle(cx, cy, icon_size / 2.0 + design.dock.feedback_padding);
-            if let Some(clip) = cb.finish() {
-                self.draw_ripple(&mut s, key, &clip, foreground);
-            }
-        }
-
-        let buffer = s.to_memory_buffer();
-        let result = masked_from(&s, mask, &buffer, loc);
-        if !animating {
-            self.dock_cache.insert(
-                0,
-                Piece {
-                    key: cache_key,
-                    surface: s,
-                    buffer,
-                },
+            let art = self.dock_texture(key.finish(), |shell| {
+                shell.dock_art(theme, fonts, item, active)
+            });
+            let press = PressKey::Dock(i);
+            let diameter = at.w / d.icon_size * extent * self.press_scale(press);
+            put(
+                &mut frame,
+                art,
+                local(extent, extent),
+                centered(cx, cy, diameter),
+                1.,
             );
-            self.dock_cache.truncate(4);
+            if running {
+                let w = if active {
+                    d.indicator_active_width
+                } else {
+                    d.indicator_width
+                };
+                let h = d.indicator_height;
+                let key = KeyHash::new().u64(theme_key).u32(2).bool(active).finish();
+                let dot = self.dock_texture(key, |_| {
+                    let mut s = Surface::new(w.ceil().max(1.) as u32, h.ceil().max(1.) as u32);
+                    let color = if tablet_mode() {
+                        theme.primary
+                    } else {
+                        theme.on_primary_fixed_variant
+                    };
+                    s.fill_round_rect(0., 0., w, h, d.indicator_radius, color);
+                    s
+                });
+                put(
+                    &mut frame,
+                    dot,
+                    local(w.ceil(), h.ceil()),
+                    RectF {
+                        x: cx - w / 2.,
+                        y: rect.bottom() - d.indicator_bottom,
+                        w,
+                        h,
+                    },
+                    (at.w / w.max(1.)).min(1.),
+                );
+            }
+            let feedback = at.w + 2. * d.feedback_padding;
+            let layer = if self.press_dock == Some(i) {
+                design.state.pressed
+            } else if self.hover_dock == Some(i) {
+                design.state.hover
+            } else {
+                0.
+            };
+            let ripple = self.ripple_draw(press);
+            if layer > 0. || ripple.is_some() {
+                let key = KeyHash::new().u64(theme_key).u32(3).finish();
+                let size = (d.icon_size + 2. * d.feedback_padding).ceil().max(1.);
+                let circle = self.dock_texture(key, |_| {
+                    let mut s = Surface::new(size as u32, size as u32);
+                    s.circle(
+                        size / 2.,
+                        size / 2.,
+                        size / 2.,
+                        floating_dock::foreground(theme),
+                    );
+                    s
+                });
+                put(
+                    &mut frame,
+                    circle.clone(),
+                    local(size, size),
+                    centered(cx, cy, feedback),
+                    layer,
+                );
+                if let Some((_, _, r, alpha)) = ripple {
+                    // The ripple is centered in the moving slot.
+                    put(
+                        &mut frame,
+                        circle,
+                        local(size, size),
+                        centered(cx, cy, feedback.min(r * 2.)),
+                        alpha,
+                    );
+                }
+            }
         }
-        result
+        frame
     }
 }

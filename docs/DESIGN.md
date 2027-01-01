@@ -1,26 +1,26 @@
 # Design configuration
 
-Materialand reads `$XDG_CONFIG_HOME/materialand/config.toml`, or `~/.config/materialand/config.toml`. The first session creates a complete file with comments explaining every parameter, its units and relevant constraints. To create or validate it without starting a compositor:
+Materialand reads `$XDG_CONFIG_HOME/materialand/config.toml`, or `~/.config/materialand/config.toml`. The first session creates an annotated configuration that inherits layout and spring defaults. To create or validate it without starting a compositor:
 
 ```sh
 materialand --init-config
 materialand --check-config
 ```
 
-Existing files are preserved by `--init-config`. New files contain every built-in setting; automatic initialization and UI saves never shorten them. The optional `materialand --compact-config` command explicitly removes redundant defaults, keeping an exact backup and retaining custom values. The legacy `appearance` file supplies the saved theme and palette when the new file does not exist; it is retained after migration. Home shortcuts and dock pins remain independent application lists.
+Initialization can upgrade legacy generated templates after backing them up. See [inheritance and migration](CONFIGURATION.md#inheritance-and-migration). The optional `materialand --compact-config` command explicitly removes redundant defaults, keeping an exact backup and retaining custom values. The legacy `appearance` file supplies the saved theme and palette when the new file does not exist; it is retained after migration. Home shortcuts and dock pins remain independent application lists.
 
 ## One source of defaults
 
 [config/default.toml](../config/default.toml) declares every built-in design value. Rust includes that document in the binary and exposes a typed, immutable view to layout, rendering, input and window placement. Components do not keep competing copies of these values.
 
-User files can override only the settings they need. Omitted values inherit startup environment defaults, then the built-in document. Only settings explicitly present in the file override startup environment defaults.
+User files can override only the settings they need. Omitted values inherit selected profile and preset values above the environment and base defaults. Only settings explicitly present in the file override startup environment defaults.
 
 Changes to the file apply when the session restarts; rebuilding is unnecessary. Use Settings to edit the running shell and save to this same file. Startup-only settings such as font directories take effect on restart. Saving these preferences preserves other settings and comments, including edits made since startup. Writes use atomic replacement.
 
 ## Partial-file example
 
 ```toml
-schema_version = 2
+schema_version = 3
 
 [appearance]
 theme = "dark"
@@ -40,7 +40,7 @@ invert_scroll = true
 
 The generated file already includes advanced sections such as `[dock]` and `[colors.dark]`; edit existing keys instead of adding duplicate tables. Partial files such as the example above are also supported. All dimensions are logical pixels at the compositor's current scale 1. Durations are seconds, spring damping is a ratio, and opacities are fractions from 0 to 1. Typography accepts `regular`, `medium`, `bold` and `icon` weights. Material role overrides use opaque `#RRGGBB` colors; unspecified roles come from the generated Material palette.
 
-`appearance.seed = ""` enables extraction from `appearance.wallpaper`. This selects palette colors; it does not display the image as wallpaper. The tonal wallpaper's vector control points, mixes and glows have their own section.
+`appearance.seed = ""` enables extraction from `appearance.wallpaper`. Display the picture separately with `android.wallpaper = "image"`. The tonal wallpaper's vector control points, mixes and glows have their own section.
 
 ## Sections
 
@@ -60,7 +60,7 @@ The generated file already includes advanced sections such as `[dock]` and `[col
 | `panels`, `quick_settings`, `brightness`, `power`, `calendar`, `switch` | Panel and control geometry |
 | `wallpaper`, `cursor` | Wallpaper forms and tones; fallback cursor size, strokes and colors |
 
-The complete list of keys and values is in [config/default.toml](../config/default.toml), also available through `materialand --print-default-config`. Vector coordinates inside cursor glyphs, protocol rules and numerical integration tolerances remain implementation details.
+See [base settings](../config/default.toml) and the [Android profile](../config/android.toml). Use `materialand --print-default-config` for their merged reference. Vector coordinates inside cursor glyphs, protocol rules and numerical integration tolerances remain implementation details.
 
 The status strip and desktop topbar have transparent backgrounds by default; `statusbar.background_alpha` and `topbar.background_alpha` can restore an opaque backing. Their clock, icons and input areas remain available. Both bottom docks use the shared `[floating_dock]` capsule, mixed from Material's fixed pastel roles so dark mode does not turn it black. Exterior shadow padding affects only drawing; the capsule and icon hit areas keep their original screen positions.
 
@@ -68,25 +68,25 @@ The tablet shell takes its visual hierarchy from [AOSP SystemUI](https://android
 
 The tablet shell uses a full-width workspace, a full-width app drawer, transparent three-button navigation and a split shade on wide outputs. Its spatial hierarchy follows [Android's large-screen layout](https://blog.google/products-and-platforms/platforms/android/12l-larger-screens/): quick controls and notifications appear side by side. `launcher.fullscreen` and `shade.fullscreen` can still restore floating panels.
 
-Recent apps use `overview.grid_columns` × `overview.grid_rows` on outputs wider than `overview.grid_threshold` when the rows fit vertically. Compact outputs retain a carousel. Each card owns separate horizontal and vertical reflow springs, so crossing a row boundary after dismissal does not teleport it. Keyboard selection has a visible header highlight; horizontal arrows move between columns and vertical arrows between rows. Clicking a preview restores it; split and close controls remain available. GPU-rounded client previews do not resize applications merely to show them.
+Android uses a carousel. The optional desktop layouts use `overview.grid_columns` × `overview.grid_rows` on outputs wider than `overview.grid_threshold` when the rows fit vertically. Compact outputs retain a carousel. Each card owns separate horizontal and vertical reflow springs, so crossing a row boundary after dismissal does not teleport it. Keyboard selection has a visible header highlight; horizontal arrows move between columns and vertical arrows between rows. Clicking a preview restores it; split and close controls remain available. GPU-rounded client previews do not resize applications merely to show them.
 
 ## Shell layout
 
-Home cells fill the available width and height, bounded only by screen margins, search and system navigation. `home.cell_width` / `cell_height` set minimum cell sizes; `max_columns` / `max_rows` cap counts. All cells accept shortcuts; the redundant home clock has been removed. The clock in the status strip or shade still opens the calendar.
+Home cells fill the available width and height, bounded only by screen margins, search and system navigation. `home.cell_width` / `cell_height` set minimum cell sizes; `max_columns` / `max_rows` cap counts. All cells accept shortcuts. Clock and date visibility are independent of the shortcut grid. The clock in the status strip or shade still opens the calendar.
 
 `workspace.json` stores application identities and normalized cell anchors per page. Empty cells survive removal and restart. Drops onto occupied cells swap two shortcuts; other icons stay put. Display resizing projects saved anchors onto the available grid and resolves collisions without overwriting the saved layout. Missing applications retain their entries. Existing `home-apps` files are imported and left unchanged; the new workspace is written atomically when a shortcut changes. A malformed workspace blocks saves to avoid replacing user data.
 
 Old home keys for the centered column, hero band and clock offsets remain accepted for config compatibility and are marked as legacy in the full default file. The workspace no longer uses them. The drawer distributes columns across its width independently of home shortcut positions.
 
-Fullscreen panels preserve native content proportions. The drawer slides up; the shade reveals downward from a fixed top edge through an expanding rounded GPU contour. Header, brightness, tile rows and notifications use successive opacity phases driven by expansion, so reversing a gesture reverses the reveal without queued delays. Existing cached textures supply the cropped bands; content is not stretched or rerasterized for progress changes. `motion.sheet_stiffness` and `motion.sheet_damping` control release motion (defaults 380 and 0.72), with overshoot softly limited to 16 logical pixels. Owned touchpad swipes set progress directly and settle from distance/recent velocity. Cancellation restores the starting state; reduced motion keeps threshold actions and snaps to the endpoint.
+Fullscreen panels preserve native content proportions. The drawer slides up; the shade reveals downward from a fixed top edge through an expanding rounded GPU contour. Header, brightness, tile rows and notifications use successive opacity phases driven by expansion, so reversing a gesture reverses the reveal without queued delays. Existing cached textures supply the cropped bands; content is not stretched or rerasterized for progress changes. `motion.sheet_stiffness` and `motion.sheet_damping` control release motion (Expressive defaults 480 and 0.81), with overshoot softly limited to 16 logical pixels. Owned touchpad swipes set progress directly and settle from distance/recent velocity. Cancellation restores the starting state; reduced motion keeps threshold actions and snaps to the endpoint.
 
 Above `shade.wide_threshold`, the fullscreen shade has a left controls column and a right notifications column. Each scrolls independently beneath its fixed header. Compact outputs use a single column with a separate notification page. `shade.header_button_width` controls clock, power and back targets. Both displayed and pending scroll positions clamp when lists shrink. The wide layout uses the output width; `shade.width` still bounds single-column and floating layouts.
 
 Home and drawer use original `.desktop` icons, resolved through the selected GTK/KDE icon theme, inherited themes, hicolor, and unthemed/pixmap directories. Absolute icon paths and Flatpak export roots are supported. PNG uses tiny-skia, SVG uses librsvg/Cairo, and legacy formats use GdkPixbuf. Decoded images retain their aspect ratio and alpha; failed lookups or decoding retain Material glyphs. Images are loaded once before the first shell frame.
 
-Home and drawer icons are cached separately from their backgrounds. Page changes and scrolling move and crop those textures on the GPU; the drawer scrollbar has its own small cache. The fullscreen shade uses fixed-header and scrolling-body crops of a shared cached texture. Status controls render above overlay scrims. Recent-app headers and chrome participate in the same theme reveal as the shell.
+Home and drawer icons are cached separately from their backgrounds. Page changes and scrolling move and crop those textures on the GPU; the drawer scrollbar has its own small cache. The Android shade has independently cached tiles, headers, sliders and notification rows. Status controls render above overlay scrims. Wallpaper changes fade between two cached endpoints. Text and controls switch directly to the new palette.
 
-Smart Dock (`navigation.mode = "smart_dock"`) is the default: desktop shortcuts,
+Android is the default. Smart Dock (`navigation.mode = "smart_dock"`) provides desktop shortcuts,
 a bottom taskbar with pinned and running apps on the left, and system controls
 and the calendar on the right. The taskbar reserves space above maximized
 windows; fullscreen clients use the full output. `[smart_dock]` controls its
@@ -102,4 +102,4 @@ All new keys are annotated in the complete default file. Existing partial files 
 
 `--check-config` checks syntax, names, types, finite numbers, safe ranges and related dimensions before any renderer or seat is created. An invalid file causes a normal session to log the error and use built-in design values. The file remains intact; UI saves refuse to overwrite invalid input.
 
-To add a design setting, declare its default in `config/default.toml`, add its typed field in `src/config/design/schema.rs`, validate any constraints and read it in the relevant component. Rendering and input should use the same geometry function. Designs are immutable during a session, so cached layers and active springs use consistent values.
+To add a design setting, declare its default in `config/default.toml`, add its typed field in `src/config/design/schema.rs`, validate any constraints and read it in the relevant component. Rendering and input should use the same geometry function. Settings publishes immutable snapshots. Retune active springs when their coefficients change.

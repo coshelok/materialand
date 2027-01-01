@@ -138,7 +138,6 @@ pub(super) fn release(state: &mut State, pos: Point<f64, Logical>) -> bool {
     if let Err(error) = result {
         state.shell.shortcut_error = Some(format!("Could not save shortcut: {error}"));
     }
-    state.shell.dragged_identity = None;
     state.shell.home.drop_hint = None;
     state.shell.animate_home_reorder(w, h, before);
     state.shell.cancel_presses();

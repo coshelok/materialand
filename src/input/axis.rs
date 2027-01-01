@@ -5,6 +5,9 @@ use smithay::{
     input::pointer::AxisFrame,
 };
 pub fn on_pointer_axis<B: InputBackend>(state: &mut State, event: B::PointerAxisEvent) {
+    if state.shell.editing_widgets() {
+        return;
+    }
     state.super_tap.cancel();
     super::cancel_swipe(state);
     let invert = crate::config::design().input.touchpad.invert_scroll;
@@ -25,9 +28,10 @@ pub fn on_pointer_axis<B: InputBackend>(state: &mut State, event: B::PointerAxis
         ));
         return;
     }
+    let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
+    let menu_point = state.shell.app_menu_point(w, h, state.cursor);
     if let Some(menu) = &mut state.shell.app_menu {
-        let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
-        if state.swallowed_buttons.is_empty() && menu.layout(w, h).rect.contains(state.cursor) {
+        if state.swallowed_buttons.is_empty() && menu.layout(w, h).rect.contains(menu_point) {
             let delta = launcher_delta(
                 event.source(),
                 event.amount(Axis::Vertical),
@@ -37,6 +41,18 @@ pub fn on_pointer_axis<B: InputBackend>(state: &mut State, event: B::PointerAxis
             menu.scroll(delta, w, h);
         }
         return;
+    }
+    if !state.session_mode && event.source() == AxisSource::Continuous {
+        let sign = scroll_sign(AxisSource::Finger, invert);
+        if super::touchpad_scroll::nested_home(
+            state,
+            event.device().id(),
+            event.amount(Axis::Horizontal).unwrap_or_default() * sign,
+            event.amount(Axis::Vertical).unwrap_or_default() * sign,
+            event.time_msec(),
+        ) {
+            return;
+        }
     }
     if event.source() == AxisSource::Finger {
         let sign = scroll_sign(event.source(), invert);

@@ -551,117 +551,73 @@ pub(in crate::shell) fn horizon(t: &Theme, w: u32, h: u32) -> Surface {
     scene.s
 }
 
-/// A folded rosette. Draw the back petals first. Each Bézier edge meets
-/// the next fold at the stem and catches a thin rim of light at its tip.
-pub(in crate::shell) fn bloom(t: &Theme, w: u32, h: u32) -> Surface {
-    let mut scene = Scene::new(t, w, h);
-    let (w, h) = (scene.w, scene.h);
-    let cool = |light, dark| Theme::mix(scene.ink(light, dark), t.primary_container, 0.17);
-    let sky = cool(0xcfe8ff, 0x0b162b);
-    let mist = cool(0xfde5df, 0x352746);
-    let shade = cool(0x356cb2, 0x091937);
-    scene.wash(
-        &round_rect_path(0., 0., w, h, 0.),
-        (0.06, 0.04),
-        (0.54, 1.),
-        &[
-            (0., sky),
-            (0.46, mist),
-            (0.75, scene.ink(0xa6c8fe, 0x314d87)),
-            (1., shade),
-        ],
-    );
-    let anchor = (w * 0.704, h * 0.45);
-    let unit = h.min(w * 0.98);
-    let pink = [
-        scene.ink(0x843965, 0x421a59),
-        scene.ink(0xea668b, 0xbe4f85),
-        scene.ink(0xffad99, 0xf08796),
-        scene.ink(0xffedd7, 0xf8c2b9),
-    ];
-    let lilac = [
-        scene.ink(0x303786, 0x17134a),
-        scene.ink(0x7867cb, 0x6047a4),
-        scene.ink(0xc398f5, 0xa275de),
-        scene.ink(0xffdeee, 0xf1a9d2),
-    ];
-    let blue = [
-        scene.ink(0x092e73, 0x0a1238),
-        scene.ink(0x335ed5, 0x263e96),
-        scene.ink(0x709eff, 0x4f78e2),
-        scene.ink(0xd0eaff, 0x9acdff),
-    ];
-    let jade = [
-        scene.ink(0x0c3467, 0x061432),
-        scene.ink(0x10699b, 0x154e84),
-        scene.ink(0x61d0dc, 0x358eb3),
-        scene.ink(0xe0fff0, 0x88ebed),
-    ];
-    let gold = [
-        scene.ink(0xaf434f, 0x6d244d),
-        scene.ink(0xfa7856, 0xe56466),
-        scene.ink(0xffbf72, 0xff9670),
-        scene.ink(0xfff4ce, 0xffdba8),
-    ];
-    for (a, length, width, tones) in [
-        (2.79, 1.83, 0.62, jade),
-        (2.28, 1.68, 0.61, blue),
-        (1.67, 1.3, 0.72, lilac),
-        (0.90, 1.35, 0.70, blue),
-        (0.15, 1.3, 0.72, jade),
-        (-0.63, 0.98, 0.56, blue),
-        (-1.42, 0.89, 0.48, lilac),
-        (-2.13, 0.72, 0.39, pink),
-        (-2.91, 0.65, 0.34, gold),
-        (2.62, 0.89, 0.42, lilac),
-        (1.92, 0.74, 0.41, blue),
-        (1.18, 0.58, 0.33, jade),
-        (0.42, 0.51, 0.27, blue),
-        (-0.34, 0.39, 0.23, lilac),
-        (-1.08, 0.31, 0.17, pink),
-        (-1.82, 0.24, 0.14, gold),
-    ] {
-        let (sn, cs) = f32::sin_cos(a);
-        let point = |u: f32, v: f32| {
-            (
-                anchor.0 + unit * (u * length * cs - v * width * sn),
-                anchor.1 + unit * (u * length * sn + v * width * cs),
-            )
+/// The compositor draws the photograph at its native resolution, including
+/// the overlaid contrast ramps. Resizing an output changes only GPU geometry.
+pub(in crate::shell) fn bloom_photo(dark: bool) -> &'static Surface {
+    use std::sync::OnceLock;
+    static DAY: OnceLock<Surface> = OnceLock::new();
+    static NIGHT: OnceLock<Surface> = OnceLock::new();
+    let (cache, bytes): (_, &[u8]) = if dark {
+        (
+            &NIGHT,
+            include_bytes!("../../../assets/wallpapers/bloom-dark.jpg"),
+        )
+    } else {
+        (
+            &DAY,
+            include_bytes!("../../../assets/wallpapers/bloom-light.jpg"),
+        )
+    };
+    cache.get_or_init(|| {
+        let mut photo = image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg)
+            .expect("bundled Bloom wallpaper")
+            .into_rgba8();
+        let size = tiny_skia::IntSize::from_wh(photo.width(), photo.height()).unwrap();
+        let veil = if dark {
+            [8u32, 13, 35]
+        } else {
+            [228, 238, 255]
         };
-        let mut path = PathBuilder::new();
-        path.move_to(anchor.0, anchor.1);
-        for (c1, c2, end) in [
-            (point(0.38, -0.10), point(0.55, -0.98), point(0.91, -0.61)),
-            (point(1.11, -0.40), point(1.04, 0.15), point(0.78, 0.34)),
-            (point(0.48, 0.59), point(0.22, 0.25), anchor),
-        ] {
-            path.cubic_to(c1.0, c1.1, c2.0, c2.1, end.0, end.1);
+        let stride = photo.width() as usize * 4;
+        for (i, row) in photo.as_mut().chunks_exact_mut(stride).enumerate() {
+            let y = i as f32 / size.height() as f32;
+            let density = ((1. - y / 0.18) * 0.67).max((y - 0.66) / 0.34 * 0.50);
+            if density <= 0. {
+                continue;
+            }
+            let a = (256. * density).round() as u32;
+            for pixel in row.as_chunks_mut::<4>().0 {
+                for c in 0..3 {
+                    pixel[c] = ((u32::from(pixel[c]) * (256 - a) + veil[c] * a + 128) >> 8) as u8;
+                }
+            }
         }
-        path.close();
-        let uv = |p: (f32, f32)| (p.0 / w, p.1 / h);
-        let [base, low, mid, high] = tones;
-        scene.wash(
-            &path.finish().unwrap(),
-            uv(point(0.13, 0.37)),
-            uv(point(0.72, -0.72)),
-            &[
-                (0., base),
-                (0.24, low),
-                (0.59, mid),
-                (0.91, high),
-                (1., Theme::mix(high, Color::WHITE, 0.36)),
-            ],
-        );
-    }
-    // A soft veil keeps both lines of a white shortcut caption legible.
-    let ink = scene.ink(0x102650, 0x02081e);
-    scene.s.vertical_gradient(
-        0.,
-        0.46 * h,
-        w,
-        h * 0.54,
-        Theme::with_alpha(ink, 0.),
-        Theme::with_alpha(ink, 0.71),
+        Surface {
+            pixmap: tiny_skia::Pixmap::from_vec(photo.into_raw(), size).unwrap(),
+        }
+    })
+}
+
+/// The picker and the CPU reference views use the same picture and crop.
+pub(in crate::shell) fn bloom(t: &Theme, w: u32, h: u32) -> Surface {
+    let photo = &bloom_photo(t.is_dark).pixmap;
+    let mut surface = Surface::new(w, h);
+    let (w, h) = (w as f32, h as f32);
+    let (pw, ph) = (photo.width() as f32, photo.height() as f32);
+    let scale = (w / pw).max(h / ph);
+    let transform = SkTransform::from_scale(scale, scale)
+        .post_translate((w - pw * scale) * 0.46, (h - ph * scale) * 0.5);
+    surface.pixmap.draw_pixmap(
+        0,
+        0,
+        photo.as_ref(),
+        &tiny_skia::PixmapPaint {
+            quality: tiny_skia::FilterQuality::Bilinear,
+            blend_mode: tiny_skia::BlendMode::Source,
+            ..Default::default()
+        },
+        transform,
+        None,
     );
-    scene.s
+    surface
 }

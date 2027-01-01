@@ -141,7 +141,7 @@ pub(super) enum Drag {
 }
 
 impl Overview {
-    pub(crate) fn carousel_hit(
+    pub(crate) fn carousel_control(
         &self,
         w: f32,
         h: f32,
@@ -171,22 +171,7 @@ impl Overview {
                 }
             }
         }
-        self.items
-            .iter()
-            .enumerate()
-            .rev()
-            .find_map(|(index, item)| {
-                let r = self.card(w, h, index);
-                (!item.motion.dismissing()
-                    && r.contains_rounded(
-                        p,
-                        config::design().overview.card_radius * r.w / layout.preview.w,
-                    ))
-                .then_some(OverviewHit {
-                    index,
-                    action: OverviewAction::Select,
-                })
-            })
+        None
     }
 
     pub(crate) fn begin_background_drag(&mut self, pos: Point<f64, Logical>) {
@@ -195,6 +180,21 @@ impl Overview {
         self.drag_start = pos;
         self.drag_y = 0.;
         self.drag = Drag::Tap;
+    }
+
+    pub(crate) fn press_timestamp(&mut self, time: u32) {
+        self.pan_velocity = card_motion::DragVelocity::default();
+        self.pan_velocity.update(0., time);
+        if let Some(item) = self.pressed.and_then(|hit| self.items.get_mut(hit.index)) {
+            item.motion.drag_velocity.update(self.drag_base, time);
+        }
+    }
+
+    pub(crate) fn release_timestamp(&mut self, time: u32) {
+        self.pan_velocity.expire(time);
+        if let Some(item) = self.pressed.and_then(|hit| self.items.get_mut(hit.index)) {
+            item.motion.drag_velocity.expire(time);
+        }
     }
 
     pub fn drag_pointer(&mut self, w: f32, h: f32, p: Point<f64, Logical>, time: u32) {
@@ -236,8 +236,9 @@ impl Overview {
                 let bound = requested.clamp(0., n.saturating_sub(1) as f32);
                 // Mild resistance at the ends. Direct manipulation owns the
                 // position until release even if a reflow tick arrives.
-                self.position
-                    .snap(bound + ((requested - bound) * 0.16).clamp(-0.15, 0.15));
+                let visible = bound + ((requested - bound) * 0.16).clamp(-0.15, 0.15);
+                self.position.snap(visible);
+                self.pan_velocity.update((visible - origin) * pitch, time);
             }
             Drag::Dismiss => self.drag_to(delta.y.min(0.) as f32, time),
             _ => {}
@@ -260,12 +261,12 @@ impl Overview {
         if let Drag::Pan { origin } = drag {
             let travel = (self.drag_start.x - p.x) as f32;
             let pitch = Carousel::new(w, h).pitch();
-            let distance = if travel.abs() >= (pitch * 0.24).clamp(45., 128.) {
-                travel.signum() * (travel.abs() / pitch).round().max(1.)
-            } else {
-                0.
-            };
-            let aim = origin.round() + distance;
+            let speed = self.pan_velocity.speed;
+            let aim = pan_target(origin, travel, speed, pitch);
+            if !reduced {
+                // Slots per second, in the same units as the row spring.
+                self.position.set_velocity(speed / pitch);
+            }
             if let Some((index, _)) = self
                 .items
                 .iter()
@@ -302,9 +303,32 @@ impl Overview {
     }
 }
 
+/// Project a short flick, bounded to less than half a slot. The pointer
+/// determines long pans; momentum alone cannot skip several applications.
+fn pan_target(origin: f32, travel: f32, speed: f32, pitch: f32) -> f32 {
+    let projected = travel + (0.075 * speed).clamp(-0.4 * pitch, 0.4 * pitch);
+    let distance = if projected.abs() >= (pitch * 0.24).clamp(45., 128.) {
+        projected.signum() * (projected.abs() / pitch).round().max(1.)
+    } else {
+        0.
+    };
+    origin.round() + distance
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn short_flicks_advance_one_slot_while_holds_and_reversals_cancel() {
+        for pitch in [260., 540., 1170.] {
+            assert_eq!(pan_target(2., 38., 2000., pitch), 3.);
+            assert_eq!(pan_target(2., 38., 0., pitch), 2.);
+            assert_eq!(pan_target(2., 132., -1500., pitch), 2.);
+            assert_eq!(pan_target(2., -38., -4000., pitch), 1.);
+            assert_eq!(pan_target(2., -2. * pitch, 0., pitch), 0.);
+        }
+    }
+
     #[test]
     fn android_carousel_fits_portraits_and_keeps_actions_in_reach() {
         if !config::android_test() {
@@ -336,7 +360,9 @@ mod tests {
                 (button.x + button.w / 2.) as f64,
                 (button.y + button.h / 2.) as f64,
             );
-            let hit = Overview::default().carousel_hit(w, h, p.into()).unwrap();
+            let hit = Overview::default()
+                .carousel_control(w, h, p.into())
+                .unwrap();
             assert_eq!(hit.action, OverviewAction::AllApps);
         }
     }

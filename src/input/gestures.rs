@@ -1,6 +1,8 @@
 //! Context-owned three-finger drawer/shade and four-finger recents gestures.
 use super::*;
 pub(super) mod direct;
+mod pages;
+pub(super) use pages::PageDrag;
 #[derive(Default)]
 pub(crate) struct LauncherSwipe {
     device: Option<String>,
@@ -10,6 +12,7 @@ pub(crate) struct LauncherSwipe {
     fingers: u32,
     context: Option<SwipeContext>,
     drag: Option<PanelDrag>,
+    page: Option<PageDrag>,
     sample: Option<(u32, f64)>,
     velocity: f32,
 }
@@ -76,7 +79,7 @@ enum SwipeContext {
 }
 impl SwipeContext {
     fn current(state: &State) -> Self {
-        if state.shell.app_menu.is_some() {
+        if state.shell.app_menu.is_some() || state.shell.editing_widgets() {
             Self::Transition
         } else if state.shell.calendar.open || state.shell.power_open || state.shell.brightness_open
         {
@@ -176,7 +179,11 @@ impl PanelDrag {
 pub(crate) fn cancel_swipe(state: &mut State) {
     direct::cancel_control(state);
     state.shell.navigation_pressed = None;
-    if let Some(drag) = std::mem::take(&mut state.launcher_swipe).drag {
+    let swipe = std::mem::take(&mut state.launcher_swipe);
+    if let Some(page) = swipe.page {
+        page.finish(state, None);
+    }
+    if let Some(drag) = swipe.drag {
         if drag.owns(state) {
             drag.release(state, drag.started_open, 0.0);
         }
@@ -185,8 +192,7 @@ pub(crate) fn cancel_swipe(state: &mut State) {
 
 // A 24 ms time constant gives the same response at different event rates.
 fn filter_velocity(previous: f32, speed: f32, elapsed_ms: u32) -> f32 {
-    let weight = -(-(elapsed_ms as f32) / 24.0).exp_m1();
-    (previous + weight * (speed.clamp(-4.0, 4.0) - previous)).clamp(-4.0, 4.0)
+    crate::motion::filtered_velocity(previous, speed, elapsed_ms, 4.)
 }
 
 pub(crate) fn swipe_update(state: &mut State, device: &str, dx: f64, dy: f64, time: u32) {
@@ -205,8 +211,41 @@ pub(crate) fn swipe_update(state: &mut State, device: &str, dx: f64, dy: f64, ti
                 && state.swallowed_buttons.len() == 1
                 && state.swallowed_buttons.contains(&BTN_LEFT)))
     {
+        if let Some(page) = swipe.page {
+            page.finish(state, None);
+        }
         if let Some(drag) = swipe.drag.filter(|d| d.owns(state)) {
             drag.release(state, drag.started_open, 0.0);
+        }
+        return;
+    }
+    // Horizontal three-finger motion is normally task switching. A
+    // multipage Home with no windows instead owns it until release.
+    let mut page_dx = dx;
+    if swipe.drag.is_none()
+        && swipe.page.is_none()
+        && swipe.direct.is_none()
+        && swipe.fingers == 3
+        && swipe.context == Some(SwipeContext::Desktop)
+        && SwipeContext::current(state) == SwipeContext::Desktop
+        && swipe.x.abs() >= 4.
+        && swipe.x.abs() > swipe.y.abs() * 1.4
+        && state.windows.space.elements().next().is_none()
+        && state
+            .shell
+            .home_pages(state.display.size.w as f32, state.display.size.h as f32)
+            > 1
+    {
+        swipe.page = Some(PageDrag::begin(state, false));
+        page_dx = swipe.x;
+    }
+    if let Some(mut page) = swipe.page.take() {
+        if page.owns(state) {
+            page.update(state, -page_dx, time);
+            swipe.page = Some(page);
+            state.launcher_swipe = swipe;
+        } else {
+            page.finish(state, None);
         }
         return;
     }
@@ -300,7 +339,8 @@ pub(crate) fn swipe_begin(state: &mut State, device: String, fingers: u32) {
     state.super_tap.cancel();
     super::stop_touchpad_scroll(state);
     let context = SwipeContext::current(state);
-    let allowed = context != SwipeContext::Transition
+    let allowed = !state.shell.editing_widgets()
+        && context != SwipeContext::Transition
         && matches!(state.interaction, Interaction::None)
         && !state.pointer.is_grabbed()
         && state.forwarded_buttons.is_empty()
@@ -311,6 +351,11 @@ pub(crate) fn swipe_begin(state: &mut State, device: String, fingers: u32) {
 }
 pub(crate) fn swipe_end(state: &mut State, device: &str, cancelled: bool, time: u32) {
     if state.launcher_swipe.device.as_deref() != Some(device) {
+        return;
+    }
+    if let Some(page) = state.launcher_swipe.page.take() {
+        state.launcher_swipe = Default::default();
+        page.finish(state, (!cancelled).then_some(time));
         return;
     }
     if let Some(drag) = state.launcher_swipe.drag {

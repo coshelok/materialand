@@ -9,9 +9,25 @@ pub(in crate::shell) struct GeometryMotion {
     first_tick: bool,
 }
 impl GeometryMotion {
+    fn edge(value: f32) -> Spring {
+        let design = config::design();
+        Spring::at(
+            value,
+            design.motion.window_stiffness,
+            design.motion.window_damping,
+        )
+    }
+    pub(super) fn retune(&mut self) {
+        let edge = Self::edge(0.);
+        for spring in &mut self.edges {
+            spring.retune(edge);
+        }
+        self.opacity.retune(Spring::effects(0.));
+    }
+
     pub(super) fn new(from: RectF, to: RectF, alpha: f32) -> Self {
         let mut motion = Self {
-            edges: [from.x, from.y, from.w, from.h].map(Spring::spatial),
+            edges: [from.x, from.y, from.w, from.h].map(Self::edge),
             opacity: Spring::effects(alpha),
             built: false,
             presented: false,
@@ -39,6 +55,9 @@ impl GeometryMotion {
     }
     pub(super) fn built(&mut self) {
         self.built = true;
+    }
+    pub(super) fn presented(&self) -> bool {
+        self.presented
     }
     pub(super) fn present(&mut self) {
         self.presented |= self.built;
@@ -250,7 +269,13 @@ fn write_tablet_geometry_motion_preview() {
                 theme.primary_container,
             );
         }
-        let clip = round_rect_path(contour.x, contour.y, contour.w, contour.h, 16.0);
+        let clip = round_rect_path(
+            contour.x,
+            contour.y,
+            contour.w,
+            contour.h,
+            WindowPose::transition_radius(source, contour),
+        );
         canvas.blit(
             &client,
             SkTransform::from_scale(sx, sy).post_translate(pose.target.x, pose.target.y),

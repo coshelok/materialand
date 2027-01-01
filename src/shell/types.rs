@@ -21,9 +21,18 @@ impl RectF {
             return false;
         }
         let radius = radius.max(0.0).min(self.w.min(self.h) / 2.0);
-        let x = (p.x as f32).clamp(self.x + radius, self.right() - radius);
-        let y = (p.y as f32).clamp(self.y + radius, self.bottom() - radius);
-        (p.x as f32 - x).hypot(p.y as f32 - y) <= radius
+        if radius == 0.0 {
+            return true;
+        }
+        // Match rounded.frag in local coordinates. For a capsule, computing
+        // the two global clamp bounds independently can invert them by one ULP.
+        let outside = |value: f64, start: f32, size: f32| {
+            let half = size / 2.0;
+            ((value as f32 - start - half).abs() - (half - radius)).max(0.0)
+        };
+        let dx = outside(p.x, self.x, self.w);
+        let dy = outside(p.y, self.y, self.h);
+        dx * dx + dy * dy <= radius * radius
     }
     pub fn contains(&self, p: Point<f64, Logical>) -> bool {
         let (px, py) = (p.x as f32, p.y as f32);
@@ -129,6 +138,7 @@ pub enum DecorHit {
 /// Identity of an interactive chrome control, used for press/ripple motion.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PressKey {
+    Search,
     Timer,
     Player,
     Home(usize),
@@ -238,9 +248,12 @@ pub(super) struct CachedLayer {
 }
 
 pub(super) struct WallpaperEntry {
+    pub(super) cover: bool,
+    pub(super) blurred: Option<MemoryRenderBuffer>,
     pub(super) w: u32,
     pub(super) h: u32,
-    pub(super) key: u64,
+    pub(super) theme: Theme,
+    pub(super) revision: u64,
     pub(super) buffer: MemoryRenderBuffer,
 }
 

@@ -107,14 +107,16 @@ pub fn quick_settings_rect(win_w: f32, win_h: f32) -> RectF {
     let design = crate::config::design();
     if tablet_mode() {
         let d = &design.shade;
-        if d.fullscreen {
+        if d.fullscreen || android_mode() {
             let margin = sheet_inset(win_w);
-            let width = if shade_split(win_w) {
+            let width = if android_mode() && !d.fullscreen {
+                (win_w - 2. * margin).min(d.width.min(720.)).max(1.)
+            } else if shade_split(win_w) {
                 ((win_w - 2.0 * margin).min(d.width) - column_gap()) / 2.0
             } else {
                 (win_w - 2.0 * margin).min(d.width).max(1.0)
             };
-            return RectF {
+            let panel = RectF {
                 x: if shade_split(win_w) {
                     (win_w - 2.0 * width - column_gap()) / 2.0
                 } else {
@@ -127,6 +129,21 @@ pub fn quick_settings_rect(win_w: f32, win_h: f32) -> RectF {
                 } else {
                     (win_h - top_inset() - 2.0 * margin).max(1.0)
                 },
+            };
+            // In a split shade an odd viewport can give both columns a
+            // fractional source width. Keep cached text at native scale
+            // and let any spare pixel fall in the outside margin.
+            return if android_mode() {
+                let w = panel.w.floor().max(1.);
+                let columns = if shade_split(win_w) { 2. } else { 1. };
+                RectF {
+                    x: (panel.x + (panel.w - w) * columns / 2.).round(),
+                    y: panel.y.round(),
+                    w,
+                    h: panel.h.round().max(1.),
+                }
+            } else {
+                panel
             };
         }
         let w = d.width.min((win_w - 2.0 * d.margin).max(1.0));
@@ -183,14 +200,21 @@ pub fn sheet_radius() -> f32 {
     config::design().shape.extra_extra_large
 }
 pub fn shade_radius() -> f32 {
-    if tablet_mode() && config::design().shade.fullscreen {
+    if shade_reveals() {
         sheet_radius()
     } else {
         config::design().shape.extra_large
     }
 }
+pub fn shade_reveals() -> bool {
+    android_mode() || (tablet_mode() && config::design().shade.fullscreen)
+}
 pub fn shade_split(w: f32) -> bool {
-    tablet_mode() && config::design().shade.fullscreen && w >= config::design().shade.wide_threshold
+    let d = config::design();
+    tablet_mode()
+        && d.shade.fullscreen
+        && w >= d.shade.wide_threshold
+        && (w - 2. * sheet_inset(w)).min(d.shade.width) >= 2. * 320. + column_gap()
 }
 pub fn notification_panel(w: f32, h: f32) -> RectF {
     let left = quick_settings_rect(w, h);
@@ -219,69 +243,112 @@ pub fn shade_contains(w: f32, h: f32, pos: Point<f64, Logical>) -> bool {
 
 /// Drawing and hit testing use the same slot. A hidden tile has no target.
 pub fn quick_setting_tile(rect: RectF, action: QuickAction) -> Option<RectF> {
+    quick_setting_positions(rect)(action)
+}
+
+/// Resolve the packed rows once for a whole paint or hit-test pass.
+pub(in crate::shell) fn quick_setting_positions(
+    rect: RectF,
+) -> impl Fn(QuickAction) -> Option<RectF> {
     let design = config::design();
-    let slot = match design.navigation.mode.as_str() {
-        "smart_dock" => design.smart_dock.tiles.iter().position(|&a| a == action)?,
-        "android" => match action {
-            QuickAction::Wifi => 0,
-            QuickAction::Bluetooth => 1,
-            QuickAction::Sound => 2,
-            QuickAction::DarkMode => 3,
-            QuickAction::NightLight => 4,
-            QuickAction::Quiet => 5,
-            QuickAction::ReduceMotion => 6,
-            QuickAction::Settings | QuickAction::Brightness => return None,
-        },
-        _ if matches!(action, QuickAction::DarkMode | QuickAction::Quiet) => return None,
-        "tablet" => match action {
-            QuickAction::Wifi => 0,
-            QuickAction::Bluetooth => 1,
-            QuickAction::Settings => 2,
-            QuickAction::NightLight => 3,
-            QuickAction::ReduceMotion => 4,
-            QuickAction::Brightness
-            | QuickAction::Sound
-            | QuickAction::DarkMode
-            | QuickAction::Quiet => return None,
-        },
-        _ if action == QuickAction::Sound => return None,
-        _ => quick_action_index(action),
-    };
-    Some(tile_slot(rect, slot))
+    let packed = (design.navigation.mode == "android").then(|| android_tile_slots(rect));
+    move |action| {
+        let slot = match design.navigation.mode.as_str() {
+            "smart_dock" => design.smart_dock.tiles.iter().position(|&a| a == action)?,
+            "android" => design.android.tiles.iter().position(|&a| a == action)?,
+            _ if matches!(action, QuickAction::DarkMode | QuickAction::Quiet) => return None,
+            "tablet" => match action {
+                QuickAction::Wifi => 0,
+                QuickAction::Bluetooth => 1,
+                QuickAction::Settings => 2,
+                QuickAction::NightLight => 3,
+                QuickAction::ReduceMotion => 4,
+                QuickAction::Brightness
+                | QuickAction::Sound
+                | QuickAction::DarkMode
+                | QuickAction::Quiet => return None,
+            },
+            _ if action == QuickAction::Sound => return None,
+            _ => quick_action_index(action),
+        };
+        Some(
+            packed
+                .as_ref()
+                .map_or_else(|| tile_slot(rect, slot), |slots| slots[slot]),
+        )
+    }
+}
+
+/// Pack in reading order. A full control consumes two half-cells. The
+/// fixed Style action closes the last row, including when tools are hidden.
+/// Only eight entries are possible because validation rejects duplicates.
+pub(in crate::shell) fn android_tile_slots(rect: RectF) -> [RectF; 8] {
+    let d = config::design();
+    let q = &d.quick_settings;
+    let a = &d.android;
+    let padding = q.padding.min(rect.w * 0.18);
+    let gap = q.tile_gap.min(rect.w * 0.08);
+    let columns = 2 * quick_columns(rect.w);
+    let cell = ((rect.w - 2. * padding + gap) / columns as f32 - gap).max(1.);
+    let mut slots = [rect; 8];
+    let mut has_tool = [false; 8];
+    let (mut row, mut col) = (0, 0);
+    for (i, slot) in slots.iter_mut().enumerate().take(a.tiles.len() + 1) {
+        let compact = a
+            .tiles
+            .get(i)
+            .is_none_or(|action| a.compact_tiles.contains(action));
+        let span = if compact { 1 } else { 2 };
+        if col + span > columns {
+            row += 1;
+            col = 0;
+        }
+        has_tool[row] |= compact;
+        slot.x = rect.x + padding + col as f32 * (cell + gap);
+        slot.w = span as f32 * (cell + gap) - gap;
+        slot.y = row as f32;
+        col += span;
+    }
+    let rows = row + 1;
+    let top = quick_tiles_top();
+    let available = rect.h - top - q.padding - row as f32 * gap;
+    // Keep an extra label line on rows with compact actions. Clamp before
+    // scrolling so painting a taller backing texture cannot move a target.
+    let min_height = |tool| if tool { 98. } else { 86. };
+    let minimum: f32 = has_tool[..rows].iter().copied().map(min_height).sum();
+    let extra = ((available - minimum) / rows as f32).max(0.);
+    let mut heights = [0.; 8];
+    let mut offsets = [0.; 8];
+    let mut y = rect.y + top;
+    for i in 0..rows {
+        let cap = if has_tool[i] {
+            q.tile_height + 28.
+        } else {
+            q.tile_height
+        };
+        heights[i] = min_height(has_tool[i]) + extra.min((cap - min_height(has_tool[i])).max(0.));
+        offsets[i] = y;
+        y += heights[i] + gap;
+    }
+    for slot in slots.iter_mut().take(a.tiles.len() + 1) {
+        let i = slot.y as usize;
+        // A 157.5 px source resampled to 158 px softens the tool label
+        // even at rest. Round shared edges instead of accumulating integer
+        // cell widths across the row. Input uses these same bounds.
+        let right = slot.right().round();
+        slot.x = slot.x.round();
+        slot.w = (right - slot.x).max(1.);
+        slot.y = offsets[i].round();
+        slot.h = ((offsets[i] + heights[i]).round() - slot.y).max(1.);
+    }
+    slots
 }
 
 pub(in crate::shell) fn tile_slot(rect: RectF, index: usize) -> RectF {
     let design = config::design();
     let columns = quick_columns(rect.w);
     if android_mode() {
-        // Four switches with status text, then four one-tap tools. A narrow
-        // display wraps both sets. Use the same row edges during a reveal.
-        let q = &design.quick_settings;
-        let gap = q.tile_gap;
-        let rows = 4usize.div_ceil(columns) as f32;
-        let tools = rows / 2.;
-        let space = rect.h - quick_tiles_top() - q.padding - (rows + tools - 1.) * gap;
-        let tool_h = (space / (rows + tools) + 18.)
-            .min((space - 86. * rows) / tools)
-            .clamp(98., 156.);
-        let wide_h = ((space - tools * tool_h) / rows).clamp(86., q.tile_height);
-        let (slot, count, top, height) = if index < 4 {
-            (index, columns, quick_tiles_top(), wide_h)
-        } else {
-            (
-                index - 4,
-                2 * columns,
-                quick_tiles_top() + rows * (wide_h + gap),
-                tool_h,
-            )
-        };
-        let width = ((rect.w - 2. * q.padding + gap) / count as f32 - gap).max(1.);
-        return RectF {
-            x: rect.x + q.padding + (slot % count) as f32 * (width + gap),
-            y: rect.y + top + (slot / count) as f32 * (height + gap),
-            w: width,
-            h: height,
-        };
+        return android_tile_slots(rect)[index];
     }
     let tile_w = ((rect.w
         - 2.0 * design.quick_settings.padding
@@ -310,11 +377,9 @@ pub fn quick_setting_tile_rect(win_w: f32, win_h: f32, action: QuickAction) -> O
 
 pub fn quick_settings_hit(win_w: f32, win_h: f32, pos: Point<f64, Logical>) -> Option<QuickAction> {
     let rect = quick_settings_rect(win_w, win_h);
-    crate::shell::quick_settings::tiles().find_map(|(_, _, action)| {
-        quick_setting_tile(rect, action)?
-            .contains(pos)
-            .then_some(action)
-    })
+    let position = quick_setting_positions(rect);
+    crate::shell::quick_settings::tiles()
+        .find_map(|(_, _, action)| position(action)?.contains(pos).then_some(action))
 }
 
 pub fn palette_columns(width: f32) -> usize {
@@ -396,7 +461,12 @@ pub fn connection_content_top() -> f32 {
 
 pub fn quick_tiles_top() -> f32 {
     let d = config::design();
-    if tablet_mode() {
+    if android_mode() {
+        let (y, height) = shade_controls::level_dimensions();
+        d.shade
+            .header_height
+            .max(y + 2. * height + shade_controls::LEVEL_GAP + d.quick_settings.tile_gap)
+    } else if tablet_mode() {
         d.shade
             .header_height
             .max(d.shade.brightness_y + d.shade.brightness_height + d.quick_settings.tile_gap)
@@ -406,8 +476,11 @@ pub fn quick_tiles_top() -> f32 {
 }
 pub fn quick_columns(width: f32) -> usize {
     let d = &config::design().shade;
-    if android_mode() && width < 360. {
-        1
+    if android_mode() {
+        let design = config::design();
+        let q = &design.quick_settings;
+        let fit = ((width - 2. * q.padding + q.tile_gap) / (190. + q.tile_gap)) as usize;
+        design.android.tile_columns.min(fit.max(1))
     } else if tablet_mode() && width >= d.wide_threshold {
         d.wide_columns
     } else {
@@ -417,7 +490,7 @@ pub fn quick_columns(width: f32) -> usize {
 /// Keep at least one usable row on short windows. Below this height the
 /// two sliders scroll with the tiles and the clock stays in place.
 pub fn controls_header(rect: RectF, palette: bool) -> f32 {
-    if android_mode() && (palette || rect.h < 480.) {
+    if android_mode() && (palette || rect.h < quick_tiles_top() + 220.) {
         96.
     } else {
         quick_tiles_top()
@@ -436,7 +509,7 @@ pub fn palette_top(_width: f32) -> f32 {
 pub fn shade_style_button(rect: RectF) -> RectF {
     let d = &config::design().quick_settings;
     if android_mode() {
-        return tile_slot(rect, 7);
+        return tile_slot(rect, config::design().android.tiles.len());
     }
     if tablet_mode() {
         return tile_slot(rect, 5);

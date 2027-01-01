@@ -73,7 +73,7 @@ pub(super) fn on_key(
         && state.forwarded_buttons.is_empty()
         && state.swallowed_buttons.is_empty()
         && matches!(state.interaction, Interaction::None);
-    if state.super_tap.key(code, pressed, is_super, alone) {
+    if state.super_tap.key(code, pressed, is_super, alone) && !state.shell.editing_widgets() {
         super::navigation::perform(state, shell::NavAction::Home);
     }
     // Keep modifier delivery intact for client shortcuts and either Super key.
@@ -97,6 +97,34 @@ pub(super) fn on_key(
         super::shortcut_drag::cancel(state);
         state.shell.cancel_presses();
         state.shell.consume_menu_release = true;
+        state.swallowed_keys.insert(code);
+        return FilterResult::Intercept(());
+    }
+    if state.shell.editing_widgets() {
+        state.shell.widget_key(sym, mods.shift);
+        state.swallowed_keys.insert(code);
+        return FilterResult::Intercept(());
+    }
+    if sym == Keysym::F2
+        && shell::android_mode()
+        && !mods.logo
+        && !mods.alt
+        && !mods.ctrl
+        && !state.overview.visible()
+        && state.windows.space.elements().next().is_none()
+        && !state.shell.launcher_open
+        && !state.shell.quick_settings_open
+        && !state.shell.calendar.open
+        && state.shell.app_menu.is_none()
+        && !state.shell.power_open
+        && !state.shell.brightness_open
+        && state.swallowed_buttons.is_empty()
+        && state.forwarded_buttons.is_empty()
+    {
+        super::prepare_shell_overlay(state);
+        state
+            .shell
+            .open_widget_editor(state.display.size.w as f32, state.display.size.h as f32);
         state.swallowed_keys.insert(code);
         return FilterResult::Intercept(());
     }
@@ -303,7 +331,17 @@ pub(super) fn on_key(
     }
 
     if state.shell.quick_settings_open || state.shell.power_open || state.shell.brightness_open {
-        state.swallowed_keys.insert(code);
+        let fresh = state.swallowed_keys.insert(code);
+        if state.shell.quick_settings_open
+            && shell::android_mode()
+            && !mods.ctrl
+            && !mods.alt
+            && !mods.logo
+            && state.swallowed_buttons.is_empty()
+            && matches!(state.interaction, Interaction::None)
+        {
+            shade_key(state, sym, mods.shift, fresh);
+        }
         return FilterResult::Intercept(());
     }
     if shell::android_mode()
@@ -321,8 +359,9 @@ pub(super) fn on_key(
         if let Some(c) = char::from_u32(smithay::input::keyboard::xkb::keysym_to_utf32(sym))
             .filter(|c| !c.is_control() && !c.is_whitespace())
         {
-            let origin =
-                shell::home_layout(state.display.size.w as f32, state.display.size.h as f32).search;
+            let origin = state
+                .shell
+                .home_search_rect(state.display.size.w as f32, state.display.size.h as f32);
             open_launcher(state, origin);
             state.shell.launcher_push(c);
             state.swallowed_keys.insert(code);
@@ -330,4 +369,97 @@ pub(super) fn on_key(
         }
     }
     FilterResult::Forward
+}
+
+/// Resolve keyboard focus by action identity. A live reorder keeps its owner.
+/// Recheck visibility with pointer picking before dispatching a key press.
+fn shade_key(state: &mut State, sym: Keysym, shift: bool, fresh: bool) {
+    use super::target::{target, Control, Target};
+    let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
+    if state.shell.appearance_page
+        || state.shell.connection_page.is_some()
+        || (state.shell.notifications_open && !shell::shade_split(w))
+    {
+        return;
+    }
+    use shell::ShadeTile;
+    let d = config::design();
+    let actions = &d.android.tiles;
+    let count = actions.len() + 1;
+    let panel = shell::quick_settings_rect(w, h);
+    let at = |i| {
+        actions
+            .get(i)
+            .copied()
+            .map_or(ShadeTile::Style, ShadeTile::Control)
+    };
+    let tile = |i| match at(i) {
+        ShadeTile::Control(a) => shell::quick_setting_tile(panel, a).expect("configured tile"),
+        ShadeTile::Style => shell::shade_style_button(panel),
+    };
+    let current = (0..count).find(|&i| Some(at(i)) == state.shell.focus_tile);
+    let next = match sym {
+        Keysym::Return | Keysym::KP_Enter | Keysym::space if fresh => {
+            if let Some(i) = current {
+                let r = tile(i);
+                let p = (
+                    f64::from(r.x + r.w / 2.),
+                    f64::from(r.y + r.h / 2. - state.shell.shade_scroll),
+                )
+                    .into();
+                match (at(i), target(state, p)) {
+                    (ShadeTile::Control(a), Target::Shell(Control::Quick(hit))) if hit == a => {
+                        super::actions::perform_quick_action(state, a)
+                    }
+                    (ShadeTile::Style, Target::Shell(Control::AppearancePage)) => {
+                        state.shell.set_style_page(true, true)
+                    }
+                    _ => {}
+                }
+            }
+            return;
+        }
+        Keysym::Tab | Keysym::ISO_Left_Tab if shift || sym == Keysym::ISO_Left_Tab => {
+            (current.unwrap_or(0) + count - 1) % count
+        }
+        Keysym::Tab => current.map_or(0, |i| (i + 1) % count),
+        Keysym::Home => 0,
+        Keysym::End => count - 1,
+        Keysym::Left | Keysym::Right | Keysym::Up | Keysym::Down => {
+            let from = tile(current.unwrap_or(0));
+            let score = |i| {
+                let to = tile(i);
+                let dx = to.x - from.x + (to.w - from.w) / 2.;
+                let dy = to.y - from.y;
+                match sym {
+                    Keysym::Left if dy == 0. && dx < 0. => Some(-dx),
+                    Keysym::Right if dy == 0. && dx > 0. => Some(dx),
+                    Keysym::Down if dy > 0. => Some(dy + dx.abs() * 0.25),
+                    Keysym::Up if dy < 0. => Some(-dy + dx.abs() * 0.25),
+                    _ => None,
+                }
+            };
+            current.map_or(0, |i| {
+                (0..count)
+                    .filter_map(|j| score(j).map(|s| (j, s)))
+                    .min_by(|a, b| a.1.total_cmp(&b.1))
+                    .map_or(i, |(j, _)| j)
+            })
+        }
+        _ => return,
+    };
+    state.shell.focus_tile = Some(at(next));
+    let r = tile(next);
+    let top = panel.y + shell::controls_header(panel, false);
+    let y = r.y - state.shell.shade_scroll;
+    // Wrapping to the first switch also reveals the two sliders on short
+    // displays. Keep enough scroll to show the switch if they cannot all fit.
+    let delta = if next == 0 {
+        (r.bottom() - panel.bottom()).max(0.) - state.shell.shade_scroll
+    } else if y < top {
+        y - top
+    } else {
+        (y + r.h - panel.bottom()).max(0.)
+    };
+    state.shell.drag_shade_list(w, h, delta, false);
 }

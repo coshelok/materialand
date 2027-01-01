@@ -117,3 +117,149 @@ fn clock_numbers_are_centered_by_ink_not_ascent_or_line_height() {
         );
     }
 }
+
+fn bundled_fonts() -> Fonts {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/fonts");
+    Fonts::load_from_roots(&[dir]).unwrap()
+}
+
+#[test]
+fn roboto_pair_advances_follow_the_font_across_sizes_and_weights() {
+    // Measured via hb_shape, in units of 1/2048 em. The bundled digit cells
+    // are tabular and these Cyrillic pairs deliberately retain their advances.
+    let mut fonts = bundled_fonts();
+    for (kind, av, to, cyrl, digits) in [
+        (FontKind::Regular, 2552., 2291., 4940., 5096.),
+        (FontKind::Medium, 2611., 2201., 4989., 5199.),
+        (FontKind::Bold, 2640., 2217., 5027., 5278.),
+    ] {
+        for size in [16., 64.] {
+            let style = TextStyle {
+                size,
+                line_height: size * 1.25,
+                kind,
+                tracking: 0.,
+            };
+            for (text, units) in [
+                ("AV", av),
+                ("To", to),
+                ("Тема", cyrl),
+                ("11:11", digits),
+                ("07:38", digits),
+            ] {
+                let actual = fonts.text_width_styled(style, text);
+                assert!(
+                    (actual - units * size / 2048.).abs() < 0.001,
+                    "{kind:?} {text} {size} {actual}"
+                );
+            }
+            let tracked = TextStyle {
+                tracking: 0.5,
+                ..style
+            };
+            assert_eq!(
+                fonts.text_width_styled(tracked, "AV"),
+                av * size / 2048. + 0.5
+            );
+            assert_eq!(fonts.text_width_styled(tracked, ""), 0.);
+        }
+    }
+}
+
+#[test]
+fn centered_kerning_and_split_measurement_use_the_painted_pair_positions() {
+    let mut fonts = bundled_fonts();
+    let style = TextStyle {
+        kind: FontKind::Medium,
+        size: 72.,
+        line_height: 84.,
+        tracking: -0.5,
+    };
+    let width = fonts.text_width_styled(style, "To");
+    let prefix = fonts.text_width_styled(style, "T");
+    let suffix = fonts.text_width_styled(style, "o");
+    let gap = fonts.text_gap(style, Some('T'), Some('o'));
+    assert!(gap < -7.);
+    assert_eq!(prefix + gap + suffix, width);
+    let mut surface = Surface::new(280, 140);
+    fonts.draw_text_centered(
+        &mut surface,
+        (140., 70.),
+        style,
+        "ToToTo",
+        tiny_skia::Color::WHITE,
+    );
+    let (left, _, right, _) = ink_bounds(&surface).unwrap();
+    assert!(((left + right) as f32 * 0.5 - 140.).abs() <= 1.5);
+    assert!((right - left) as f32 <= fonts.text_width_styled(style, "ToToTo") + 2.);
+}
+
+#[test]
+fn caption_half_steps_preserve_ink_and_reuse_masks() {
+    let mut fonts = bundled_fonts();
+    let style = TextStyle {
+        kind: FontKind::Regular,
+        size: 16.,
+        line_height: 20.,
+        tracking: 0.,
+    };
+    let mut draw = |x| {
+        let mut surface = Surface::new(52, 36);
+        fonts.draw_text_role(&mut surface, x, 5., style, "Я", tiny_skia::Color::WHITE);
+        let mut mass = 0.;
+        let mut moment = 0.;
+        for (i, pixel) in surface.pixmap.pixels().iter().enumerate() {
+            let ink = f32::from(pixel.alpha());
+            moment += ink * (i % 52) as f32;
+            mass += ink;
+        }
+        (moment / mass, mass)
+    };
+    let (a, ink) = draw(12.);
+    let (b, shifted) = draw(12.5);
+    let (c, _) = draw(13.);
+    assert!((b - a - 0.5).abs() < 0.1);
+    assert!((c - b - 0.5).abs() < 0.1);
+    assert!((shifted / ink - 1.).abs() < 0.01);
+    assert_eq!(fonts.cache.len(), 1);
+    fonts.mask_bytes = 8 * 1024 * 1024;
+    fonts.text_width_styled(style, "A");
+    assert_eq!(fonts.cache.len(), 1);
+    assert!(fonts.mask_bytes < 1024);
+}
+
+#[test]
+fn android_faces_supply_russian_captions_display_digits_and_rounded_icons() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/fonts");
+    let mut fonts = Fonts::resolve(&[root], None, true, true).unwrap();
+    for kind in [FontKind::Regular, FontKind::Medium, FontKind::Bold] {
+        let face = fonts.font(kind);
+        for ch in "Welcome АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ съешь ещё …".chars()
+        {
+            assert_ne!(face.raster.lookup_glyph_index(ch), 0, "{kind:?} {ch}");
+        }
+        assert!(face.layout.is_some());
+    }
+    let clock = fonts.clock.as_ref().unwrap();
+    for ch in "0123456789:".chars() {
+        assert_ne!(clock.raster.lookup_glyph_index(ch), 0);
+    }
+    assert!(fonts.rasterize(FontKind::Clock, 'Я', 42).width > 0);
+    assert!(fonts.icon_codepoints.len() > 4000);
+    for name in [
+        "apps",
+        "bluetooth",
+        "settings",
+        "power_settings_new",
+        "wifi",
+        "palette",
+        "widgets",
+    ] {
+        let ch = fonts.icon(name).unwrap();
+        assert_ne!(
+            fonts.font(FontKind::Icon).raster.lookup_glyph_index(ch),
+            0,
+            "{name}"
+        );
+    }
+}

@@ -13,7 +13,7 @@ mode = "android"
 
 [android]
 navigation = "buttons" # or "gestures"
-wallpaper = "bloom" # or "horizon" or "tonal"
+wallpaper = "bloom" # horizon, tonal or image also work
 clock = "digital" # or "analog"
 show_timer = true
 show_player = true
@@ -27,8 +27,7 @@ same painters as the desktop. Choosing a wallpaper or clock updates
 the background. An explicit wallpaper choice survives the change to Bloom
 as the default. The timer and media switches write `android.show_timer`
 and `android.show_player` independently. These [widgets](USAGE.md#home-widgets)
-share the clock and date area on wide screens. Disabling both
-`home.show_clock` and `home.show_date` removes that entire area.
+share the clock and date area on wide screens. Hiding both the clock and the date keeps room for enabled cards where they fit. In a single available card slot the timer takes priority.
 The timer's remaining time belongs to the current session.
 
 With an active system palette, the **Dark theme** tile selects `light` or
@@ -39,7 +38,7 @@ system palette to `appearance.palette_source = "local"`. Return to
 **Settings → Appearance → Color source → System palette** to use system
 colors again. The **Reduce motion** tile controls `appearance.reduce_motion`.
 
-The schema 3 migration saves the original as `config.toml.pre-android`.
+The layout migration saves the original as `config.toml.pre-android` or `config.toml.pre-profile` if it also upgrades full generated geometry.
 Schema 1 tablet layouts and older generated Smart Dock profiles with
 `visual_profile = "pixel_tablet_2025"` move to Android. Saved shortcuts and
 explicit classic desktop layouts are preserved. Smart Dock, tablet and
@@ -75,26 +74,98 @@ The compositor follows the system palette export in the user cache. Automatic mo
 Earlier palette keys are accepted and converted on the next save. See
 [Android desktop](#android-desktop) for migration from older layouts.
 
-## Optional Pixel Tablet layout
+## Inheritance and migration
 
-The tablet profile targets **1920×1080**, using the Pixel Tablet Material
-3 Expressive (2025) direction. It supplies a coherent Home, drawer, taskbar, shade,
-status strip, recents, calendar and app-menu geometry even when an older complete config file exists.
-The file is not rewritten, and appearance, font, motion and input preferences are
-retained. Nested sessions request a 1920×1080 window; the host can constrain it.
+The order is built-in values and startup environment, then navigation layout
+and motion preset, then explicit TOML, then validation and adaptation to the
+output. `config/android.toml` contains Android layout defaults. Gesture
+navigation changes the inherited dock margin to 34 and drawer bottom padding
+to 38. Smart Dock derives shared dock and status metrics from its own section.
+Set `navigation.mode = "tablet"` to use the optional tablet layout.
+The legacy `navigation.visual_profile` is a migration hint only.
 
-To opt into individual layout overrides, set this in the existing navigation table:
+Use Reset in Settings or remove a key to resume inheritance. A value in a
+partial file counts even if it equals a previous default. `--print-default-config`
+shows the complete Android reference. Copying that entire output into a file
+makes every listed metric explicit. Prefer `--init-config` for a new file.
+`--check-config` performs a read-only check. Manual edits take effect on restart.
+Settings validates before saving and publishes a new snapshot immediately.
+Changing font files or directories requires restarting. Hardware input settings
+can require reconnecting the device.
+
+Startup recognizes a previous generated file by its header, sections, key
+cluster and absence of the new motion options. It compares geometry to a
+single historical template and removes only matching inherited metrics
+and spring values. Old `custom` files retain all coefficients. A generated
+value equal to a historical default is inherently ambiguous. Inspect the
+backup and copy back a specific key to pin it. A different existing backup
+gets a numbered sibling. Invalid input and unsupported future keys block a
+save. `--compact-config` explicitly prunes redundant values with a separate
+backup. Workspace, pins and shortcuts have independent storage.
+
+## Home and application identity
+
+In Desktop & apps, configure `home.max_columns`, `home.max_rows`,
+`home.cell_width`, `home.cell_height`, `home.show_search`, `home.clock_side`
+(left or right), `home.timer_first` and `home.show_labels`. Hiding search centers
+the taskbar. Hold and drag an icon to show free cells, removal and swap targets.
+`launcher.show_labels` is separate. `apps.icon_shape` accepts `circle`,
+`squircle` and `rounded_square`. Installed artwork retains its colors.
+`apps.themed_icons` colors the plate and fallback icons. `apps.label_size`
+accepts 12–22, `fonts.scale` accepts 0.85–1.25 for text roles and Android captions.
+Some custom display sizes such as clock digits still fit the available space.
+See [Quick Settings](QUICK_SETTINGS.md) for tile order, sizing and columns.
+
+## Motion controls
+
+Settings → Motion previews press, panel and effect responses with the native
+solver before applying a preset. The 240 samples per second describe a curve.
+GTK displays it using the frame clock. The preview stops when the page changes.
+Reduce motion skips playback. Advanced controls expose per-component rates and
+individual spring pairs. Reset a pair to let preset changes control it.
+
+| `motion.preset` | Behavior without overrides |
+| --- | --- |
+| `expressive` | Desktop defaults with distinct rebound for buttons, panels and windows |
+| `standard` | Damping ratios of at least 0.9 |
+| `responsive` | 1.24 times natural frequency, damping ratios of at least 0.83 |
+| `smooth` | 0.86 times natural frequency with at least critical damping |
+| `legacy` | Prior default spring pairs from `config/legacy-motion.toml` |
+
+`motion.speed` spans 0.5–2.0. The same range applies to `large_speed`
+(sheets, windows and Recents), `interaction_speed`, `effects_speed`,
+`launcher_speed`, `shade_speed`, `dock_speed`, `widget_speed`, `menu_speed`,
+`notification_speed` and `theme_speed` (wallpaper crossfade). Multipliers
+compose. `bounce` spans 0–1.5 and affects underdamped spatial springs.
+Zero removes their rebound from rest. Effects and Recents dismissal require
+at least critical damping. `appearance.reduce_motion` remains independent.
+
+## Local pictures
+
+Choose a file using Appearance → Wallpaper file, then choose Image as the
+Home wallpaper. To extract its seed choose Local palette and clear Local seed.
+The equivalent keys in the existing sections are shown below.
 
 ```toml
-[navigation]
-mode = "tablet"
-visual_profile = "custom"
+[android]
+wallpaper = "image"
+
+[appearance]
+wallpaper = "/absolute/path/to/landscape.webp"
+wallpaper_mode = "fill"
+wallpaper_x = 0.5
+wallpaper_y = 0.5
+palette_source = "local"
+seed = ""
 ```
 
-Use `visual_profile = "pixel_tablet_2025"` to restore the built-in tablet geometry.
-The bottom Home indicator also accepts a mouse click; releasing outside it cancels
-that action. Fullscreen apps hide it together with the status strip.
-
+PNG, JPEG and WebP files are limited to 32 MiB, 32 megapixels and 16384
+pixels per side, with a separate decoder allocation budget. Large pictures
+are reduced once. Fill crops, fit letterboxes and center uses retained
+pixel size. Both anchors range from 0 to 1. Missing files fall back to
+Bloom at startup. Settings rejects a bad replacement before saving. To clear
+the path first select a built-in wallpaper. Re-select a file after replacing
+its contents on disk.
 
 ## Appearance
 
@@ -112,7 +183,7 @@ For a first launch before a config exists:
 MATERIALAND_THEME=dark MATERIALAND_SEED='#6b85b3' ./target/release/materialand
 ```
 
-Local light/dark mode, palette and reduced motion are stored in the `appearance` table. Rapid changes are coalesced to the latest choice, and normal shutdown waits for the final write. Saved preferences return before the next session's first frame. A failed save remains visible in the shade header with Retry; fix malformed configuration or filesystem permissions before retrying. Other settings and comments are preserved. When this file is missing, the legacy `appearance` file is migrated automatically. New configs contain all settings, with comments explaining each parameter. Partial files remain supported and inherit omitted defaults.
+Local light/dark mode, palette and reduced motion are stored in the `appearance` table. Rapid changes are coalesced to the latest choice, and normal shutdown waits for the final write. Saved preferences return before the next session's first frame. A failed save remains visible in the shade header with Retry; fix malformed configuration or filesystem permissions before retrying. Other settings and comments are preserved. When this file is missing, the legacy `appearance` file is migrated automatically. New files omit inherited layout and spring coefficients. Partial files remain supported and inherit omitted defaults.
 
 ## Touchpad
 

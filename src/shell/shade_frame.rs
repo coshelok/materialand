@@ -27,12 +27,60 @@ impl Shell {
         brightness: f32,
         variant: ColorVariant,
     ) -> OverlayFrame {
-        let rect = quick_settings_rect(w, h);
         let split = shade_split(w);
         let notifications_open = self.notifications_open;
         if split {
             self.notifications_open = false;
         }
+        let mut column = |shell: &mut Self| {
+            shell.render_control_column(theme, fonts, w, h, progress, brightness, variant)
+        };
+        let mut frame = if let Some(reveal) = self.style_reveal(w, h) {
+            // The two-slot cache holds both endpoints. Compose them in the
+            // same order on reversal, even when input has already changed owners.
+            let page = self.appearance_page;
+            let scroll = self.shade_scroll;
+            self.appearance_page = false;
+            self.shade_scroll = reveal.root_scroll;
+            let mut controls = column(self);
+            self.appearance_page = true;
+            self.shade_scroll = reveal.style_scroll;
+            let style = column(self);
+            self.appearance_page = page;
+            self.shade_scroll = scroll;
+            // Each column starts with an output scrim. Draw it exactly once.
+            for (mut layer, alpha) in style.pieces.into_iter().skip(1) {
+                layer.rounded = Some(reveal.clip);
+                controls.pieces.push((layer, alpha * reveal.opacity));
+            }
+            controls
+        } else {
+            column(self)
+        };
+        self.notifications_open = notifications_open;
+        if split {
+            frame.pieces.extend(
+                self.render_notification_column(theme, fonts, w, h, progress)
+                    .pieces,
+            );
+        }
+        self.reveal_shade_frame(&mut frame, theme, w, h, progress);
+        frame
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn render_control_column(
+        &mut self,
+        theme: &Theme,
+        fonts: &mut Fonts,
+        w: f32,
+        h: f32,
+        progress: f32,
+        brightness: f32,
+        variant: ColorVariant,
+    ) -> OverlayFrame {
+        let rect = quick_settings_rect(w, h);
+        let split = shade_split(w);
         let pad = config::design().shadow.padding;
         let limit = self.shade_scroll_limit(w, h);
         let (base, max, local_scroll) = if self.notifications_open {
@@ -44,19 +92,33 @@ impl Shell {
             h: rect.h + max,
             ..rect
         };
-        let stable = self.switches.iter().all(|s| s.settled())
-            && !self
-                .press
-                .keys()
-                .any(|k| matches!(k, PressKey::Tile(_) | PressKey::Chip(_)));
+        // Animate a single control without redrawing an entire panel.
+        let separate_tiles = android_mode()
+            && !self.notifications_open
+            && self.connection_page.is_none()
+            && !self.appearance_page;
+        let stable = separate_tiles
+            || (self.appearance_page || self.switches.iter().all(|s| s.settled()))
+                && !self
+                    .press
+                    .keys()
+                    .any(|k| matches!(k, PressKey::Tile(_) | PressKey::Chip(_)));
+        let theme_key = theme.cache_key();
         let mut key = KeyHash::new()
-            .u64(theme.cache_key())
+            .u64(theme_key)
             .f32(full.w)
             .f32(full.h)
             .str(&self.clock)
             .str(&self.calendar.now.date_text())
             .str(self.appearance_error.as_deref().unwrap_or(""))
-            .u64(self.status_revision)
+            .u64(
+                if separate_tiles || android_mode() && self.appearance_page {
+                    0
+                } else {
+                    self.status_revision
+                },
+            )
+            .str(self.system_status.error.as_deref().unwrap_or(""))
             .u64(if self.notifications_open {
                 self.media_revision
             } else {
@@ -78,8 +140,26 @@ impl Shell {
             .bool(self.brightness_available)
             .bool(self.brightness_error)
             .bool(self.night_light_available);
-        for switch in &self.switches {
-            key = key.f32(switch.value());
+        if separate_tiles || android_mode() && self.appearance_page {
+            // Volume, connection and discovery data live on their own
+            // textures. The only device information in the header is charge.
+            if let Some(battery) = &self.system_status.battery {
+                key = key
+                    .u32(battery.percent.into())
+                    .bool(battery.charging)
+                    .bool(battery.plugged);
+            }
+        }
+        if self.notifications_open {
+            key = key
+                .bool(self.notifications.available)
+                .bool(self.notifications.quiet)
+                .str(self.notifications.error.as_deref().unwrap_or(""));
+        }
+        if !separate_tiles && !self.appearance_page {
+            for switch in &self.switches {
+                key = key.f32(switch.value());
+            }
         }
         let key = key.finish();
         if !stable || !self.qs_layer.select(key) {
@@ -97,7 +177,7 @@ impl Shell {
                 brightness,
                 variant,
                 split,
-                false,
+                separate_tiles,
             );
             self.shade_scroll = scroll;
             let buffer = surface.to_memory_buffer();
@@ -107,10 +187,7 @@ impl Shell {
                 buffer,
             });
         }
-        let backdrop_key = KeyHash::new()
-            .u64(theme.cache_key())
-            .str("shade scrim")
-            .finish();
+        let backdrop_key = KeyHash::new().u64(theme_key).str("shade scrim").finish();
         if !self.shade_backdrop.select(backdrop_key) {
             let mut surface = Surface::new(1, 1);
             surface.clear(if android_mode() {
@@ -132,7 +209,12 @@ impl Shell {
             self.shade_backdrop.as_ref().unwrap().buffer.clone(),
             (0.0, 0.0).into(),
             Some((w.ceil() as i32, h.ceil() as i32).into()),
-            crate::motion::smooth_opacity(progress * 3.0) * if android_mode() { 0.64 } else { 1. },
+            if android_mode() {
+                crate::motion::smooth_opacity(progress * 1.7)
+                    * if theme.is_dark { 0.34 } else { 0.50 }
+            } else {
+                crate::motion::smooth_opacity(progress * 3.0)
+            },
         );
         // Keep notification actions in a fixed footer on single-column layouts too.
         let footer = if self.notifications_open {
@@ -180,11 +262,8 @@ impl Shell {
                 alpha,
             ));
         }
-        if android_mode()
-            && !self.notifications_open
-            && self.connection_page.is_none()
-            && !self.appearance_page
-        {
+        if separate_tiles {
+            self.append_control_tiles(&mut frame, fonts, theme, placement, brightness, 1.);
             let mut levels = self.render_levels(theme, fonts, w, h, brightness);
             if header < quick_tiles_top() {
                 let top = rect.y + header;
@@ -200,14 +279,6 @@ impl Shell {
                 frame.pieces.push((levels, 1.));
             }
         }
-        self.notifications_open = notifications_open;
-        if split {
-            frame.pieces.extend(
-                self.render_notification_column(theme, fonts, w, h, progress)
-                    .pieces,
-            );
-        }
-        self.reveal_shade_frame(&mut frame, theme, w, h, progress);
         frame
     }
 
@@ -238,12 +309,14 @@ impl Shell {
             .f32(base)
             .u64(self.media_revision)
             .bool(self.notifications.available)
+            .bool(self.notifications.quiet)
+            .str(self.notifications.error.as_deref().unwrap_or(""))
             .f32(full.w)
             .f32(full.h)
             .finish();
         if !self.notice_layer.select(key) {
             let mut surface = Surface::new(full.w.ceil() as u32, full.h.ceil() as u32);
-            if android_mode() {
+            if android_mode() && !self.empty_notice_column() {
                 surface.clear(theme.surface_container_low);
                 self.paint_notice_header(&mut surface, fonts, theme, full);
             }

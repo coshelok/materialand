@@ -7,22 +7,23 @@ use super::*;
 pub(in crate::shell) struct Drawer {
     background: LayerCache,
     header: LayerCache,
+    query: LayerCache,
     message: LayerCache,
     alphabet: std::cell::OnceCell<Vec<(char, usize)>>,
     rail: LayerCache,
+    bubble: LayerCache,
+    header_edge: LayerCache,
 }
 
-pub(in crate::shell) fn drawer_buttons(
-    w: f32,
-    h: f32,
-) -> impl Iterator<Item = (LauncherHit, RectF)> {
+pub(crate) fn drawer_buttons(w: f32, h: f32) -> impl Iterator<Item = (LauncherHit, RectF)> {
     let field = search_rect(w, h);
+    let wide = launcher_card(w, h).w >= 540.;
     [
         (LauncherHit::Dismiss, field.x - 42.),
         (LauncherHit::Settings, field.right() + 42.),
     ]
     .into_iter()
-    .filter(move |_| w >= 540.)
+    .filter(move |_| wide)
     .map(move |(action, cx)| {
         (
             action,
@@ -63,7 +64,13 @@ impl Shell {
     fn alphabet(&self) -> &[(char, usize)] {
         self.drawer.alphabet.get_or_init(|| {
             let mut letters = Vec::new();
-            for (slot, app) in self.apps.iter().enumerate() {
+            for (slot, item) in self.search_results().iter().enumerate() {
+                let SearchItem::App(index) = *item else {
+                    continue;
+                };
+                let Some(app) = self.apps.get(index) else {
+                    continue;
+                };
                 let first = app.name.trim_start().chars().next().unwrap_or('#');
                 let ch = if first.is_alphabetic() {
                     first.to_uppercase().next().unwrap_or(first)
@@ -78,13 +85,18 @@ impl Shell {
         })
     }
 
+    pub(in crate::shell) fn alphabet_opacity(progress: f32) -> f32 {
+        crate::motion::smooth_opacity((progress - 0.18) / 0.58)
+    }
+
     pub(in crate::shell) fn alphabet_rect(&self, w: f32, h: f32) -> Option<RectF> {
-        if !android_mode() || !self.grid_visible() || w < 560. {
+        let card = launcher_card(w, h);
+        if !android_mode() || !self.grid_visible() || card.w < 560. {
             return None;
         }
         let view = launcher_viewport(w, h);
         let count = self.alphabet().len();
-        if count < 2 || view.h < 120. {
+        if count < 2 || view.h < 120. || view.right() + 49. > card.right() {
             return None;
         }
         let height = (count as f32 * 32.).min(view.h);
@@ -108,18 +120,68 @@ impl Shell {
         self.cancel_result_press();
         self.press_search = Some(LauncherHit::Alphabet);
         self.launcher_selection = Some(slot);
-        let scroll =
-            (layout.rect(slot, 0.).y - layout.viewport.y).min(layout.scroll_max(self.apps.len()));
+        let scroll = (layout.rect(slot, 0.).y - layout.viewport.y)
+            .min(layout.scroll_max(self.search_results().len()));
         // Keep the highlighted letter under the pointer; no catch-up on release.
         self.launcher_scroll_target = scroll;
         self.launcher_scroll.snap(scroll);
     }
 
+    /// During an index drag the pointer covers the active letter. Echo
+    /// that actual group beside the rail until the user lets go.
+    pub(in crate::shell) fn alphabet_bubble(
+        &mut self,
+        t: &Theme,
+        fonts: &mut Fonts,
+        w: f32,
+        h: f32,
+        placement: crate::shell::placement::CardPlacement,
+    ) -> Option<(LayerFrame, f32)> {
+        let r = self.alphabet_rect(w, h)?;
+        let selected = self.launcher_selection?;
+        let letters = self.alphabet();
+        let active = letters
+            .partition_point(|&(_, start)| start <= selected)
+            .saturating_sub(1);
+        let letter = letters[active].0;
+        let y = r.y + r.h * (active as f32 + 0.5) / letters.len() as f32;
+        let side = r.h.min(70.);
+        let bounds = RectF {
+            x: r.x - side - 8.,
+            y: (y - side * 0.5).clamp(r.y, (r.bottom() - side).max(r.y)),
+            w: side,
+            h: side,
+        };
+        let key = KeyHash::new()
+            .u64(t.cache_key())
+            .u32(letter as u32)
+            .f32(side)
+            .finish();
+        if !self.drawer.bubble.select(key) {
+            let mut s = Surface::new(side as u32, side as u32);
+            s.circle(side / 2., side / 2., side / 2., t.surface_container_low);
+            s.circle(side / 2., side / 2., side / 2. - 3., t.primary);
+            fonts.draw_text_centered(
+                &mut s,
+                (side / 2., side / 2.),
+                TextStyle {
+                    size: 32.,
+                    line_height: 40.,
+                    ..TextStyle::title_medium()
+                },
+                &letter.to_string(),
+                t.on_primary,
+            );
+            store(&mut self.drawer.bubble, key, s);
+        }
+        Some(piece(&self.drawer.bubble, placement.map_rect(bounds)))
+    }
+
     fn paint_alphabet(&mut self, fonts: &mut Fonts, t: &Theme, r: RectF, w: f32, h: f32) {
         let layout = self.result_layout(w, h);
-        let selected = self
-            .launcher_selection
-            .unwrap_or_else(|| layout.first_visible(self.launcher_scroll(), self.apps.len()));
+        let selected = self.launcher_selection.unwrap_or_else(|| {
+            layout.first_visible(self.launcher_scroll(), self.search_results().len())
+        });
         let letters = self.alphabet();
         let active = letters
             .partition_point(|&(_, start)| start <= selected)
@@ -134,7 +196,12 @@ impl Shell {
             let mut s = Surface::new(r.w as u32, r.h.ceil() as u32);
             let letters = self.alphabet();
             let step = r.h / letters.len() as f32;
-            let skip = (19. / step).ceil() as usize;
+            let skip = (22. / step).ceil() as usize;
+            let label = TextStyle {
+                size: 16.,
+                line_height: 20.,
+                ..material::label()
+            };
             let cx = r.w / 2.;
             s.fill_round_rect(
                 3.,
@@ -152,7 +219,7 @@ impl Shell {
                 fonts.draw_text_centered(
                     &mut s,
                     (cx, cy(i)),
-                    material::label(),
+                    label,
                     &ch.to_string(),
                     t.on_surface_variant,
                 );
@@ -170,7 +237,7 @@ impl Shell {
             fonts.draw_text_centered(
                 &mut s,
                 (cx, cy(active)),
-                material::label(),
+                label,
                 &letters[active].0.to_string(),
                 t.on_primary,
             );
@@ -183,54 +250,98 @@ impl Shell {
         pieces: &mut Vec<(LayerFrame, f32)>,
         t: &Theme,
         fonts: &mut Fonts,
-        card: RectF,
-        anim: RectF,
+        (w, h): (f32, f32),
+        placement: crate::shell::placement::CardPlacement,
         key: u64,
     ) {
-        let (w, h) = (card.w, card.bottom());
+        let card = placement.source;
+        let anim = placement.target;
+        let fullscreen = config::design().launcher.fullscreen;
         let delta = anim.y - card.y;
-        let moved = |r: RectF| RectF {
-            y: r.y + delta,
-            ..r
-        };
+        let moved = |r: RectF| placement.map_rect(r);
         let bg = t.cache_key();
         if !self.drawer.background.select(bg) {
             let mut s = Surface::new(1, 1);
             s.clear(t.surface_container_low);
             store(&mut self.drawer.background, bg, s);
         }
-        // Keep the bottom covered when the spatial spring overshoots.
+        // Extend beyond the bottom edge so only the leading corners
+        // remain visible throughout pull, reversal and rebound.
         let bounds = RectF {
-            h: anim.h + (-delta).max(0.),
+            h: anim.h
+                + if fullscreen {
+                    sheet_radius() + (-delta).max(0.)
+                } else {
+                    0.
+                },
             ..anim
         };
         let (mut sheet, alpha) = piece(&self.drawer.background, bounds);
-        // Only the leading corners are visible. Flatten the sheet into the
-        // status bar as it settles, including a reversed pull from the top.
-        if delta > 0.5 {
+        if fullscreen {
             sheet.rounded = Some(RoundedClip {
                 rect: bounds,
-                radius: (delta * 0.42).min(56.),
+                radius: sheet_radius(),
             });
         }
-        pieces.push((sheet, alpha));
+        pieces.push((sheet, if fullscreen { 0.935 } else { alpha }));
         let field = search_rect(w, h);
-        let left = (field.x - 82.).max(0.);
+        let left = (field.x - 82.).max(card.x);
         let view = self.result_layout(w, h).viewport;
         let toolbar = RectF {
             x: left,
             y: card.y,
-            w: w - 2. * left,
+            w: (card.w - 2. * (left - card.x)).max(1.),
             h: (view.y - card.y).max(1.),
         };
         if !self.drawer.header.select(key) {
             let mut s = Surface::new(toolbar.w.ceil() as u32, toolbar.h.ceil() as u32);
-            self.paint_search_header(&mut s, fonts, t, (w, h), (toolbar.x, toolbar.y));
+            self.paint_search_controls(&mut s, fonts, t, (w, h), (toolbar.x, toolbar.y));
             store(&mut self.drawer.header, key, s);
         }
-        let visible = (1. - delta / card.h).clamp(0., 1.);
-        let (header, _) = piece(&self.drawer.header, moved(toolbar));
-        pieces.push((header, crate::motion::smooth_opacity(visible * 3.2)));
+        // The text and insertion cursor are the only pixels that usually
+        // change on a keystroke. Reuse the surrounding controls and field.
+        let query_key = KeyHash::new()
+            .u64(bg)
+            .f32(field.w)
+            .f32(field.h)
+            .u64(self.scope() as u64)
+            .str(&self.launcher_query)
+            .finish();
+        if !self.drawer.query.select(query_key) {
+            let mut s = Surface::new(field.w.ceil() as u32, field.h.ceil() as u32);
+            self.paint_search_text(&mut s, fonts, t, (w, h), (field.x, field.y));
+            store(&mut self.drawer.query, query_key, s);
+        }
+        let visible = if fullscreen {
+            (1. - delta / card.h).clamp(0., 1.)
+        } else {
+            1.
+        };
+        let alpha = crate::motion::smooth_opacity(visible * 3.2);
+        for (layer, rect) in [(&self.drawer.header, toolbar), (&self.drawer.query, field)] {
+            pieces.push((piece(layer, moved(rect)).0, alpha));
+        }
+        // The fixed header gains a tonal edge as results pass below it.
+        // Scroll is deliberately absent from the raster key.
+        let raised = crate::motion::smooth_opacity(self.launcher_scroll() / field.h.max(1.));
+        if raised > 0.001 {
+            let edge = RectF {
+                x: view.x,
+                y: view.y - 3.,
+                w: view.w,
+                h: 2.,
+            };
+            let k = KeyHash::new().u64(bg).f32(edge.w).finish();
+            if !self.drawer.header_edge.select(k) {
+                let mut s = Surface::new(edge.w.ceil() as u32, 2);
+                s.fill_round_rect(0., 0., edge.w, edge.h, 1., t.outline_variant);
+                store(&mut self.drawer.header_edge, k, s);
+            }
+            pieces.push((
+                piece(&self.drawer.header_edge, moved(edge)).0,
+                raised * alpha * 0.7,
+            ));
+        }
         if self.search_results().is_empty() && view.h >= 40. {
             let (width, height) = (view.w.min(620.), view.h.min(220.));
             let bounds = RectF {
@@ -265,7 +376,8 @@ impl Shell {
         }
         if let Some(rail) = self.alphabet_rect(w, h) {
             self.paint_alphabet(fonts, t, rail, w, h);
-            pieces.push(piece(&self.drawer.rail, moved(rail)));
+            let rail_alpha = Self::alphabet_opacity(visible);
+            pieces.push((piece(&self.drawer.rail, moved(rail)).0, rail_alpha));
         }
     }
 }
@@ -292,6 +404,46 @@ mod tests {
         })
         .collect()
     }
+    #[test]
+    fn android_drawer_hides_known_alias_without_breaking_pins_or_index() {
+        if !config::android_test() {
+            return;
+        }
+        let app = |name: &str, id: &str, icon: &str| AppEntry {
+            name: name.into(),
+            desktop_id: Some(id.into()),
+            icon: icon.into(),
+            exec: "/invalid/dummy".into(),
+            terminal: false,
+            actions: Default::default(),
+            search_terms: Default::default(),
+            desktop_file: None,
+        };
+        let local = app("AIMP", "aimp.desktop", "aimp");
+        let packaged = app("AIMP", "ru.aimp.app.desktop", "ru.aimp.app");
+        let other = app("AIMP", "other.desktop", "other");
+        let beta = app("Beta", "beta.desktop", "beta");
+        let mut shell = Shell::new_pending_icons(
+            vec![local.clone(), packaged.clone(), other.clone(), beta.clone()],
+            ThemeSpec::default(),
+        );
+        assert_eq!(shell.search_results().len(), 3);
+        assert_eq!(shell.result_app(0), Some(&local));
+        assert_eq!(shell.result_app(1), Some(&other));
+        assert_eq!(shell.result_app(2), Some(&beta));
+        assert_eq!(shell.alphabet(), &[('A', 0), ('B', 2)]);
+        assert_eq!(
+            shell.catalog_app(&packaged.identity()),
+            Some(packaged.clone())
+        );
+        shell.launcher_push('A');
+        assert!(!shell.search_results().contains(&SearchItem::App(1)));
+        shell.clear_launcher_query();
+        shell.replace_apps(vec![packaged.clone(), beta], shell.terminal_app.clone());
+        assert_eq!(shell.result_app(0), Some(&packaged));
+        assert_eq!(shell.alphabet(), &[('A', 0), ('B', 1)]);
+    }
+
     #[test]
     fn android_alphabet_uses_real_group_starts_hits_and_clamps_the_last_row() {
         if !config::android_test() {
@@ -334,6 +486,53 @@ mod tests {
         assert!(s.alphabet_rect(1920., 1080.).is_none());
     }
     #[test]
+    #[ignore = "CPU-only Android search benchmark, run with MATERIALAND_ANDROID_FIXTURE=1 and --nocapture"]
+    fn android_search_typing_cpu() {
+        if !config::android_test() {
+            return;
+        }
+        let spec = ThemeSpec::default();
+        let mut shell = Shell::new_pending_icons(apps(), spec);
+        let theme = spec.dark();
+        let mut fonts = Fonts::load().unwrap();
+        shell.set_reduce_motion(true);
+        shell.launcher_open = true;
+        shell.set_launcher_open(true);
+        let mut render = |s: &mut Shell| {
+            std::hint::black_box(s.render_launcher(&theme, &mut fonts, 1920., 1080., 1., None));
+        };
+        render(&mut shell);
+        let mut times = Vec::new();
+        // The first pass establishes the text and texture working set.
+        for pass in 0..=10 {
+            shell.clear_launcher_query();
+            for c in "testz<<t".chars() {
+                let start = std::time::Instant::now();
+                if c == '<' {
+                    shell.launcher_backspace(false);
+                } else {
+                    shell.launcher_push(c);
+                }
+                render(&mut shell);
+                let elapsed = start.elapsed().as_micros();
+                if pass == 0 {
+                    eprintln!("first pass {:?} {elapsed} us", shell.launcher_query);
+                } else {
+                    times.push(elapsed);
+                }
+            }
+        }
+        times.sort_unstable();
+        for p in [50, 95, 99] {
+            eprintln!(
+                "typing n={} p{p} {} us",
+                times.len(),
+                times[(times.len() * p).div_ceil(100) - 1]
+            );
+        }
+    }
+
+    #[test]
     fn android_typing_reuses_backdrop_and_app_textures_at_full_hd() {
         if !config::android_test() {
             return;
@@ -365,7 +564,9 @@ mod tests {
                 .as_ptr()
         };
         let initial = icon(&s);
+        let mut header_pixels = None;
         for c in "testz".chars() {
+            let previous = s.search_rows.rasters;
             s.launcher_push(c);
             render(&mut s, &mut fonts);
             assert!(
@@ -385,11 +586,268 @@ mod tests {
             );
             let header = &s.drawer.header.as_ref().unwrap().surface;
             assert!(header.width() <= 1030 && header.pixmap.height() <= 182);
-            assert!(s.search_rows.len() < 15);
+            let pixels = header.pixmap.data().as_ptr();
+            assert_eq!(pixels, *header_pixels.get_or_insert(pixels));
+            let field = &s.drawer.query.as_ref().unwrap().surface;
+            assert!(field.width() <= 864 && field.pixmap.height() <= 64);
+            // The cache can retain earlier queries. Each render still
+            // rasterizes at most the visible rows, even on a cold search.
+            s.search_rows.assert_bounded();
+            assert!(s.search_rows.rasters - previous < 15);
         }
         assert!(s.drawer.message.as_ref().is_some());
+        let rasters = s.search_rows.rasters;
+        s.launcher_backspace(false);
+        render(&mut s, &mut fonts);
+        assert_eq!(
+            s.search_rows.rasters, rasters,
+            "backspace should reuse the previous rows"
+        );
         s.clear_launcher_query();
         render(&mut s, &mut fonts);
         assert_eq!(icon(&s), initial);
+    }
+
+    #[test]
+    fn android_opening_drawer_cannot_launch_from_a_hidden_row_edge() {
+        if !config::android_test() {
+            return;
+        }
+        let mut s = Shell::new_pending_icons(apps(), ThemeSpec::default());
+        let (w, h) = (1920., 1080.);
+        s.launcher_open = true;
+        let r = s.result_layout(w, h).rect(0, 0.);
+        let at = |y| (f64::from(r.x + r.w / 2.), f64::from(r.y + y)).into();
+        s.drag_launcher(0.45);
+        assert_eq!(s.launcher_hit(w, h, at(2.)), LauncherHit::Inside);
+        assert_eq!(s.launcher_hit(w, h, at(r.h / 2.)), LauncherHit::Tile(0));
+        s.drag_launcher(1.);
+        assert_eq!(s.launcher_hit(w, h, at(2.)), LauncherHit::Tile(0));
+    }
+
+    #[test]
+    fn android_connected_results_keep_order_and_round_only_group_boundaries() {
+        if !config::android_test() {
+            return;
+        }
+        let mut shell = Shell::new_pending_icons(apps(), ThemeSpec::default());
+        shell.launcher_open = true;
+        shell.drag_launcher(1.);
+        shell.launcher_push('t');
+        let (w, h) = (1920., 1080.);
+        let layout = shell.result_layout(w, h);
+        let destinations = [
+            SearchItem::App(0),
+            SearchItem::App(1),
+            SearchItem::App(2),
+            SearchItem::Window(0),
+            SearchItem::Setting(0),
+            SearchItem::Setting(1),
+        ];
+        let outer = material::CARD_RADIUS;
+        let corners = [
+            (outer, 6.),
+            (6., 6.),
+            (6., outer),
+            (outer, outer),
+            (outer, 6.),
+            (6., outer),
+        ];
+        for (i, pair) in corners.into_iter().enumerate() {
+            assert_eq!(layout.for_result(&destinations, i).row_radii, pair);
+        }
+        let items = shell.search_results();
+        let first = items
+            .windows(2)
+            .position(|pair| matches!(pair, [SearchItem::App(_), SearchItem::App(_)]))
+            .unwrap();
+        let r = layout.rect(first, 0.);
+        let point = |dy| (f64::from(r.x + 4.), f64::from(r.y + dy)).into();
+        assert_eq!(shell.launcher_hit(w, h, point(4.)), LauncherHit::Inside);
+        assert_eq!(
+            shell.launcher_hit(w, h, point(r.h - 4.)),
+            LauncherHit::Tile(first)
+        );
+        let field = search_rect(w, h);
+        let corner = (f64::from(field.x + 1.), f64::from(field.y + 1.)).into();
+        assert_eq!(shell.launcher_hit(w, h, corner), LauncherHit::Inside);
+    }
+
+    #[test]
+    fn android_index_drag_echoes_the_actual_letter_and_reuses_the_scrolled_header() {
+        if !config::android_test() {
+            return;
+        }
+        let (w, h) = (1920., 1080.);
+        let mut fonts = Fonts::load().unwrap();
+        let spec = ThemeSpec::default();
+        for n in [24, 168] {
+            let mut list = apps();
+            list.truncate(n);
+            let mut shell = Shell::new_pending_icons(list, spec);
+            shell.launcher_open = true;
+            shell.set_reduce_motion(true);
+            shell.set_launcher_open(true);
+            let rail = shell.alphabet_rect(w, h).unwrap();
+            let point = (f64::from(rail.x + 12.), f64::from(rail.bottom() - 1.)).into();
+            shell.follow_alphabet(w, h, point);
+            let draw =
+                |s: &mut Shell, f: &mut Fonts| s.render_launcher(&spec.light(), f, w, h, 1., None);
+            let frame = draw(&mut shell, &mut fonts);
+            let bubble = &frame.pieces.last().unwrap().0;
+            let size = bubble.size.unwrap();
+            assert!(bubble.loc.x + size.w as f64 <= f64::from(rail.x));
+            assert!(bubble.loc.y >= f64::from(rail.y));
+            assert!(bubble.loc.y + size.h as f64 <= f64::from(rail.bottom()) + 0.01);
+            shell.press_search = None;
+            assert_eq!(
+                draw(&mut shell, &mut fonts).pieces.len() + 1,
+                frame.pieces.len()
+            );
+            if n > 24 {
+                let edge = shell
+                    .drawer
+                    .header_edge
+                    .as_ref()
+                    .unwrap()
+                    .surface
+                    .pixmap
+                    .data()
+                    .as_ptr();
+                let header = shell
+                    .drawer
+                    .header
+                    .as_ref()
+                    .unwrap()
+                    .surface
+                    .pixmap
+                    .data()
+                    .as_ptr();
+                shell.scroll_launcher(w, h, -17.);
+                draw(&mut shell, &mut fonts);
+                assert_eq!(
+                    edge,
+                    shell
+                        .drawer
+                        .header_edge
+                        .as_ref()
+                        .unwrap()
+                        .surface
+                        .pixmap
+                        .data()
+                        .as_ptr()
+                );
+                assert_eq!(
+                    header,
+                    shell
+                        .drawer
+                        .header
+                        .as_ref()
+                        .unwrap()
+                        .surface
+                        .pixmap
+                        .data()
+                        .as_ptr()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn android_pressed_row_keeps_the_same_crop_size_and_reveal() {
+        if !config::android_test() {
+            return;
+        }
+        let mut fonts = Fonts::load().unwrap();
+        let spec = ThemeSpec::default();
+        let (w, h) = (1920., 1080.);
+        let mut shell = Shell::new_pending_icons(apps(), spec);
+        shell.launcher_open = true;
+        shell.drag_launcher(0.52);
+        let draw =
+            |s: &mut Shell, f: &mut Fonts| s.render_launcher(&spec.light(), f, w, h, 0.52, None);
+        for query in ["", "t"] {
+            for c in query.chars() {
+                shell.launcher_push(c);
+            }
+            shell.scroll_launcher(w, h, 26.);
+            shell.follow_touchpad_scroll();
+            let before = draw(&mut shell, &mut fonts);
+            shell.press_begin(PressKey::Launcher(0), (42., 36.), 64., 0.9);
+            let pressed = draw(&mut shell, &mut fonts);
+            assert_eq!(before.pieces.len(), pressed.pieces.len());
+            let rows = |f: &OverlayFrame| {
+                f.pieces
+                    .iter()
+                    .filter(|(l, _)| l.source.is_some())
+                    .map(|(l, a)| (l.loc, l.size, l.source, *a))
+                    .collect::<Vec<_>>()
+            };
+            let original = rows(&before);
+            assert!(original[0].2.unwrap().y > 0.);
+            assert!(original[0].3 > 0. && original[0].3 < 1.);
+            assert_eq!(original, rows(&pressed));
+            shell.cancel_presses();
+        }
+    }
+
+    #[test]
+    fn android_floating_drawer_clips_and_picks_the_same_rows() {
+        if !config::android_test() {
+            return;
+        }
+        let mut d = (*config::design()).clone();
+        d.launcher.fullscreen = false;
+        config::install_design(d);
+        let spec = ThemeSpec::default();
+        let mut s = Shell::new_pending_icons(apps(), spec);
+        let mut fonts = Fonts::load().unwrap();
+        s.set_reduce_motion(true);
+        s.launcher_open = true;
+        s.set_launcher_open(true);
+        for (w, h) in [(1920., 1080.), (720., 420.), (320., 640.)] {
+            let card = launcher_card(w, h);
+            assert!(card.bottom() <= s.navigation_area(w, h).y);
+            let edge = (f64::from(card.x + 1.), f64::from(card.y + 1.)).into();
+            assert_eq!(s.launcher_hit(w, h, edge), LauncherHit::Scrim);
+            for query in ["", "test"] {
+                s.clear_launcher_query();
+                for c in query.chars() {
+                    s.launcher_push(c);
+                }
+                let layout = s.result_layout(w, h);
+                let last = s.search_results().len() - 1;
+                s.select_result(w, h, isize::MAX);
+                let row = layout.rect(last, s.launcher_scroll());
+                assert!(
+                    row.y >= layout.viewport.y - 0.01
+                        && row.bottom() <= layout.viewport.bottom() + 0.01,
+                    "{w}x{h}"
+                );
+                assert!(layout.viewport.bottom() <= card.bottom());
+                let point = (f64::from(row.x + row.w / 2.), f64::from(row.y + row.h / 2.)).into();
+                assert_eq!(s.launcher_hit(w, h, point), LauncherHit::Tile(last));
+                let placement = s.launcher_placement(w, h, 0.8);
+                let frame = s.render_launcher(&spec.light(), &mut fonts, w, h, 0.8, None);
+                assert!(frame.pieces.iter().skip(1).all(|(layer, _)| layer
+                    .rounded
+                    .is_some_and(|clip| clip.rect == placement.target)));
+                let field = placement.map_rect(search_rect(w, h));
+                let text = &frame.pieces[3].0;
+                assert!(
+                    (text.loc.x - f64::from(field.x)).abs() < 0.01
+                        && (text.loc.y - f64::from(field.y)).abs() < 0.01
+                );
+                let center = (
+                    f64::from(field.x + field.w / 2.),
+                    f64::from(field.y + field.h / 2.),
+                )
+                    .into();
+                assert_eq!(
+                    s.launcher_hit(w, h, placement.unmap(center)),
+                    LauncherHit::Input
+                );
+            }
+        }
     }
 }

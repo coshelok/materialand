@@ -185,3 +185,206 @@ fn home_turns_one_existing_page_per_horizontal_sequence_and_ignores_vertical_mot
         0
     );
 }
+
+fn workspace() -> (smithay::reexports::wayland_server::Display<State>, State) {
+    let (display, mut state) = state();
+    state.display.size = (1920, 1080).into();
+    state.shell.set_reduce_motion(true);
+    state.shell.launcher_open = false;
+    state.shell.set_launcher_open(false);
+    state.shell.sync_home_context(1920., 1080., true, false);
+    let per_page = shell::home_layout(1920., 1080.).per_page;
+    for i in 0..3 {
+        let app = state.shell.apps[i].clone();
+        state.shell.place_home_app(app, per_page * i + 5).unwrap();
+    }
+    state.shell.set_reduce_motion(false);
+    state.cursor = (1300., 501.).into();
+    assert_eq!(state.shell.home_pages(1920., 1080.), 3);
+    (display, state)
+}
+
+#[test]
+fn android_home_page_pointer_geometry_is_held_reversible_and_cancellable() {
+    if !config::android_test() {
+        return;
+    }
+    let (_display, mut s) = workspace();
+    let pitch = shell::home_layout(1920., 1080.).page_pitch(config::design().home.page_gap);
+    let start = s.shell.home_tile_rect(1920., 1080., 0);
+    on_pointer_motion(&mut s, (1300., 501.).into(), 0);
+    pointer_button(&mut s, BTN_LEFT, true, 1);
+    for (time, dx) in [(16, 270.), (32, 531.), (48, 320.)] {
+        on_pointer_motion(&mut s, (1300. - dx, 501.).into(), time);
+        let x = s.shell.home_tile_rect(1920., 1080., 0).x;
+        assert!(
+            (x - start.x + dx as f32).abs() < 0.001,
+            "{time}, {x}, {}",
+            start.x
+        );
+        assert!((s.shell.home_page_position() - dx as f32 / pitch).abs() < 1e-5);
+        assert!(!s.shell.tick(1.));
+        assert_eq!(s.shell.home_tile_rect(1920., 1080., 0).x, x);
+    }
+    let before = s.shell.home_page_position();
+    cancel_swipe(&mut s);
+    assert_eq!(s.shell.home_page_position(), before);
+    pointer_button(&mut s, BTN_LEFT, false, 64);
+    assert!(s.swallowed_buttons.is_empty() && s.forwarded_buttons.is_empty());
+    assert!(!s.shell.tick(1.));
+    assert_eq!(s.shell.home_page_position(), 0.);
+    assert!(!s.shell.launcher_open && !s.shell.quick_settings_open);
+}
+
+#[test]
+fn android_home_page_finger_ignores_stale_velocity_cross_axis_stop_and_other_devices() {
+    if !config::android_test() {
+        return;
+    }
+    let (_display, mut s) = workspace();
+    let travel = 2. * f64::from(config::design().input.touchpad.swipe_distance);
+    for (pause, target) in [(true, 0), (false, 1)] {
+        assert!(input(&mut s, "pad".into(), Some(travel * 0.1), None, 10));
+        assert!(input(&mut s, "pad".into(), Some(travel * 0.2), None, 26));
+        assert!(input(&mut s, "other".into(), Some(travel), None, 27));
+        assert!(input(&mut s, "pad".into(), None, Some(0.), 28));
+        let p = s.shell.home_page_position();
+        assert!((p - 0.3).abs() < 1e-5);
+        assert!(!tick(&mut s, 1.));
+        assert_eq!(s.shell.home_page_position(), p);
+        assert!(input(
+            &mut s,
+            "pad".into(),
+            Some(0.),
+            None,
+            if pause { 500 } else { 29 }
+        ));
+        assert_eq!(s.shell.home_page_position(), p);
+        assert_eq!(s.shell.home_page(), target);
+        assert!(s.shell.tick(1. / 240.));
+        let delta = s.shell.home_page_position() - p;
+        assert!(if pause { delta < 0. } else { delta > 0. });
+        assert!(!s.shell.tick(1.));
+        assert_eq!(s.shell.home_page_position(), target as f32);
+    }
+}
+
+#[test]
+fn android_home_page_swipe_uses_one_owner_reverses_at_edges_and_respects_reduce_motion() {
+    if !config::android_test() {
+        return;
+    }
+    let (_display, mut s) = workspace();
+    let travel = 2. * f64::from(config::design().input.touchpad.swipe_distance);
+    for reduce in [false, true] {
+        s.shell.set_reduce_motion(reduce);
+        swipe_begin(&mut s, "pad".into(), 3);
+        swipe_update(&mut s, "pad", -3. * travel, 0., 10);
+        assert_eq!(s.shell.home_page_position(), 1.);
+        swipe_update(&mut s, "pad", travel * 0.25, -2. * travel, 30);
+        assert_eq!(s.shell.home_page_position(), 0.75);
+        assert!(!s.shell.launcher_open);
+        swipe_end(&mut s, "pad", false, 31);
+        assert_eq!(s.shell.home_page(), 0);
+        if reduce {
+            assert_eq!(s.shell.home_page_position(), 0.);
+        }
+        assert!(!s.shell.tick(1.));
+        swipe_begin(&mut s, "pad".into(), 3);
+        swipe_update(&mut s, "pad", -0.6 * travel, 0., 40);
+        let p = s.shell.home_page_position();
+        assert!((p - 0.6).abs() < 1e-5);
+        swipe_end(&mut s, "pad", true, 42);
+        assert_eq!(s.shell.home_page(), 0);
+        s.shell.tick(1.);
+    }
+    s.shell.set_reduce_motion(false);
+    swipe_begin(&mut s, "pad".into(), 3);
+    swipe_update(&mut s, "pad", -0.85 * travel, 0., 50);
+    s.display.size = (1366, 768).into();
+    swipe_end(&mut s, "pad", false, 51);
+    assert!(!s.shell.tick(1.));
+    assert_eq!(s.shell.home_page_position(), 0.);
+}
+
+#[test]
+fn android_home_page_fast_fling_near_the_target_limits_overshoot_and_accepts_regrab() {
+    if !config::android_test() {
+        return;
+    }
+    let (_display, mut s) = workspace();
+    let travel = 2. * f64::from(config::design().input.touchpad.swipe_distance);
+    for hz in [60., 144., 240.] {
+        s.shell.set_reduce_motion(true);
+        s.shell.turn_home_page(1920., 1080., i32::MIN);
+        s.shell.set_reduce_motion(false);
+        swipe_begin(&mut s, "pad".into(), 3);
+        swipe_update(&mut s, "pad", -0.15 * travel, 0., 10);
+        swipe_update(&mut s, "pad", -0.84 * travel, 0., 40);
+        swipe_end(&mut s, "pad", false, 41);
+        assert_eq!(s.shell.home_page(), 1);
+        for _ in 0..hz as u32 {
+            s.shell.tick(1. / hz);
+            assert!(
+                s.shell.home_page_position() <= 1.004,
+                "{} at {hz}Hz",
+                s.shell.home_page_position()
+            );
+        }
+        assert_eq!(s.shell.home_page_position(), 1.);
+        s.shell.turn_home_page(1920., 1080., 1);
+        s.shell.tick(0.06);
+        let p = s.shell.home_page_position();
+        swipe_begin(&mut s, "pad".into(), 3);
+        swipe_update(&mut s, "pad", 0.1 * travel, 0., 90);
+        assert!((s.shell.home_page_position() - p + 0.1).abs() < 1e-5);
+        swipe_end(&mut s, "pad", true, 100);
+        assert_eq!(s.shell.home_page(), 2);
+    }
+}
+
+#[test]
+fn android_home_page_nested_pixel_scroll_waits_for_both_axes_to_stop() {
+    if !config::android_test() {
+        return;
+    }
+    let (_display, mut s) = workspace();
+    let travel = 2. * f64::from(config::design().input.touchpad.swipe_distance);
+    assert!(!nested_home(&mut s, "window".into(), 0., 20., 10));
+    assert!(nested_home(&mut s, "window".into(), travel * 0.6, 0., 20));
+    let p = s.shell.home_page_position();
+    assert!(nested_home(&mut s, "window".into(), 0., 20., 30));
+    assert!(!s.shell.tick(1.));
+    assert_eq!(s.shell.home_page_position(), p);
+    assert!(nested_home(&mut s, "window".into(), 0., 0., 600));
+    assert!(!s.shell.tick(1.));
+    assert_eq!(s.shell.home_page_position(), 1.);
+    assert!(s.touchpad_scroll.owner.is_none());
+    s.shell.launcher_open = true;
+    s.shell.set_launcher_open(true);
+    assert!(!nested_home(&mut s, "window".into(), 30., 0., 700));
+    assert!(s.touchpad_scroll.owner.is_none());
+}
+
+#[test]
+fn android_home_page_widget_editor_keeps_an_empty_destination_until_cancel() {
+    if !config::android_test() {
+        return;
+    }
+    let (_display, mut s) = workspace();
+    s.shell.set_reduce_motion(true);
+    s.shell.turn_home_page(1920., 1080., 2);
+    s.shell.open_widget_editor(1920., 1080.);
+    s.shell.widget_key(Keysym::Escape, false);
+    s.shell.widget_key(Keysym::Page_Down, false);
+    assert_eq!(s.shell.home_page(), 3);
+    s.shell.clamp_home_page(1920., 1080.);
+    assert_eq!(s.shell.home_page_position(), 3.);
+    swipe_begin(&mut s, "pad".into(), 3);
+    swipe_update(&mut s, "pad", 90., 0., 100);
+    swipe_end(&mut s, "pad", false, 101);
+    assert!(!nested_home(&mut s, "window".into(), 30., 0., 110));
+    assert_eq!(s.shell.home_page_position(), 3.);
+    s.shell.close_widget_editor(false);
+    assert_eq!(s.shell.home_page_position(), 2.);
+}

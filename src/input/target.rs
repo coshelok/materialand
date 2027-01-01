@@ -38,14 +38,14 @@ pub(super) enum Control {
     Block,
 }
 pub(super) fn target(state: &State, pos: Point<f64, Logical>) -> Target {
-    if state.switcher.is_some() {
+    if state.shell.editing_widgets() || state.switcher.is_some() {
         return Target::Shell(Control::Block);
     }
     let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
     if let Some(menu) = &state.shell.app_menu {
         return Target::Shell(
             menu.layout(w, h)
-                .hit(pos)
+                .hit(state.shell.app_menu_point(w, h, pos))
                 .map(Control::AppMenu)
                 .unwrap_or(Control::Block),
         );
@@ -101,8 +101,7 @@ pub(super) fn target(state: &State, pos: Point<f64, Logical>) -> Target {
         }
         return Target::Shell(
             state
-                .overview
-                .hit(w, h, pos)
+                .overview_hit(w, h, pos)
                 .map(Control::Overview)
                 .unwrap_or(Control::Block),
         );
@@ -297,7 +296,10 @@ pub(super) fn target(state: &State, pos: Point<f64, Logical>) -> Target {
         }
         qs_pos.y += f64::from(state.shell.shade_scroll - state.shell.tile_inset());
         if state.shell.appearance_page {
-            if let Some(choice) = shell::style_hit(shell::quick_settings_rect(w, h), qs_pos) {
+            if let Some(choice) = state
+                .shell
+                .style_hit(shell::quick_settings_rect(w, h), qs_pos)
+            {
                 return Target::Shell(Control::Style(choice));
             }
             let chip = if state.shell.shade_scroll == 0.0 {
@@ -429,15 +431,20 @@ pub(super) fn press(state: &mut State, control: Control, pos: Point<f64, Logical
     super::shortcut_drag::candidate(state, control, pos);
     let (key, rect) = match control {
         Control::Style(choice) => {
-            state.edit_style(choice);
+            if choice == shell::StyleChoice::Widgets {
+                if state.windows.space.elements().next().is_some() {
+                    show_home(state);
+                }
+                state.shell.set_quick_settings_open(false);
+                state.shell.open_widget_editor(w, h);
+            } else {
+                state.edit_style(choice);
+            }
             state.shell.consume_menu_release = true;
             return;
         }
         Control::AppearancePage => {
-            state.shell.appearance_page = true;
-            state.shell.notifications_open = false;
-            state.shell.connection_page = None;
-            state.shell.reset_shade_scroll();
+            state.shell.set_style_page(true, true);
             state.shell.consume_menu_release = true;
             return;
         }
@@ -568,6 +575,7 @@ pub(super) fn press(state: &mut State, control: Control, pos: Point<f64, Logical
             let Some(mut rect) = shell::quick_setting_tile_rect(w, h, action) else {
                 return;
             };
+            state.shell.focus_tile = None;
             state.shell.press_tile = Some(action);
             let i = shell::quick_action_index(action);
             rect.y += state.shell.tile_inset() - state.shell.shade_scroll;
@@ -644,6 +652,7 @@ pub(super) fn press(state: &mut State, control: Control, pos: Point<f64, Logical
     };
     let center = match control {
         Control::Home(_) | Control::Launcher(_) => (rect.w / 2.0, rect.h / 2.0),
+        Control::Quick(_) if shell::android_mode() => (rect.w / 2.0, rect.h / 2.0),
         Control::Top(_) => (
             rect.x - shell::topbar_rect(w).x + rect.w / 2.0,
             rect.y - shell::topbar_rect(w).y + rect.h / 2.0,
