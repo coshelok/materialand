@@ -414,7 +414,8 @@ fn write_android_motion_preview() {
         process::{Command, Stdio},
     };
     let mut design = config::Design::android_fixture("buttons");
-    design.android.language = "ru".into();
+    design.android.language =
+        std::env::var("MATERIALAND_PREVIEW_LANGUAGE").unwrap_or_else(|_| "ru".into());
     config::install_design(design);
     let mut fonts = Fonts::load().unwrap();
     let spec = ThemeSpec::default();

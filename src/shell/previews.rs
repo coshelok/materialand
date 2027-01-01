@@ -186,6 +186,7 @@ fn write_motion_scenarios(names: &[&str]) {
 }
 
 fn raster(mut buffer: MemoryRenderBuffer, w: u32, h: u32) -> Surface {
+    let actual = Surface::preview_buffer_size(&mut buffer);
     let mut data = Vec::new();
     buffer
         .render()
@@ -196,7 +197,9 @@ fn raster(mut buffer: MemoryRenderBuffer, w: u32, h: u32) -> Surface {
         .unwrap();
     // Home textures may be cropped on both axes at compact heights.
     // Identify the full row from its backing byte count, never the crop width.
-    let (w, h) = if w == 0 {
+    let (w, h) = if let Some(size) = actual {
+        size
+    } else if w == 0 {
         let pixels = data.len() as u32 / 4;
         let side = config::design().launcher.tile_size.ceil().max(1.) as u32;
         let tile = pixels.is_multiple_of(side) && (side..=side.max(184)).contains(&(pixels / side));
@@ -560,6 +563,9 @@ fn write_recent_preview(
 }
 
 fn shade_preview_size(shell: &Shell, layer: &LayerFrame, w: f32, h: f32) -> (u32, u32) {
+    if let Some(size) = Surface::preview_buffer_size(&mut layer.buffer.clone()) {
+        return size;
+    }
     if layer.source.is_none() {
         return (1, 1);
     }
@@ -615,8 +621,8 @@ fn paint_preview_layer(canvas: &mut Surface, layer: &LayerFrame, alpha: f32, siz
     let source = layer.source.unwrap_or(RectF {
         x: 0.0,
         y: 0.0,
-        w: size.0 as f32,
-        h: size.1 as f32,
+        w: image.width() as f32,
+        h: image.pixmap.height() as f32,
     });
     let (w, h) = layer
         .size

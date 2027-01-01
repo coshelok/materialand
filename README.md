@@ -14,7 +14,7 @@ Linux windows. Smart Dock, tablet and classic desktop layouts remain selectable.
 | --- | --- |
 | ![Home with a live focus timer, playback controls, search and favorites](docs/images/android-home-light.jpg) | ![Dark control center with sliders, quick settings, media and notifications](docs/images/android-shade-dark.jpg) |
 
-[Watch Home widgets, the calendar, All apps and quick settings (9 s, MP4)](docs/images/android-motion.mp4) · [Dark Home](docs/images/android-home-dark.jpg)
+[Watch Home widgets, the calendar, All apps and quick settings (9 s, MP4)](docs/images/android-motion.mp4) · [Dark Home](docs/images/android-home-dark.jpg) · [Light quick settings](docs/images/android-shade-light.jpg)
 
 Start a [focus timer](docs/USAGE.md#home-widgets) on Home and pause it
 from the status strip while working. Click the clock to pick a date in
@@ -27,13 +27,13 @@ styles, wallpapers and colors.
 | ![Light style panel with wallpaper previews, clock choices and color palettes](docs/images/android-colors-light.jpg) | ![Photos centered between two windows with Split screen and Close below](docs/images/android-recents-dark.jpg) |
 
 These [Full HD previews](docs/images/README.md) use the shell renderer,
-Russian controls and sample data. Hardware behavior requires a live session.
+English controls and sample data. Hardware behavior requires a live session.
 
 ## Pick up where you left off
 
 Press **Super+Tab** to open Recents. Drag sideways to browse windows, click
 a preview to restore it, or choose **Split screen** and pick a second
-window. [Recents and split controls](docs/USAGE.md#recent-apps-and-split-screen)
+window. [Recents and split controls](docs/USAGE.md#recent-apps-and-split-screen) · [Split screen preview](docs/images/android-split-dark.jpg)
 
 Hold **Alt** and tap **Tab** to preview recent windows. Release Alt to
 switch, or press **Esc** to stay put. From Home, one chord restores your
@@ -56,7 +56,7 @@ open and minimized windows in recent-use order.
 | --- | --- |
 | ![Android app drawer with alphabet index](docs/images/android-apps-light.jpg) | ![Dark Android search with scoped results](docs/images/android-search-dark.jpg) |
 
-These [renderer previews](docs/images/README.md) use sample apps. The live
+These [renderer previews](docs/images/README.md) use sample apps. [Dark app drawer](docs/images/android-apps-dark.jpg). The live
 catalog picks up installs and removals during the session and uses translated
 app names when available. [Launcher controls](docs/USAGE.md#search)
 
@@ -108,7 +108,7 @@ layouts are not implemented. Hardware brightness, Night light, and touchpad gest
 require a direct session and compatible hardware.
 
 The [0.9.0 release](docs/RELEASE_NOTES.md) introduced the Android layout.
-Current development release: **0.11.0-rc1** (pre-release). The previews above show the earlier 0.10.0 release unless otherwise noted. Physical touchpad
+Current development release: **0.11.0-rc1** (pre-release). The Android previews above show 0.11.0-rc1 using the native renderer with sample data. The older Smart Dock window previews are retained for reference. Physical touchpad
 gestures, audio switching, direct DRM startup and logout from a local TTY still
 need checks on the target laptop. See the [current work list](docs/TODO.md).
 
