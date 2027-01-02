@@ -9,7 +9,7 @@ impl Shell {
     /// Fade Home and the dock under the Android cards, leaving the wallpaper.
     pub fn shade_background_visibility(&self) -> f32 {
         if android_mode() {
-            1. - crate::motion::smooth_opacity(self.quick_settings_progress() * 1.5)
+            1. - crate::motion::smooth_opacity(self.quick_settings_progress() * 2.45)
         } else {
             1.
         }
@@ -93,6 +93,8 @@ impl Shell {
     pub fn set_quick_settings_open(&mut self, open: bool) {
         self.quick_settings_open = open;
         if !open {
+            self.shade_colors = Default::default();
+            self.tile_editor = None;
             self.volume_preview = None;
             self.hover_tile = None;
             self.focus_tile = None;
@@ -161,9 +163,15 @@ impl Shell {
         let effects = Spring::effects(0.);
         self.retune_windows();
         self.retune_notice();
+        self.notice_dots.retune(fast.scaled(m.notification_speed));
+        self.notice_stack
+            .retune(spatial.scaled(m.notification_speed));
         self.style_motion.retune();
         self.dock_motion.retune(spatial.scaled(m.dock_speed));
         self.wallpaper_fade.retune(effects.scaled(m.theme_speed));
+        if let Some(reveal) = &mut self.shade_colors.progress {
+            reveal.retune(effects.scaled(m.theme_speed));
+        }
         self.home.retune(spatial, m.widget_speed);
         self.calendar.animation.retune(spatial);
         self.brightness.retune(spatial);
@@ -206,6 +214,7 @@ impl Shell {
             self.window_geometry.clear();
             self.dock_motion.snap();
             self.wallpaper_fade.snap(0.);
+            self.shade_colors = Default::default();
             self.previous_wallpaper = None;
             self.home_visibility.finish();
             self.taskbar_surface.finish();
@@ -216,6 +225,7 @@ impl Shell {
             self.shade_scroll_motion.snap(self.shade_scroll_target);
             self.shade_scroll = self.shade_scroll_target;
             self.notice_scroll.snap(self.notice_scroll_target);
+            self.notice_dots.finish();
             self.cancel_notice();
             self.launcher
                 .snap(if self.launcher_open { 1.0 } else { 0.0 });
@@ -225,6 +235,7 @@ impl Shell {
             self.quick_settings
                 .snap(if self.quick_settings_open { 1.0 } else { 0.0 });
             self.style_motion.finish();
+            self.tick_tile_editor(0.);
             self.power_page.finish();
             self.power.snap(if self.power_open { 1.0 } else { 0.0 });
             self.night_light
@@ -236,6 +247,7 @@ impl Shell {
             self.window_in.clear();
             self.window_out.clear();
             self.launch_origins = Default::default();
+            self.starting = None;
             self.press.retain(|_, press| {
                 press.scale.finish();
                 press.ripple = None;
@@ -246,6 +258,7 @@ impl Shell {
 
     pub fn tick(&mut self, dt: f32) -> bool {
         let mut active = self.dock_motion.tick(dt);
+        active |= self.tick_starting(dt);
         if self.previous_wallpaper.is_some() {
             if !self.wallpaper_fade.step(dt) || self.wallpaper_fade.value() < 0.001 {
                 self.wallpaper_fade.snap(0.);
@@ -264,6 +277,8 @@ impl Shell {
         active |= self.shade_scroll_motion.step(dt);
         active |= self.notice_scroll.step(dt);
         active |= self.tick_notice(dt);
+        active |= self.notice_stack.tick(dt);
+        active |= self.notice_dots.tick(dt);
         self.shade_scroll = self.shade_scroll_motion.value().max(0.0);
         active |= self.home.tick(dt);
         active |= self.calendar.animation.step(dt);
@@ -274,6 +289,7 @@ impl Shell {
         active |= self.brightness.step(dt);
         active |= self.quick_settings.step_panel(dt);
         active |= self.style_motion.tick(dt);
+        active |= self.tick_tile_editor(dt);
         active |= self.power.step_panel(dt);
         active |= self.power_page.step(dt);
         active |= self.night_light.step(dt);

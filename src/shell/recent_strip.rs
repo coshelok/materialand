@@ -6,9 +6,16 @@ use crate::desktop::{
     split::Side,
 };
 
+#[derive(Clone, Copy, Default)]
+pub(crate) struct TaskBadge {
+    pub focused: bool,
+    pub pressed: bool,
+    pub minimized: bool,
+}
+
 pub(crate) struct RecentInfo<'a> {
     pub app: Option<&'a WindowMeta>,
-    pub minimized: bool,
+    pub pressed: Option<OverviewAction>,
     pub index: usize,
     pub count: usize,
     pub split: Option<Side>,
@@ -16,16 +23,134 @@ pub(crate) struct RecentInfo<'a> {
 }
 
 impl Shell {
+    /// Only the small options button is rasterized. It moves with the
+    /// visible client contour throughout a pan, dismissal or reversal.
+    pub(crate) fn task_badge(
+        &mut self,
+        t: &Theme,
+        fonts: &mut Fonts,
+        window: &Window,
+        meta: &WindowMeta,
+        rect: RectF,
+        state: TaskBadge,
+    ) -> LayerFrame {
+        let icon = self.window_icon(meta).key;
+        let key = KeyHash::new()
+            .u64(t.cache_key())
+            .str("recent task")
+            .str(icon)
+            .str(&meta.title)
+            .f32(rect.h)
+            .bool(state.focused)
+            .bool(state.pressed)
+            .bool(state.minimized)
+            .finish();
+        let cached = self
+            .overview_cards
+            .get(window)
+            .and_then(|pieces| pieces.iter().find(|p| p.key == key));
+        let buffer = if let Some(piece) = cached {
+            piece.buffer.clone()
+        } else {
+            let s = self.paint_task_badge(t, fonts, meta, rect, state);
+            let buffer = s.to_memory_buffer();
+            let cache = self.overview_cards.entry(window.clone()).or_default();
+            cache.push(Piece {
+                key,
+                surface: s,
+                buffer: buffer.clone(),
+            });
+            if cache.len() > 3 {
+                cache.remove(0);
+            }
+            buffer
+        };
+        LayerFrame {
+            buffer,
+            source: None,
+            rounded: None,
+            loc: (f64::from(rect.x), f64::from(rect.y)).into(),
+            size: None,
+        }
+    }
+
+    pub(super) fn paint_task_badge(
+        &self,
+        t: &Theme,
+        fonts: &mut Fonts,
+        meta: &WindowMeta,
+        rect: RectF,
+        state: TaskBadge,
+    ) -> Surface {
+        let TaskBadge {
+            focused,
+            pressed,
+            minimized,
+        } = state;
+        let icon = self.window_icon(meta).key;
+        let mut s = Surface::new(rect.w as u32, rect.h as u32);
+        let (bg, fg) = if pressed {
+            (t.primary, t.on_primary)
+        } else if focused {
+            (t.primary_container, t.on_primary_container)
+        } else {
+            (t.surface_container_highest, t.on_surface)
+        };
+        let cy = rect.h / 2.;
+        let radius = if pressed { 16. } else { cy };
+        s.fill_round_rect(0., 0., rect.w, rect.h, radius, bg);
+        s.stroke_round_rect(
+            0.75,
+            0.75,
+            rect.w - 1.5,
+            rect.h - 1.5,
+            radius - 0.75,
+            1.5,
+            Theme::with_alpha(fg, 0.16),
+        );
+        self.adaptive_icon(&mut s, fonts, t, icon, (cy, cy), rect.h - 10.);
+        if rect.w >= 150. {
+            let style = TextStyle::title_medium();
+            let title = if meta.title.trim().is_empty() {
+                &meta.app_id
+            } else {
+                &meta.title
+            };
+            let extra = if minimized {
+                fonts.draw_icon_centered(&mut s, rect.w - 50., cy, "minimize", 18., fg);
+                18.
+            } else {
+                0.
+            };
+            let title = fit_text(fonts, style, title, rect.w - rect.h - 50. - extra);
+            fonts.draw_text_role(
+                &mut s,
+                rect.h + 4.,
+                cy - style.line_height / 2.,
+                style,
+                &title,
+                fg,
+            );
+        }
+        fonts.draw_icon_centered(&mut s, rect.w - cy * 0.92, cy, "expand_more", 23., fg);
+        s
+    }
+
     pub(crate) fn recent_background(
         &mut self,
         t: &Theme,
         target: RectF,
         radius: f32,
+        focus: bool,
     ) -> LayerFrame {
-        let key = t.cache_key();
+        let key = KeyHash::new().u64(t.cache_key()).bool(focus).finish();
         if !self.recent_backdrop.select(key) {
             let mut s = Surface::new(1, 1);
-            s.clear(t.surface_container_low);
+            s.clear(if focus {
+                t.primary
+            } else {
+                t.surface_container_low
+            });
             let buffer = s.to_memory_buffer();
             self.recent_backdrop.store(CachedLayer {
                 key,
@@ -78,16 +203,23 @@ impl Shell {
             .u32(info.index as u32)
             .u32(info.count as u32)
             .bool(info.split.is_some())
+            .bool(info.pressed == Some(OverviewAction::AllApps))
             .bool(info.split == Some(Side::Right))
             .str(title)
             .str(info.notice.unwrap_or(""))
-            .bool(info.minimized)
             .str(info.app.map_or("", |m| self.window_icon(m).key))
             .finish();
-        if !self.overview_header.select(key) {
+        let show_header = info.count == 0 || info.split.is_some() || info.notice.is_some();
+        if show_header && !self.overview_header.select(key) {
             let mut s = Surface::new(identity.w.ceil() as u32, identity.h.ceil() as u32);
             if info.count == 0 {
-                self.empty_recents(&mut s, t, fonts, layout);
+                self.empty_recents(
+                    &mut s,
+                    t,
+                    fonts,
+                    layout,
+                    info.pressed == Some(OverviewAction::AllApps),
+                );
             } else {
                 self.recent_identity(&mut s, t, fonts, identity, &info, title);
             }
@@ -110,7 +242,9 @@ impl Shell {
                 1.,
             )
         };
-        frame.pieces.push(piece(&self.overview_header, identity));
+        if show_header {
+            frame.pieces.push(piece(&self.overview_header, identity));
+        }
         if info.count == 0 {
             return frame;
         }
@@ -121,12 +255,18 @@ impl Shell {
             .bool(info.index > 0)
             .bool(info.index + 1 < info.count)
             .bool(info.count > 1)
+            .u32(info.pressed.map_or(u32::MAX, |a| a as u32))
             .f32(r.w)
             .f32(r.h)
             .finish();
         if !self.recent_actions.select(key) {
             let mut s = Surface::new(r.w.ceil() as u32, r.h.ceil() as u32);
             for (action, button) in layout.buttons(info.split.is_some()) {
+                if info.count == 1
+                    && matches!(action, OverviewAction::Previous | OverviewAction::Next)
+                {
+                    continue;
+                }
                 let b = RectF {
                     x: button.x - r.x,
                     y: button.y - r.y,
@@ -142,7 +282,10 @@ impl Shell {
                     Close => ("close", ui("Close", "Закрыть"), true),
                     _ => continue,
                 };
-                let (fill, ink) = if !enabled {
+                let pressed = info.pressed == Some(action) && enabled;
+                let (fill, ink) = if pressed {
+                    (t.primary, t.on_primary)
+                } else if !enabled {
                     (
                         Theme::with_alpha(t.surface_container_high, 0.44),
                         Theme::with_alpha(t.on_surface, 0.46),
@@ -152,7 +295,14 @@ impl Shell {
                 } else {
                     (t.surface_container_high, t.on_surface)
                 };
-                s.fill_round_rect(b.x, b.y, b.w, b.h, b.h / 2., fill);
+                s.fill_round_rect(
+                    b.x,
+                    b.y,
+                    b.w,
+                    b.h,
+                    if pressed { 16. } else { b.h / 2. },
+                    fill,
+                );
                 let cy = b.y + b.h / 2.;
                 let style = TextStyle::title_medium();
                 let width = fonts.text_width_styled(style, text);
@@ -220,18 +370,14 @@ impl Shell {
         };
         let text = info.notice.or(subtitle).unwrap_or(title);
         let counter = format!("{} / {}", info.index + 1, info.count);
-        let count_w = fonts.text_width_styled(material::label(), &counter) + 26.;
+        let count_w = if info.count > 1 {
+            fonts.text_width_styled(material::label(), &counter) + 26.
+        } else {
+            0.
+        };
         let start = padding + size + 14.;
-        let minimized = info.minimized && info.split.is_none() && r.w > 386.;
-        let extra = if minimized { 30. } else { 0. };
-        let text = fit_text(
-            fonts,
-            style,
-            text,
-            (r.w - start - extra - count_w - 30.).max(1.),
-        );
-        let width =
-            (start + fonts.text_width_styled(style, &text) + count_w + extra + 30.).min(r.w);
+        let text = fit_text(fonts, style, text, (r.w - start - count_w - 30.).max(1.));
+        let width = (start + fonts.text_width_styled(style, &text) + count_w + 30.).min(r.w);
         let left = (r.w - width) / 2.;
         let right = left + width;
         let bg = if info.notice.is_some() {
@@ -257,8 +403,8 @@ impl Shell {
             &text,
             ink,
         );
-        if minimized {
-            fonts.draw_icon_centered(s, right - count_w - 30., cy, "minimize", 20., ink);
+        if count_w == 0. {
+            return;
         }
         let y = cy - 15.;
         s.fill_round_rect(
@@ -278,7 +424,14 @@ impl Shell {
         );
     }
 
-    fn empty_recents(&self, s: &mut Surface, t: &Theme, fonts: &mut Fonts, layout: Carousel) {
+    fn empty_recents(
+        &self,
+        s: &mut Surface,
+        t: &Theme,
+        fonts: &mut Fonts,
+        layout: Carousel,
+        pressed: bool,
+    ) {
         let r = layout.empty();
         let b = layout.open_apps();
         let style = if r.w >= 390. {
@@ -286,15 +439,17 @@ impl Shell {
         } else {
             TextStyle::title_medium()
         };
-        s.fill_round_rect(0., 0., r.w, r.h, 32., t.surface_container);
-        if r.h >= 180. {
-            s.circle(r.w / 2., 49., 28., t.secondary_container);
+        if r.h >= 200. {
+            s.fill_path(
+                &crate::graphics::canvas::scallop(r.w / 2., 48., 44.),
+                t.secondary_container,
+            );
             fonts.draw_icon_centered(
                 s,
                 r.w / 2.,
-                49.,
+                48.,
                 "view_carousel",
-                32.,
+                42.,
                 t.on_secondary_container,
             );
         }
@@ -304,16 +459,29 @@ impl Shell {
             ui("No recent apps", "Недавних приложений нет"),
             r.w - 24.,
         );
-        fonts.draw_text_centered(s, (r.w / 2., b.y - r.y - 34.), style, &label, t.on_surface);
+        let y = b.y - r.y - 33.;
+        fonts.draw_text_centered(
+            s,
+            (r.w / 2., y + 1.),
+            style,
+            &label,
+            Theme::with_alpha(t.scrim, 0.4),
+        );
+        fonts.draw_text_centered(s, (r.w / 2., y), style, &label, Color::WHITE);
         let x = b.x - r.x;
         let y = b.y - r.y;
-        s.fill_round_rect(x, y, b.w, b.h, b.h / 2., t.primary);
+        let (bg, fg) = if pressed {
+            (t.primary_container, t.on_primary_container)
+        } else {
+            (t.primary, t.on_primary)
+        };
+        s.fill_round_rect(x, y, b.w, b.h, if pressed { 16. } else { b.h / 2. }, bg);
         fonts.draw_text_centered(
             s,
             (r.w / 2., y + b.h / 2.),
             material::body(),
             ui("All apps", "Все приложения"),
-            t.on_primary,
+            fg,
         );
     }
 }

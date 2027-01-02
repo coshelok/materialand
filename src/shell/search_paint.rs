@@ -526,8 +526,9 @@ impl Shell {
                 theme.on_tertiary_container,
                 "web_asset",
             ),
-            SearchItem::Setting(_) if android_mode() => {
-                (theme.primary_container, theme.on_primary_container, key)
+            SearchItem::Setting(i) if android_mode() => {
+                let (bg, fg) = crate::app::settings::badge(TARGETS[i].0);
+                (android::color(bg), android::color(fg), key)
             }
             SearchItem::Setting(_) => (theme.surface_container_highest, theme.primary, key),
         };

@@ -99,7 +99,33 @@ pub(super) fn paint(
             variant,
             None,
         );
-        push_overlay(&mut elements, renderer, &frame, 1.0);
+        if let Some(reveal) = state
+            .shell
+            .shade_color_reveal(&theme, win_w, win_h, &frame)
+            .filter(|_| super::reveal::program(renderer).is_some())
+        {
+            // The output scrim and the live notification column are drawn
+            // once. Only the opaque control panel receives the reveal mask.
+            let (layer, alpha) = reveal.scrim;
+            push_layer(&mut elements, renderer, layer, Some(*alpha), None);
+            for (layer, alpha) in reveal.base {
+                push_layer(&mut elements, renderer, layer, Some(*alpha), None);
+            }
+            for (layer, alpha) in reveal.top {
+                push_layer(
+                    &mut elements,
+                    renderer,
+                    layer,
+                    Some(*alpha),
+                    Some(reveal.mask),
+                );
+            }
+            for (layer, alpha) in reveal.notices {
+                push_layer(&mut elements, renderer, layer, Some(*alpha), None);
+            }
+        } else {
+            push_overlay(&mut elements, renderer, &frame, 1.0);
+        }
     }
 
     // Launcher overlay. Grows out of the control that opened it; skipped once
@@ -137,6 +163,14 @@ pub(super) fn paint(
     // obscures almost its entire entrance. Panels and menus remain in front.
     for group in opening_windows {
         elements.extend(group.into_iter().rev());
+    }
+    if fullscreen || state.overview.visible() {
+        state.shell.dismiss_starting();
+    } else {
+        let area = state.available_area();
+        if let Some(frame) = state.shell.render_starting(&theme, &mut state.fonts, area) {
+            push_overlay(&mut elements, renderer, &frame, 1.);
+        }
     }
 
     // Brightness popup, drawn above every other surface.

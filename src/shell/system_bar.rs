@@ -3,7 +3,7 @@
 use super::*;
 
 pub(super) const SYSTEM_SIDE: f32 = 262.;
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SystemKey {
     Back,
     Home,
@@ -30,6 +30,21 @@ pub fn window_bottom_inset(w: f32) -> f32 {
 }
 
 impl Shell {
+    pub(crate) fn press_system_key(&mut self, w: f32, h: f32, key: SystemKey) {
+        self.navigation_pressed = Some(key);
+        if button_navigation() {
+            let area = self.navigation_area(w, h);
+            let center = (area.w * (key as u32 as f32 + 0.5) / 3., area.h / 2.);
+            self.press_begin(PressKey::System(key), center, 42., 0.8);
+        }
+    }
+
+    pub(crate) fn release_system_key(&mut self) {
+        if let Some(key) = self.navigation_pressed.take() {
+            self.press_end(PressKey::System(key));
+        }
+    }
+
     pub(super) fn inline_navigation(&self, w: f32) -> bool {
         !self.home_active && inline_capable(w)
     }
@@ -103,7 +118,7 @@ impl Shell {
     ) -> (MemoryRenderBuffer, Point<f64, Logical>) {
         let area = self.navigation_buffer_rect(w, h);
         let buttons = button_navigation();
-        let panel = self.launcher_progress().max(self.quick_settings_progress()) > 0.48;
+        let panel = self.launcher_progress() > 0.08 || self.quick_settings_progress() > 0.26;
         let theme = &if !panel && android_mode() {
             self.wallpaper_foreground(*theme)
         } else {
@@ -111,40 +126,51 @@ impl Shell {
         };
         let light_ink = android_mode()
             && (self.recents_visible
-                || self.quick_settings_progress() > 0.48
+                || self.quick_settings_progress() > 0.26
                 || !panel && matches!(config::design().android.wallpaper.as_str(), "horizon"));
         let ink = if light_ink {
             Color::WHITE
         } else {
             theme.on_surface
         };
-        let key = KeyHash::new()
+        let mut key = KeyHash::new()
             .u64(theme.cache_key())
             .bool(buttons)
             .bool(light_ink)
             .f32(area.w)
             .u32(self.navigation_pressed.map_or(3, |key| key as u32))
-            .u32(self.navigation_hover.map_or(3, |key| key as u32))
-            .finish();
+            .u32(self.navigation_hover.map_or(3, |key| key as u32));
+        for id in KEYS.map(PressKey::System) {
+            let radius = self.ripple_draw(id).map_or(0., |r| r.2);
+            key = key
+                .f32((self.press_scale(id) * 128.).round())
+                .f32(radius.round());
+        }
+        let key = key.finish();
         if !self.navigation_handle.select(key) {
             let mut s = Surface::new(area.w.ceil() as u32, area.h as u32);
             if buttons {
                 for (i, system_key) in KEYS.into_iter().enumerate() {
                     let cx = area.w * (i as f32 + 0.5) / 3.;
                     let cy = area.h / 2.;
-                    let pressed = self.navigation_pressed == Some(system_key);
-                    if pressed || self.navigation_hover == Some(system_key) {
+                    let id = PressKey::System(system_key);
+                    let scale = self.press_scale(id);
+                    let depth = ((1. - scale) * 5.).clamp(0., 1.);
+                    let hover = self.navigation_hover == Some(system_key);
+                    if depth > 0. || hover || self.ripple_draw(id).is_some() {
                         let width = 68_f32.min(area.w / 3.);
-                        s.fill_round_rect(
+                        let clip = round_rect_path(
                             cx - width / 2.,
                             cy - 22.,
                             width,
                             44.,
-                            22.,
-                            Theme::with_alpha(ink, if pressed { 0.25 } else { 0.13 }),
+                            22. - 6. * depth,
                         );
+                        let alpha = (0.22 * depth).max(if hover { 0.10 } else { 0. });
+                        s.fill_path(&clip, Theme::with_alpha(ink, alpha));
+                        self.draw_ripple(&mut s, id, &clip, ink);
                     }
-                    let size = if pressed { 8. } else { 9.5 };
+                    let size = 9.5 * scale;
                     match system_key {
                         SystemKey::Back => {
                             let mut p = PathBuilder::new();

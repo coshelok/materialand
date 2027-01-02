@@ -12,12 +12,15 @@ pub struct Notice {
     pub id: u32,
     pub local: bool,
     pub app: String,
+    pub time: String,
     pub summary: String,
     pub body: String,
     pub actions: Vec<(String, String)>,
     pub default_action: bool,
     pub resident: bool,
     pub group_size: usize,
+    /// Zero for the newest message in a group and for ungrouped messages.
+    pub group_index: usize,
     pub collapsed: bool,
     pub generation: u64,
     pub action_offset: usize,
@@ -42,7 +45,7 @@ pub(super) struct Store {
 impl Notice {
     // Keep shell notices separate from clients with the same display name.
     // None is reserved for the shell, including when a client supplies no name.
-    fn group(&self) -> Option<&str> {
+    pub(crate) fn group(&self) -> Option<&str> {
         if self.local {
             None
         } else if self.desktop.is_empty() {
@@ -99,8 +102,12 @@ impl Store {
             first.group_size = group.len();
             first.collapsed = self.folded.contains(&first.group().map(str::to_owned));
             if !first.collapsed {
-                view.items
-                    .extend(group[1..].iter().rev().map(|n| (*n).clone()));
+                for (i, &notice) in group.iter().enumerate().skip(1).rev() {
+                    let mut child = notice.clone();
+                    child.group_size = group.len();
+                    child.group_index = i;
+                    view.items.push(child);
+                }
             }
             view.items.push(first);
         }
@@ -178,6 +185,7 @@ impl Store {
                 .collect()
         };
         notice.id = id;
+        notice.time = crate::app::clock::LocalTime::now().text();
         notice.app = text(notice.app, 256);
         notice.desktop = text(notice.desktop, 256);
         notice.summary = text(notice.summary, 512);
@@ -366,11 +374,21 @@ mod action_tests {
         }
         let v = s.snapshot();
         assert_eq!(v.items.iter().map(|n| n.id).collect::<Vec<_>>(), [2, 1, 3]);
+        assert_eq!(
+            v.items.iter().map(|n| n.group_index).collect::<Vec<_>>(),
+            [0, 1, 0]
+        );
+        assert!(v
+            .items
+            .iter()
+            .all(|n| n.time.len() == 5 && n.time.as_bytes()[2] == b':'));
         assert_eq!(v.items[2].group_size, 2);
         s.toggle_group(3);
         assert_eq!(s.snapshot().items.len(), 2);
         assert_eq!(s.view.items.len(), 3);
         s.close(3, 2);
         assert_eq!(s.snapshot().items[0].id, 1);
+        assert_eq!(s.snapshot().items[0].group_index, 0);
+        assert_eq!(s.snapshot().items[0].time, v.items[1].time);
     }
 }

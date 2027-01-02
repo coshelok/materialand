@@ -263,6 +263,48 @@ impl Shell {
     }
 }
 
+/// Keep keyboard navigation in the editor and live controls identical.
+pub(crate) fn shade_focus(
+    sym: smithay::input::keyboard::Keysym,
+    shift: bool,
+    current: Option<usize>,
+    count: usize,
+    tile: impl Fn(usize) -> RectF,
+) -> Option<usize> {
+    use smithay::input::keyboard::Keysym;
+    let next = match sym {
+        Keysym::Tab | Keysym::ISO_Left_Tab if shift || sym == Keysym::ISO_Left_Tab => {
+            (current.unwrap_or(0) + count - 1) % count
+        }
+        Keysym::Tab => current.map_or(0, |i| (i + 1) % count),
+        Keysym::Home => 0,
+        Keysym::End => count - 1,
+        Keysym::Left | Keysym::Right | Keysym::Up | Keysym::Down => {
+            let from = tile(current.unwrap_or(0));
+            let score = |i| {
+                let to = tile(i);
+                let dx = to.x - from.x + (to.w - from.w) / 2.;
+                let dy = to.y - from.y;
+                match sym {
+                    Keysym::Left if dy == 0. && dx < 0. => Some(-dx),
+                    Keysym::Right if dy == 0. && dx > 0. => Some(dx),
+                    Keysym::Down if dy > 0. => Some(dy + dx.abs() * 0.25),
+                    Keysym::Up if dy < 0. => Some(-dy + dx.abs() * 0.25),
+                    _ => None,
+                }
+            };
+            current.map_or(0, |i| {
+                (0..count)
+                    .filter_map(|j| score(j).map(|s| (j, s)))
+                    .min_by(|a, b| a.1.total_cmp(&b.1))
+                    .map_or(i, |(j, _)| j)
+            })
+        }
+        _ => return None,
+    };
+    Some(next)
+}
+
 pub fn shade_page_button(w: f32, h: f32) -> RectF {
     let rect = quick_settings_rect(w, h);
     if android_mode() {

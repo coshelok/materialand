@@ -269,6 +269,7 @@ impl Shell {
             });
             let press = PressKey::Dock(i);
             let diameter = at.w / d.icon_size * extent * self.press_scale(press);
+            let index = frame.pieces.len();
             put(
                 &mut frame,
                 art,
@@ -276,6 +277,16 @@ impl Shell {
                 centered(cx, cy, diameter),
                 1.,
             );
+            if frame.pieces.len() > index {
+                if let Some(value) = item
+                    .application()
+                    .and_then(|app| self.notice_dots.scale(app))
+                {
+                    let icon = centered(extent / 2., extent / 2., d.icon_size);
+                    self.notice_dots
+                        .append(&mut frame.pieces, index, icon, value, theme);
+                }
+            }
             if running {
                 let w = if active {
                     d.indicator_active_width

@@ -1056,8 +1056,11 @@ fn app_menu_restores_the_selected_window_and_never_redirects_a_stale_row() {
     };
     h.state.show_app_menu(app.clone(), anchor);
     let menu = h.state.shell.app_menu.as_ref().unwrap();
+    let crate::shell::MenuTarget::Shortcut { windows, .. } = &menu.target else {
+        panic!("expected a shortcut menu")
+    };
     assert_eq!(
-        menu.windows,
+        windows.as_slice(),
         [
             (second.clone(), "Second".into()),
             (first.clone(), "First".into())

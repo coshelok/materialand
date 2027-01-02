@@ -279,9 +279,30 @@ pub(in crate::shell) fn quick_setting_positions(
     }
 }
 
-/// Pack in reading order. A full control consumes two half-cells. The
-/// fixed Style action closes the last row, including when tools are hidden.
-/// Only eight entries are possible because validation rejects duplicates.
+/// Row, column and span in half-cells. Both the shade and its in-place
+/// editor place Style after the last visible action.
+pub(in crate::shell) fn pack_tiles<'a>(
+    tiles: &'a [QuickAction],
+    compact: &'a [QuickAction],
+    columns: usize,
+) -> impl Iterator<Item = (usize, usize, usize)> + Clone + 'a {
+    let (mut row, mut col) = (0, 0);
+    (0..=tiles.len()).map(move |i| {
+        let span = if tiles.get(i).is_none_or(|action| compact.contains(action)) {
+            1
+        } else {
+            2
+        };
+        if col + span > columns {
+            row += 1;
+            col = 0;
+        }
+        let slot = (row, col, span);
+        col += span;
+        slot
+    })
+}
+
 pub(in crate::shell) fn android_tile_slots(rect: RectF) -> [RectF; 8] {
     let d = config::design();
     let q = &d.quick_settings;
@@ -292,22 +313,17 @@ pub(in crate::shell) fn android_tile_slots(rect: RectF) -> [RectF; 8] {
     let cell = ((rect.w - 2. * padding + gap) / columns as f32 - gap).max(1.);
     let mut slots = [rect; 8];
     let mut has_tool = [false; 8];
-    let (mut row, mut col) = (0, 0);
-    for (i, slot) in slots.iter_mut().enumerate().take(a.tiles.len() + 1) {
-        let compact = a
-            .tiles
-            .get(i)
-            .is_none_or(|action| a.compact_tiles.contains(action));
-        let span = if compact { 1 } else { 2 };
-        if col + span > columns {
-            row += 1;
-            col = 0;
-        }
-        has_tool[row] |= compact;
+    let mut row = 0;
+    for (slot, (line, col, span)) in
+        slots
+            .iter_mut()
+            .zip(pack_tiles(&a.tiles, &a.compact_tiles, columns))
+    {
+        row = line;
+        has_tool[row] |= span == 1;
         slot.x = rect.x + padding + col as f32 * (cell + gap);
         slot.w = span as f32 * (cell + gap) - gap;
         slot.y = row as f32;
-        col += span;
     }
     let rows = row + 1;
     let top = quick_tiles_top();
@@ -531,6 +547,17 @@ pub fn shade_scroll_max(w: f32, h: f32, inset: f32) -> f32 {
         shade_style_button(card).bottom()
     };
     (end + inset + config::design().quick_settings.padding - card.bottom()).max(0.0)
+}
+/// A custom set with only one or two rows should not leave a large empty
+/// slab beneath Style. Keep the full viewport for editing and detail pages.
+pub(in crate::shell) fn controls_face(panel: RectF) -> RectF {
+    let padding = config::design().quick_settings.padding;
+    let h = (shade_style_button(panel).bottom() - panel.y + padding).round();
+    if panel.h - h > sheet_radius() {
+        RectF { h, ..panel }
+    } else {
+        panel
+    }
 }
 pub fn shade_header_hit(w: f32, h: f32, pos: Point<f64, Logical>) -> Option<TopAction> {
     let r = quick_settings_rect(w, h);

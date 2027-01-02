@@ -35,6 +35,52 @@ const DEFAULTS: Appearance = Appearance {
 };
 
 #[test]
+fn android_tile_editor_preserves_unrelated_preferences_and_validates_both_lists() {
+    use crate::config::QuickAction::*;
+    let fixture = Fixture::new();
+    fs::create_dir_all(&fixture.0).unwrap();
+    let path = fixture.0.join("config.toml");
+    fs::write(
+        &path,
+        "[android]\ntiles = ['wifi'] # mine\ntile_columns = 1\n[motion]\npreset = 'legacy'\n",
+    )
+    .unwrap();
+    let store = fixture.store();
+    let mut writer = AppearanceWriter::new(store.clone());
+    writer
+        .request(AppearanceEdits {
+            tiles: Some(vec![Quiet, Wifi]),
+            compact_tiles: Some(vec![NightLight]),
+            ..Default::default()
+        })
+        .unwrap();
+    writer
+        .request(AppearanceEdits {
+            show_timer: Some(false),
+            ..Default::default()
+        })
+        .unwrap();
+    drop(writer);
+    let contents = fs::read_to_string(&path).unwrap();
+    assert!(contents.contains("# mine"));
+    assert!(contents.contains("preset = 'legacy'"));
+    let saved =
+        parse_document(&load_document(&path, DEFAULT_CONFIG.parse().unwrap()).unwrap()).unwrap();
+    assert_eq!(saved.android.tiles, [Quiet, Wifi]);
+    assert_eq!(saved.android.compact_tiles, [NightLight]);
+    assert_eq!(saved.android.tile_columns, 1);
+    assert!(!saved.android.show_timer);
+    assert!(store
+        .save(AppearanceEdits {
+            tiles: Some(vec![DarkMode]),
+            compact_tiles: Some(vec![Wifi]),
+            ..Default::default()
+        })
+        .is_err());
+    assert_eq!(fs::read_to_string(path).unwrap(), contents);
+}
+
+#[test]
 fn every_mode_and_palette_survives_restart_and_replaces_previous_choices() {
     let fixture = Fixture::new();
     assert_eq!(fixture.store().load(DEFAULTS).unwrap(), DEFAULTS);

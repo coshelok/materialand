@@ -982,6 +982,36 @@ fn launcher_filter_reuses_results_until_query_changes() {
 }
 
 #[test]
+fn android_settings_search_uses_local_and_english_page_names_from_the_first_key() {
+    if !config::android_test() {
+        return;
+    }
+    let mut next = (*config::design()).clone();
+    next.android.language = "ru".into();
+    config::install_design(next);
+    let mut shell = Shell::new_pending_icons(vec![], ThemeSpec::default());
+    for (q, name) in [
+        ("m", "motion"),
+        ("А", "motion"),
+        ("анимации", "motion"),
+        ("taskbar", "taskbar"),
+        ("панель зад", "taskbar"),
+        ("рабочий стол", "desktop"),
+        ("экран и приложения", "desktop"),
+    ] {
+        shell.clear_launcher_query();
+        shell.set_scope(Scope::Settings);
+        for ch in q.chars() {
+            shell.launcher_push(ch);
+        }
+        let SearchItem::Setting(index) = shell.search_results()[0] else {
+            panic!()
+        };
+        assert_eq!(crate::app::settings::TARGETS[index].0, name, "{q}");
+    }
+}
+
+#[test]
 fn launcher_search_ranks_apps_and_settings_and_resets_keyboard_selection() {
     let mut shell = Shell::new(
         vec![app("Sound recorder"), app("Music")],

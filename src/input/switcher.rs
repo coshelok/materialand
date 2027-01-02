@@ -116,15 +116,29 @@ pub(super) fn commit(state: &mut State) {
     }
 }
 
-pub(super) fn key(state: &mut State, mods: &ModifiersState, sym: Keysym, raw: Keysym) -> bool {
+pub(super) fn key(
+    state: &mut State,
+    mods: &ModifiersState,
+    sym: Keysym,
+    raw: Keysym,
+    code: smithay::input::keyboard::Keycode,
+) -> bool {
+    use smithay::input::keyboard::Keycode;
+    // XKB's Alt+Shift group toggle may consume Shift and report a group
+    // switching keysym instead of Shift_L/R. The physical Shift keys still
+    // determine the direction of the compositor's Alt+Tab chord.
+    let shift_key = |key| key == Keycode::from(50u32) || key == Keycode::from(62u32);
+    let reverse = mods.shift || state.keyboard.pressed_keys().iter().copied().any(shift_key);
     let tab = matches!(raw, Keysym::Tab | Keysym::ISO_Left_Tab);
     if state.switcher.is_none() {
-        return tab && mods.alt && !mods.ctrl && !mods.logo && begin(state, mods.shift);
+        return tab && mods.alt && !mods.ctrl && !mods.logo && begin(state, reverse);
     }
-    if matches!(
-        sym,
-        Keysym::Shift_L | Keysym::Shift_R | Keysym::Alt_L | Keysym::Alt_R
-    ) {
+    if shift_key(code)
+        || matches!(
+            sym,
+            Keysym::Shift_L | Keysym::Shift_R | Keysym::Alt_L | Keysym::Alt_R
+        )
+    {
         // Preserve the modifier stream already delivered to the active client.
         return false;
     }
@@ -134,7 +148,7 @@ pub(super) fn key(state: &mut State, mods: &ModifiersState, sym: Keysym, raw: Ke
         Keysym::Return | Keysym::KP_Enter => commit(state),
         Keysym::Left | Keysym::Up => switcher.step(true),
         Keysym::Right | Keysym::Down => switcher.step(false),
-        _ if tab => switcher.step(mods.shift),
+        _ if tab => switcher.step(reverse),
         _ => {}
     }
     true

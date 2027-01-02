@@ -44,15 +44,29 @@ impl CompositorHandler for State {
                 self.commit_mode_placement(&window);
                 if !self.window_props(&window).minimized {
                     if self.windows.space.element_location(&window).is_none() {
-                        self.overview.close(self.shell.reduce_motion);
                         self.shell.dock_items.take();
                         let location = self
                             .initial_tablet_location(&window)
                             .unwrap_or_else(|| self.next_location());
+                        let app_id = self.window_meta(&window).app_id;
+                        if self.shell.take_background_launch(&app_id) {
+                            // Home or Back won the race with a cold startup.
+                            // Keep the task restorable without mapping, focusing
+                            // or animating an unseen window for a single frame.
+                            self.props_mut(&window).minimized_location = Some(location);
+                            self.windows.recent.retain(|w| w != &window);
+                            let recent = &mut self.windows.recent;
+                            let i = recent
+                                .len()
+                                .saturating_sub(usize::from(self.windows.focused.is_some()));
+                            recent.insert(i, window.clone());
+                            self.minimize_window(&window);
+                            return;
+                        }
+                        self.overview.close(self.shell.reduce_motion);
                         self.windows
                             .space
                             .map_element(window.clone(), location, false);
-                        let app_id = self.window_meta(&window).app_id;
                         self.shell.on_window_mapped(&window, &app_id);
                         let serial = self.next_serial();
                         self.focus_window(Some(window.clone()), serial);

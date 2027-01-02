@@ -186,6 +186,14 @@ impl Shell {
             if tile.bottom() <= viewport.y {
                 continue;
             }
+            let reveal = if android_mode() && p < 1. {
+                layout.row_reveal(tile, p)
+            } else {
+                1.
+            };
+            if reveal <= 0.001 {
+                continue;
+            }
             // Feedback replaces one tile before the common crop and reveal.
             // Drawing over the sheet a second time used to restore the full
             // size and opacity of whichever row was pressed mid-gesture.
@@ -207,10 +215,6 @@ impl Shell {
                 if android_mode() && p < 1. {
                     // Scale cached rows inside their own hit boxes. No raster
                     // work on a drag, and no separate timeline on reversal.
-                    let reveal = layout.row_reveal(tile, p);
-                    if reveal <= 0.001 {
-                        continue;
-                    }
                     alpha *= reveal;
                     let size = layer.size.as_mut().unwrap();
                     let shrink = layout.row_shrink(reveal);
@@ -221,7 +225,27 @@ impl Shell {
                     layer.loc.x += f64::from(dx);
                     layer.loc.y += f64::from(dy * 2);
                 }
+                let index = pieces.len();
                 pieces.push((layer, alpha));
+                if let SearchItem::App(i) = filtered[slot] {
+                    if let Some(value) = self.notice_dots.scale(&self.apps[i]) {
+                        let icon = row.icon(RectF {
+                            x: 0.,
+                            y: 0.,
+                            ..tile
+                        });
+                        let k = self.press_scale(PressKey::Launcher(slot));
+                        let pad = (1. - k) * icon.w / 2.;
+                        let icon = RectF {
+                            x: icon.x + pad,
+                            y: icon.y + pad,
+                            w: icon.w * k,
+                            h: icon.h * k,
+                        };
+                        self.notice_dots
+                            .append(&mut pieces, index, icon, value, theme);
+                    }
+                }
             }
         }
         let max = layout.scroll_max(filtered.len());
@@ -282,6 +306,9 @@ impl Shell {
             {
                 pieces.push((bubble, alpha * content_alpha));
             }
+        }
+        if android_mode() && design.launcher.fullscreen {
+            pieces.extend(self.drawer_navigation_fade(theme, card, p));
         }
         let compact_android = android_mode() && !design.launcher.fullscreen;
         if compact_android || (!android_mode() && tablet_mode() && design.launcher.fullscreen) {

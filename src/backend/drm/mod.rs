@@ -60,11 +60,6 @@ use smithay::{
 
 use crate::{desktop::State, graphics::scene as ui, input};
 
-/// While nothing is happening the loop still wakes once a second: the top-bar
-/// clock only repaints when the displayed minute changes, so this costs one
-/// timer wake-up per second and keeps the clock correct when idle.
-const IDLE_TICK: Duration = Duration::from_secs(1);
-
 /// Concrete types of the DRM output stack. `DrmDeviceFd` is the cloneable
 /// device fd handed out by libseat (cloning shares the same fd, which keeps a
 /// single DRM master for both KMS and GBM); `()` is the per-frame user data (a

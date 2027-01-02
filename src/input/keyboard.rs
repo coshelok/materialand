@@ -100,6 +100,15 @@ pub(super) fn on_key(
         state.swallowed_keys.insert(code);
         return FilterResult::Intercept(());
     }
+    if state.shell.editing_tiles() {
+        if state.swallowed_keys.insert(code) {
+            if let Some(edits) = state.shell.tile_editor_key(sym, mods.shift, mods.ctrl) {
+                state.apply_tile_edits(edits);
+            }
+            state.shell.consume_menu_release |= state.swallowed_buttons.contains(&BTN_LEFT);
+        }
+        return FilterResult::Intercept(());
+    }
     if state.shell.editing_widgets() {
         state.shell.widget_key(sym, mods.shift);
         state.swallowed_keys.insert(code);
@@ -129,7 +138,7 @@ pub(super) fn on_key(
         return FilterResult::Intercept(());
     }
     let raw = handle.raw_latin_sym_or_raw_current_sym().unwrap_or(sym);
-    if super::switcher::key(state, mods, sym, raw) {
+    if super::switcher::key(state, mods, sym, raw, code) {
         state.swallowed_keys.insert(code);
         return FilterResult::Intercept(());
     }
@@ -165,6 +174,7 @@ pub(super) fn on_key(
         state.swallowed_keys.insert(code);
         return FilterResult::Intercept(());
     }
+    state.shell.dismiss_starting();
     if state.shell.power_open && shell::android_mode() {
         let fresh = state.swallowed_keys.insert(code);
         if state.shell.press_power.is_none() && !mods.ctrl && !mods.logo && !mods.alt {
@@ -187,6 +197,17 @@ pub(super) fn on_key(
     if state.overview.open && state.shell.app_menu.is_none() {
         state.swallowed_keys.insert(code);
         match sym {
+            Keysym::Menu | Keysym::F10
+                if shell::android_mode() && (sym == Keysym::Menu || mods.shift) =>
+            {
+                state.overview_action(crate::desktop::overview::OverviewHit {
+                    index: state.overview.selected,
+                    action: crate::desktop::overview::OverviewAction::Options,
+                });
+                if let Some(menu) = &mut state.shell.app_menu {
+                    menu.highlight = true;
+                }
+            }
             Keysym::Left | Keysym::Right | Keysym::Up | Keysym::Down => {
                 let grid = crate::desktop::overview::Overview::grid_layout(
                     state.display.size.w as f32,
@@ -194,6 +215,10 @@ pub(super) fn on_key(
                 );
                 let step = if grid && matches!(sym, Keysym::Left | Keysym::Right) {
                     config::design().overview.grid_rows as i32
+                } else if matches!(sym, Keysym::Up | Keysym::Down) {
+                    state
+                        .overview
+                        .vertical_step(state.display.size.w as f32, state.display.size.h as f32)
                 } else {
                     1
                 };
@@ -231,9 +256,14 @@ pub(super) fn on_key(
         let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
         let selected = menu.selected;
         match sym {
-            Keysym::Return | Keysym::KP_Enter => super::app_menu::activate(state, selected),
+            Keysym::Return | Keysym::KP_Enter if menu.highlight => {
+                super::app_menu::activate(state, selected);
+            }
+            Keysym::Return | Keysym::KP_Enter => menu.highlight = true,
             Keysym::Up => menu.navigate(-1, w, h),
             Keysym::Down => menu.navigate(1, w, h),
+            Keysym::Left => menu.cycle_wallpapers(-1, w, h),
+            Keysym::Right => menu.cycle_wallpapers(1, w, h),
             Keysym::Home => menu.navigate(isize::MIN, w, h),
             Keysym::End => menu.navigate(isize::MAX, w, h),
             _ => {}
@@ -253,12 +283,19 @@ pub(super) fn on_key(
             Keysym::Tab | Keysym::ISO_Left_Tab => state.shell.cycle_scope(mods.shift),
             Keysym::Menu | Keysym::F10 if sym == Keysym::Menu || mods.shift => {
                 let slot = state.shell.selected_result(w, h);
-                if let Some(app) = state.shell.result_app(slot).cloned() {
+                if state.shell.result_app(slot).is_some() {
                     state.shell.select_result(w, h, 0);
                     let rect = layout.rect(slot, state.shell.launcher_scroll());
                     let x = rect.x + rect.w / 2.;
                     let y = rect.y.clamp(layout.viewport.y, layout.viewport.bottom());
-                    state.show_app_menu(app, (f64::from(x), f64::from(y)).into());
+                    super::app_menu::open(
+                        state,
+                        super::target::Control::Launcher(LauncherHit::Tile(slot)),
+                        (f64::from(x), f64::from(y)).into(),
+                    );
+                    if let Some(menu) = &mut state.shell.app_menu {
+                        menu.highlight = true;
+                    }
                 }
             }
             Keysym::BackSpace => state.shell.launcher_backspace(mods.ctrl),
@@ -356,6 +393,21 @@ pub(super) fn on_key(
         && state.shell.quick_settings_progress() < 0.001
         && !state.overview.visible()
     {
+        if sym == Keysym::Menu || sym == Keysym::F10 && mods.shift {
+            if let super::target::Target::Shell(
+                control @ super::target::Control::Home(shell::HomeHit::App(_)),
+            ) = super::target::target(state, state.cursor)
+            {
+                super::app_menu::open(state, control, state.cursor);
+            } else {
+                state.shell.open_home_menu(state.cursor);
+            }
+            if let Some(menu) = &mut state.shell.app_menu {
+                menu.highlight = true;
+            }
+            state.swallowed_keys.insert(code);
+            return FilterResult::Intercept(());
+        }
         if let Some(c) = char::from_u32(smithay::input::keyboard::xkb::keysym_to_utf32(sym))
             .filter(|c| !c.is_control() && !c.is_whitespace())
         {
@@ -383,6 +435,10 @@ fn shade_key(state: &mut State, sym: Keysym, shift: bool, fresh: bool) {
         return;
     }
     use shell::ShadeTile;
+    if sym == Keysym::F2 && fresh {
+        state.shell.open_tile_editor(w, h);
+        return;
+    }
     let d = config::design();
     let actions = &d.android.tiles;
     let count = actions.len() + 1;
@@ -419,34 +475,12 @@ fn shade_key(state: &mut State, sym: Keysym, shift: bool, fresh: bool) {
             }
             return;
         }
-        Keysym::Tab | Keysym::ISO_Left_Tab if shift || sym == Keysym::ISO_Left_Tab => {
-            (current.unwrap_or(0) + count - 1) % count
-        }
-        Keysym::Tab => current.map_or(0, |i| (i + 1) % count),
-        Keysym::Home => 0,
-        Keysym::End => count - 1,
-        Keysym::Left | Keysym::Right | Keysym::Up | Keysym::Down => {
-            let from = tile(current.unwrap_or(0));
-            let score = |i| {
-                let to = tile(i);
-                let dx = to.x - from.x + (to.w - from.w) / 2.;
-                let dy = to.y - from.y;
-                match sym {
-                    Keysym::Left if dy == 0. && dx < 0. => Some(-dx),
-                    Keysym::Right if dy == 0. && dx > 0. => Some(dx),
-                    Keysym::Down if dy > 0. => Some(dy + dx.abs() * 0.25),
-                    Keysym::Up if dy < 0. => Some(-dy + dx.abs() * 0.25),
-                    _ => None,
-                }
+        _ => {
+            let Some(i) = shell::shade_focus(sym, shift, current, count, tile) else {
+                return;
             };
-            current.map_or(0, |i| {
-                (0..count)
-                    .filter_map(|j| score(j).map(|s| (j, s)))
-                    .min_by(|a, b| a.1.total_cmp(&b.1))
-                    .map_or(i, |(j, _)| j)
-            })
+            i
         }
-        _ => return,
     };
     state.shell.focus_tile = Some(at(next));
     let r = tile(next);

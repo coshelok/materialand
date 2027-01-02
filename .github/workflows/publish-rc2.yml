@@ -1,0 +1,28 @@
+name: Publish Materialand RC2
+on:
+  push:
+    branches:
+      - release/v0.11.0-rc2
+    paths:
+      - .github/workflows/publish-rc2.yml
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish the verified source snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          if gh release view v0.11.0-rc2 --repo "$GH_REPO" >/dev/null 2>&1; then
+            echo "Release already exists"
+            exit 0
+          fi
+          test "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)" = "0.11.0-rc2"
+          sed '/^---$/q' docs/RELEASE_NOTES.md | sed '$d' > /tmp/rc2-notes.md
+          printf '\n**Full changelog:** https://github.com/coshelok/materialand/compare/v0.11.0-rc1...v0.11.0-rc2\n' >> /tmp/rc2-notes.md
+          gh release create v0.11.0-rc2 --repo "$GH_REPO" --target "$GITHUB_SHA" --title "Materialand v0.11.0-rc2" --prerelease --notes-file /tmp/rc2-notes.md

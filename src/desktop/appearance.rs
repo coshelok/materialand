@@ -64,6 +64,19 @@ impl State {
         self.queue_appearance(changes);
     }
 
+    pub(crate) fn apply_tile_edits(&mut self, edits: config::AppearanceEdits) {
+        let mut next = (*config::design()).clone();
+        if let Some(tiles) = &edits.tiles {
+            next.android.tiles.clone_from(tiles);
+        }
+        if let Some(compact) = &edits.compact_tiles {
+            next.android.compact_tiles.clone_from(compact);
+        }
+        config::install_design(next);
+        self.shell.reset_shade_scroll();
+        self.queue_appearance(edits);
+    }
+
     fn queue_appearance(&mut self, edits: config::AppearanceEdits) {
         if let Err(error) = self.appearance_writer.request(edits) {
             tracing::warn!(%error, "could not save appearance");
@@ -95,7 +108,7 @@ impl State {
 
     pub fn toggle_theme(&mut self, _origin: Point<f64, Logical>) {
         if self.shell.using_system_palette {
-            crate::app::settings::open(self, false);
+            crate::app::settings::open(self);
             return;
         }
 

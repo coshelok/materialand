@@ -69,3 +69,8 @@ jobs:
       # only the real Wayland, D-Bus and EGL ignored tests.
       - name: Real Wayland clients, private D-Bus and offscreen EGL
         run: cargo test --all-targets --locked -- --ignored --skip write_ --skip measure_theme_input_preparation --test-threads=1
+      - name: Reverse Alt-Tab with a bilingual XKB layout
+        env:
+          MATERIALAND_XKB_LAYOUT: "us,ru"
+          MATERIALAND_XKB_OPTIONS: "grp:alt_shift_toggle"
+        run: cargo test --locked switcher_keeps_focus_until_alt_release_and_preserves_wire_key_pairs -- --ignored --test-threads=1

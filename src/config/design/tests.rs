@@ -619,6 +619,11 @@ fn generated_android_file_migrates_once_without_losing_customizations() {
 
 #[test]
 fn presets_preserve_explicit_coefficients_and_apply_speed_once() {
+    let android = profiles::fixture("[navigation]\nmode='android'");
+    let m = android.motion;
+    assert_eq!((m.spatial_stiffness, m.spatial_damping), (380., 0.8));
+    assert_eq!((m.responsive_stiffness, m.responsive_damping), (800., 0.6));
+    assert_eq!((m.effects_stiffness, m.effects_damping), (1600., 1.));
     for name in ["expressive", "standard", "smooth", "responsive", "legacy"] {
         let d=profiles::fixture(&format!("[motion]\npreset='{name}'\nspeed=1.5\nlarge_speed=2\nwindow_stiffness=300\nwindow_damping=0.9\n"));
         assert_eq!(d.motion.window_stiffness, 2700.);

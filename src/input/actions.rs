@@ -53,7 +53,7 @@ pub(super) fn activate_result(state: &mut State, slot: usize) {
             }
         }
         shell::SearchItem::Setting(i) => {
-            crate::app::settings::open_target(state, crate::app::settings::TARGETS[i].0)
+            super::home::open_settings_page(state, crate::app::settings::TARGETS[i].0, origin)
         }
     }
     close_launcher(state);
@@ -226,6 +226,24 @@ pub(crate) fn finish_compositor_press(state: &mut State, pos: Point<f64, Logical
         }
     }
 
+    if let Some(hit) = state.shell.press_style.take() {
+        use super::target::{target, Control, Target};
+        state.shell.press_end(PressKey::Style(hit.slot));
+        if matches!(target(state, pos), Target::Shell(Control::Style(released)) if released == hit)
+        {
+            if hit.choice == shell::StyleChoice::Widgets {
+                if state.windows.space.elements().next().is_some() {
+                    show_home(state);
+                }
+                state.shell.set_quick_settings_open(false);
+                state.shell.open_widget_editor(w, h);
+            } else {
+                state.edit_style(hit.choice);
+            }
+        }
+        return;
+    }
+
     if let Some(i) = state.shell.press_chip.take() {
         consumed = true;
         state.shell.press_end(PressKey::Chip(i));
@@ -361,7 +379,7 @@ pub(super) fn activate_power_button(state: &mut State, index: usize) {
     match index {
         shell::POWER_SETTINGS => {
             state.shell.set_power_open(false);
-            crate::app::settings::open_target(state, "power");
+            super::home::open_settings_page(state, "power", None);
         }
         shell::POWER_CANCEL => state.shell.set_power_open(false),
         shell::POWER_BACK => state.shell.set_power_confirmation(None),
@@ -397,7 +415,7 @@ fn launch_settings(state: &mut State, origin: shell::RectF) {
     if let Some(app) = shell::Shell::builtin_settings() {
         launch_or_focus(state, &app, Some(origin));
     } else {
-        crate::app::settings::open(state, false);
+        crate::app::settings::open(state);
     }
 }
 
@@ -446,7 +464,7 @@ pub(super) fn perform_quick_action(state: &mut State, action: QuickAction) {
                     .map_rect(button);
                 launch_settings(state, origin);
             } else {
-                crate::app::settings::open(state, false);
+                crate::app::settings::open(state);
             }
             state.shell.set_quick_settings_open(false);
         }

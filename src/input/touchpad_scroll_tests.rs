@@ -237,6 +237,24 @@ fn android_home_page_pointer_geometry_is_held_reversible_and_cancellable() {
 }
 
 #[test]
+fn android_home_page_one_motion_flick_keeps_the_press_and_expires_on_hold() {
+    if !config::android_test() {
+        return;
+    }
+    for (time, page) in [(56, 1), (156, 0)] {
+        let (_display, mut s) = workspace();
+        on_pointer_motion(&mut s, (1300., 501.).into(), 0);
+        pointer_button(&mut s, BTN_LEFT, true, 1);
+        on_pointer_motion(&mut s, (1050., 501.).into(), 39);
+        on_pointer_motion(&mut s, (1050., 501.).into(), time);
+        pointer_button(&mut s, BTN_LEFT, false, time);
+        assert_eq!(s.shell.home_page(), page);
+        s.shell.tick(1.);
+        assert_eq!(s.shell.home_page_position(), page as f32);
+    }
+}
+
+#[test]
 fn android_home_page_finger_ignores_stale_velocity_cross_axis_stop_and_other_devices() {
     if !config::android_test() {
         return;

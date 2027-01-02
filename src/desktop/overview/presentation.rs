@@ -181,6 +181,11 @@ impl State {
             );
         }
         order.reverse();
+        if shell::android_mode() && items.iter().any(|i| i.motion.offset() != 0.) {
+            // A card from the second row has to fly over the first row.
+            // Reuse the same order for input and for a mid-swipe Home exit.
+            order.sort_by_key(|&i| items[i].motion.offset() != 0.);
+        }
         order
     }
 
@@ -280,7 +285,18 @@ impl State {
             // The live surface is painted over its own chrome. A covered
             // footer cannot intercept a click through the moving client.
             let action = if pose.alpha > 0.01 && pose.covers(p, |_| false) {
-                Some(OverviewAction::Select)
+                Some(
+                    if android
+                        && overview.pending_split.is_none()
+                        && crate::motion::smooth_opacity(overview.progress()) >= 0.5
+                        && Carousel::badge(pose.visible_rect())
+                            .is_some_and(|r| r.contains_rounded(p, r.h / 2.))
+                    {
+                        OverviewAction::Options
+                    } else {
+                        OverviewAction::Select
+                    },
+                )
             } else if !android {
                 chrome_hit(self.overview_chrome_pose(w, h, index), p)
             } else {

@@ -3,8 +3,12 @@
 //! scrollable. The alphabet is computed once for each catalog snapshot.
 use super::*;
 
+const GRID_READY: usize = usize::MAX;
+
 #[derive(Default)]
 pub(in crate::shell) struct Drawer {
+    // None until the catalog worker has delivered the real icon set.
+    pub(in crate::shell) prepared: Option<(u64, usize)>,
     background: LayerCache,
     header: LayerCache,
     query: LayerCache,
@@ -13,6 +17,7 @@ pub(in crate::shell) struct Drawer {
     rail: LayerCache,
     bubble: LayerCache,
     header_edge: LayerCache,
+    nav_fade: LayerCache,
 }
 
 pub(crate) fn drawer_buttons(w: f32, h: f32) -> impl Iterator<Item = (LauncherHit, RectF)> {
@@ -61,6 +66,81 @@ fn store(layer: &mut LayerCache, key: u64, surface: Surface) {
 }
 
 impl Shell {
+    /// Keep moving rows out of the three-button bar and gesture handle.
+    /// Stretch a single column of color across the sheet on the GPU.
+    pub(in crate::shell) fn drawer_navigation_fade(
+        &mut self,
+        theme: &Theme,
+        card: RectF,
+        progress: f32,
+    ) -> Option<(LayerFrame, f32)> {
+        let height = card.h.min(if button_navigation() { 96. } else { 48. });
+        let distance = progress * card.h;
+        if distance < height || progress >= 1. {
+            return None;
+        }
+        let key = theme.cache_key();
+        if !self.drawer.nav_fade.select(key) {
+            let mut s = Surface::new(1, 96);
+            let c = theme.surface_container_low;
+            s.vertical_gradient(0., 0., 1., 56., Theme::with_alpha(c, 0.), c);
+            s.fill_round_rect(0., 56., 1., 40., 0., c);
+            store(&mut self.drawer.nav_fade, key, s);
+        }
+        let bounds = RectF {
+            y: card.bottom() - height,
+            h: height,
+            ..card
+        };
+        let opacity = crate::motion::smooth_opacity((distance - height) / 32.)
+            * crate::motion::smooth_opacity((card.h - distance) / height.max(1.));
+        Some((piece(&self.drawer.nav_fade, bounds).0, opacity * 0.96))
+    }
+
+    /// Prepare just the initially visible cells, yielding between small
+    /// batches. There is no view change, upload or frame request here.
+    pub(crate) fn prepare_app_grid(
+        &mut self,
+        fonts: &mut Fonts,
+        theme: &Theme,
+        w: f32,
+        h: f32,
+        budget: std::time::Duration,
+    ) -> bool {
+        let Some((previous, cursor)) = self.drawer.prepared else {
+            return false;
+        };
+        if !android_mode()
+            || !self.home_active
+            || !self.grid_visible()
+            || self.launcher_open
+            || self.quick_settings_open
+            || self.editing_widgets()
+        {
+            return false;
+        }
+        let key = KeyHash::new().u64(theme.cache_key()).f32(w).f32(h).finish();
+        if previous == key && cursor == GRID_READY {
+            return false;
+        }
+        let layout = self.result_layout(w, h);
+        let results = self.search_results();
+        let end = layout.visible(0., results.len()).end;
+        let mut next = if previous == key { cursor } else { 0 };
+        let start = std::time::Instant::now();
+        while next < end {
+            if let SearchItem::App(i) = results[next] {
+                self.app_tile(fonts, theme, &self.apps[i].clone(), 1., false, false);
+            }
+            next += 1;
+            if start.elapsed() >= budget {
+                break;
+            }
+        }
+        self.drawer.prepared = Some((key, if next < end { next } else { GRID_READY }));
+        next < end
+    }
+
     fn alphabet(&self) -> &[(char, usize)] {
         self.drawer.alphabet.get_or_init(|| {
             let mut letters = Vec::new();
@@ -405,6 +485,42 @@ mod tests {
         .collect()
     }
     #[test]
+    fn android_idle_work_is_incremental_and_stops_at_the_first_viewport() {
+        if !config::android_test() {
+            return;
+        }
+        let spec = ThemeSpec::default();
+        let mut shell = Shell::new_pending_icons(apps(), spec);
+        let mut fonts = Fonts::load().unwrap();
+        let mut prepare = |shell: &mut Shell, t: &Theme| {
+            shell.prepare_app_grid(&mut fonts, t, 1920., 1080., std::time::Duration::ZERO)
+        };
+        let t = spec.light();
+        assert!(!prepare(&mut shell, &t));
+        assert!(shell.app_tiles.is_empty());
+        shell.set_app_icons(Default::default());
+        let visible = shell
+            .result_layout(1920., 1080.)
+            .visible(0., shell.apps.len())
+            .end;
+        assert!(prepare(&mut shell, &t));
+        assert_eq!(shell.app_tiles.len(), 1);
+        shell.launcher_open = true;
+        assert!(!prepare(&mut shell, &t));
+        assert_eq!(shell.app_tiles.len(), 1);
+        shell.launcher_open = false;
+        for i in 2..=visible {
+            assert_eq!(prepare(&mut shell, &t), i < visible);
+            assert_eq!(shell.app_tiles.len(), i);
+        }
+        assert!(!prepare(&mut shell, &t));
+        assert!(prepare(&mut shell, &spec.dark()));
+        shell.set_app_icons(Default::default());
+        assert!(prepare(&mut shell, &spec.dark()));
+        assert_eq!(shell.app_tiles.len(), 1);
+    }
+
+    #[test]
     fn android_drawer_hides_known_alias_without_breaking_pins_or_index() {
         if !config::android_test() {
             return;
@@ -436,6 +552,20 @@ mod tests {
             shell.catalog_app(&packaged.identity()),
             Some(packaged.clone())
         );
+        assert_eq!(shell.pin_choices().count(), 3);
+        if !shell.is_pinned(&local) {
+            shell.toggle_pin(local.clone()).unwrap();
+        }
+        shell.toggle_pin(packaged.clone()).unwrap();
+        // Two saved choices must both remain individually removable.
+        assert_eq!(shell.pin_choices().count(), 4);
+        shell.toggle_pin(local.clone()).unwrap();
+        assert!(shell
+            .pin_choices()
+            .any(|(app, pin)| app == &packaged && pin));
+        assert!(!shell.pin_choices().any(|(app, _)| app == &local));
+        assert!(shell.pin_choices().any(|(app, _)| app == &other));
+        shell.toggle_pin(packaged.clone()).unwrap();
         shell.launcher_push('A');
         assert!(!shell.search_results().contains(&SearchItem::App(1)));
         shell.clear_launcher_query();

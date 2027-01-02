@@ -138,6 +138,7 @@ pub enum DecorHit {
 /// Identity of an interactive chrome control, used for press/ripple motion.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PressKey {
+    System(SystemKey),
     Search,
     Timer,
     Player,
@@ -146,6 +147,7 @@ pub enum PressKey {
     Dock(usize),
     Tile(usize),
     Chip(usize),
+    Style(usize),
     Launcher(usize),
     Power(usize),
 }
@@ -166,6 +168,7 @@ pub struct RoundedClip {
 }
 
 /// One draw-ready chrome layer: a cached texture plus where and how big it is.
+#[derive(Clone)]
 pub struct LayerFrame {
     /// Screen-space clip, shared by fixed headers and scrolling content.
     pub rounded: Option<RoundedClip>,

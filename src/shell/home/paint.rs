@@ -6,7 +6,7 @@ use crate::shell::placement::CardPlacement;
 /// The middle of a row leads its edges. A reversed pull retraces the same path.
 fn drawer_depth(progress: f32, sheet: RectF, x: f32, y: f32) -> f32 {
     let reach = ((sheet.bottom() - y) / sheet.h).clamp(0., 1.);
-    let edge = (2. * x / sheet.w - 1.).abs().min(1.);
+    let edge = (2. * (x - sheet.x) / sheet.w - 1.).abs().min(1.);
     let start = 0.20 * reach + 0.08 * edge;
     crate::motion::smooth_opacity((progress - start) / (0.20 + 0.52 * reach))
 }
@@ -63,25 +63,31 @@ impl Shell {
             let mut s = Surface::new(fixed.area.w.ceil() as u32, fixed.area.h.ceil() as u32);
             self.paint_home_widgets(&mut s, fonts, theme, fixed);
             if pages > 1 {
-                for (r, icon) in [
-                    (layout.previous, "chevron_left"),
-                    (layout.next, "chevron_right"),
-                ] {
-                    fonts.draw_icon_centered(
-                        &mut s,
-                        r.x - layout.area.x + r.w / 2.0,
-                        r.y - fixed.area.y + r.h / 2.0,
-                        icon,
-                        design.home.nav_icon_size,
-                        theme.on_surface_variant,
-                    );
+                if !android {
+                    for (r, icon) in [
+                        (layout.previous, "chevron_left"),
+                        (layout.next, "chevron_right"),
+                    ] {
+                        fonts.draw_icon_centered(
+                            &mut s,
+                            r.x - layout.area.x + r.w / 2.0,
+                            r.y - fixed.area.y + r.h / 2.0,
+                            icon,
+                            design.home.nav_icon_size,
+                            theme.on_surface_variant,
+                        );
+                    }
                 }
                 for i in 0..visible {
                     s.circle(
                         left - layout.area.x + i as f32 * gap,
                         dot_y - fixed.area.y,
                         design.home.page_dot_radius,
-                        theme.outline_variant,
+                        if android {
+                            Theme::with_alpha(theme.on_surface, 0.40)
+                        } else {
+                            theme.outline_variant
+                        },
                     );
                 }
             }
@@ -115,17 +121,35 @@ impl Shell {
             // mark must not invalidate the entire wallpaper-sized layer.
             let position = self.home.position.value().clamp(0., (pages - 1) as f32);
             let start = (position - (visible / 2) as f32).clamp(0., (pages - visible) as f32);
-            let x = left + (position - start) * gap;
+            let (leading, trailing) = if android {
+                self.page_arrows(&mut frame, layout, pages, theme, fonts);
+                pager::span(position - start, gap)
+            } else {
+                ((position - start) * gap, (position - start) * gap)
+            };
+            let x = left + leading;
             let radius = design
                 .home
                 .page_dot_radius
                 .min(design.home.nav_height * 0.5);
             let side = (radius * 2.).ceil().max(1.) as u32;
+            let width = side + (trailing - leading).round() as u32;
             let c = side as f32 * 0.5;
-            let key = KeyHash::new().u64(theme_key).f32(radius).finish();
+            let key = KeyHash::new()
+                .u64(theme_key)
+                .f32(radius)
+                .u32(width)
+                .finish();
             if !self.home.page_dot.select(key) {
-                let mut surface = Surface::new(side, side);
-                surface.circle(c, c, radius, theme.on_surface);
+                let mut surface = Surface::new(width, side);
+                surface.fill_round_rect(
+                    0.,
+                    0.,
+                    width as f32,
+                    side as f32,
+                    radius,
+                    theme.on_surface,
+                );
                 self.home.page_dot.store(CachedLayer {
                     key,
                     buffer: surface.to_memory_buffer(),
@@ -137,7 +161,7 @@ impl Shell {
                     buffer: self.home.page_dot.as_ref().unwrap().buffer.clone(),
                     source: None,
                     loc: (f64::from(x - c), f64::from(dot_y - c)).into(),
-                    size: Some((side as i32, side as i32).into()),
+                    size: Some((width as i32, side as i32).into()),
                     rounded: None,
                 },
                 1.,
@@ -209,6 +233,7 @@ impl Shell {
                 frame.pieces.push((layer, 1.));
             }
         }
+        let mut marked = Vec::new();
         for i in self.home_icon_order() {
             let app = self.home.apps[i].clone();
             let mut rect = self.home_tile_in(layout, &cells, i);
@@ -224,15 +249,62 @@ impl Shell {
             {
                 continue;
             }
+            let scale = self.press_scale(PressKey::Home(i));
+            let dot = self.notice_dots.scale(&app);
+            let local = RectF {
+                x: 0.,
+                y: 0.,
+                ..rect
+            };
+            let pressed = self.home.pressed == Some(HomeHit::App(i));
             let buffer = self.app_tile(
                 fonts,
                 theme,
                 &app,
-                self.press_scale(PressKey::Home(i)),
-                self.home.pressed == Some(HomeHit::App(i)),
+                if android { 1. } else { scale },
+                !android && pressed,
                 true,
             );
+            if android && (pressed || (1. - scale).abs() > 0.001) {
+                // Split one cached texture at the caption. The app squashes
+                // around its own center while the baseline stays stationary.
+                let split = rect.y + design.apps.label_y.min(rect.h);
+                let icon = RectF {
+                    h: (split - viewport.y).min(viewport.h),
+                    ..viewport
+                };
+                let label = RectF {
+                    y: split.max(viewport.y),
+                    h: viewport.bottom() - split.max(viewport.y),
+                    ..viewport
+                };
+                if let Some(mut layer) = LayerFrame::clipped(buffer.clone(), rect, icon, placement)
+                {
+                    let cx = rect.x + rect.w * 0.5;
+                    let cy = rect.y + design.apps.icon_center_y;
+                    let loc = &mut layer.loc;
+                    loc.x += (f64::from(cx) - loc.x) * f64::from(1. - scale);
+                    loc.y += (f64::from(cy) - loc.y) * f64::from(1. - scale);
+                    if let Some(size) = &mut layer.size {
+                        size.w = (size.w as f32 * scale).round().max(1.) as i32;
+                        size.h = (size.h as f32 * scale).round().max(1.) as i32;
+                    }
+                    if let Some(value) = dot {
+                        marked.push((frame.pieces.len(), app_icon_rect(local), value));
+                    }
+                    frame.pieces.push((layer, if pressed { 0.88 } else { 1. }));
+                }
+                if design.home.show_labels {
+                    if let Some(layer) = LayerFrame::clipped(buffer, rect, label, placement) {
+                        frame.pieces.push((layer, 1.));
+                    }
+                }
+                continue;
+            }
             if let Some(layer) = LayerFrame::clipped(buffer, rect, viewport, placement) {
+                if let Some(value) = dot {
+                    marked.push((frame.pieces.len(), app_icon_rect(local), value));
+                }
                 frame.pieces.push((layer, 1.0));
             }
         }
@@ -245,8 +317,15 @@ impl Shell {
         if android {
             self.append_search(&mut frame, fonts, theme, w, h);
         }
+        let add_dots = |mut frame: OverlayFrame| {
+            for (index, rect, scale) in marked {
+                self.notice_dots
+                    .append(&mut frame.pieces, index, rect, scale, theme);
+            }
+            frame
+        };
         if !tablet_mode() || (progress == 0. && visibility == 1.) {
-            return frame;
+            return add_dots(frame);
         }
         let sheet = launcher_card(w, h);
         let fade = crate::motion::smooth_opacity(progress);
@@ -295,6 +374,6 @@ impl Shell {
                 f64::from(((h / 2. - cy) * 0.04 - 24.) * depth + (size.h - scaled.h) as f32 / 2.);
             layer.size = Some(scaled);
         }
-        frame
+        add_dots(frame)
     }
 }

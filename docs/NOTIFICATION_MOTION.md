@@ -9,6 +9,8 @@ describes a small response from adjacent notifications during a drag.
 velocity, checks its direction, and gives return motion an initial velocity.
 [Compose spring guidance](https://developer.android.com/develop/ui/compose/animation/customize)
 explains why preserving velocity matters during a change of target.
+[Android notification design](https://developer.android.com/design/ui/mobile/guides/home-screen/notifications)
+informs the sender symbols, timestamps, group headers and launcher dots.
 These are references for interaction design. Pixel timing, haptics and physical
 input latency were not measured.
 
@@ -40,6 +42,35 @@ older than 100 ms and limits input to 4000 px/s. These are desktop choices.
   The gap and rounded corners are inactive. During shade entry the swipe is
   applied before splitting the cached layers into reveal bands.
 
+## Wide Android layout, 2027-01-02
+
+The right column floats above the blurred backdrop. An ordinary message
+uses a 132 px pitch, with 44 px more for actions. A group shares its
+sender header. Each subsequent message uses 36 px less. The summary and
+its timestamp stay together, and folding preserves the total count.
+Ordinary cards have an 8 px gap, reduced to 3 px inside a group.
+
+Dragging can take the whole card past the column edge. When the newest
+message leaves, the next child gains the header and stays in the same
+group position. The gap closes by the net difference in list height.
+Expansion, collapse and closing a card reuse visible row crops. Reversing
+a disclosure preserves spring velocity. Clear all dismisses visible rows
+from the bottom up when the column becomes empty. A new snapshot, a
+change in media or a resize cancels outdated crops. Replacements apply
+immediately.
+
+One status symbol per sender appears beside the clock, with a dot for
+overflow. Launcher dots follow application identities in Home, the taskbar
+and All apps. Quiet mode suppresses the marks and keeps the messages.
+Reduce motion snaps the decoration and disclosure springs.
+
+In the 1920 × 1080 nested session, a private D-Bus service accepted
+scripted `notify-send` calls using example titles and installed desktop
+IDs. Inspected light and dark frames for four messages, swipe promotion,
+rapid folding, scrolling eight messages to the end and unfolding nine
+of eleven messages from one sender. Captures used an instrumented copy of
+the nested backend. No host notification history was read or cleared.
+
 ## Local checks and continuation
 
 Run from the checkout.
@@ -65,6 +96,5 @@ delivery or device claims follow from these checks.
 The renderer fixture writes `target/visual-audit/android-swipe-{00..11}-{light,dark}.png`.
 Frames 00–05 cover rest, drag, reversal, return and settlement. Frames 06–11
 cover the opposite drag, dismissal, reflow and final pose. These use synthetic
-messages with the native shell painter. The next steps are real device
-gesture tests, group expansion, replacement and Clear all transitions and
-simultaneous multi-row animation. Those operations still update atomically.
+messages with the native shell painter. Physical-device gesture verification
+remains separate from both the fixtures and the nested session.

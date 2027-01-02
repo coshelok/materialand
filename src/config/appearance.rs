@@ -16,7 +16,7 @@ pub struct Appearance {
 }
 /// Only explicitly selected keys are included in an asynchronous save.
 /// Keep Home selections independent from the local fallback color scheme.
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+#[derive(Clone, Default, PartialEq, Eq, Debug)]
 pub struct AppearanceEdits {
     pub appearance: Option<Appearance>,
     pub wallpaper: Option<&'static str>,
@@ -25,6 +25,8 @@ pub struct AppearanceEdits {
     pub show_player: Option<bool>,
     pub color_mode: Option<&'static str>,
     pub palette_source: Option<&'static str>,
+    pub tiles: Option<Vec<super::QuickAction>>,
+    pub compact_tiles: Option<Vec<super::QuickAction>>,
 }
 
 impl From<Appearance> for AppearanceEdits {

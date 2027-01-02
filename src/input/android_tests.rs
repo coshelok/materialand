@@ -89,6 +89,8 @@ fn android_held_panel_follows_pointer_and_cancels_without_fallthrough() {
     on_pointer_motion(&mut state, (960., 80.).into(), 10);
     let p = state.shell.quick_settings_progress();
     assert!(p > 0. && p < 1., "held {p}");
+    let panel = shell::quick_settings_rect(1920., 1080.);
+    assert!((panel.h * p - 62.).abs() < 0.1);
     on_pointer_motion(&mut state, (960., 40.).into(), 14);
     assert!(state.shell.quick_settings_progress() < p);
     test_key(&mut state, 9, true);
@@ -105,12 +107,49 @@ fn android_held_panel_follows_pointer_and_cancels_without_fallthrough() {
     pointer_button(&mut state, BTN_LEFT, true, 101);
     on_pointer_motion(&mut state, (780., 445.).into(), 110);
     assert!(state.shell.launcher_open);
-    assert!(state.shell.launcher_progress() < 1.);
+    let edge_y = |s: &State| {
+        s.shell
+            .launcher_placement(1920., 1080., s.shell.launcher_progress())
+            .target
+            .y
+    };
+    assert!((edge_y(&state) - 1020.).abs() < 0.1);
+    state.shell.tick(0.5);
+    assert!((edge_y(&state) - 1020.).abs() < 0.1);
+    on_pointer_motion(&mut state, (780., 488.).into(), 640);
+    assert!((edge_y(&state) - 1063.).abs() < 0.1);
     cancel(&mut state);
     assert!(!state.shell.launcher_open);
     assert!(state.swallowed_buttons.is_empty());
     pointer_button(&mut state, BTN_LEFT, false, 115);
     assert!(!gestures::direct::active(&state));
+}
+
+#[test]
+fn android_panel_release_distinguishes_a_flick_from_a_held_pull() {
+    if !config::android_test() {
+        return;
+    }
+    let (_display, mut state) = tablet_state();
+    state.display.size = (1920, 1080).into();
+    for (time, open) in [(300, false), (66, true)] {
+        on_pointer_motion(&mut state, (960., 14.).into(), 1);
+        pointer_button(&mut state, BTN_LEFT, true, 2);
+        on_pointer_motion(&mut state, (960., 121.).into(), 60);
+        let progress = state.shell.quick_settings_progress();
+        assert!(progress > 0. && progress < 0.25);
+        on_pointer_motion(&mut state, (960., 121.).into(), time);
+        pointer_button(&mut state, BTN_LEFT, false, time);
+        assert_eq!(state.shell.quick_settings_open, open);
+        assert_eq!(state.shell.quick_settings_progress(), progress);
+        for _ in 0..120 {
+            state.shell.tick(1. / 90.);
+        }
+        assert_eq!(
+            state.shell.quick_settings_progress(),
+            if open { 1. } else { 0. }
+        );
+    }
 }
 
 #[test]
@@ -245,6 +284,66 @@ fn android_hold_opens_a_menu_or_continues_into_remove_without_unpinning() {
     assert!(!state.shell.is_on_home(&app));
     assert!(state.shell.is_pinned(&app));
     assert!(state.swallowed_buttons.is_empty());
+}
+
+#[test]
+fn android_home_hold_keeps_drags_and_menu_releases_distinct() {
+    if !config::android_test() {
+        return;
+    }
+    let (_display, mut state) = tablet_state();
+    state.display.size = (1920, 1080).into();
+    state.shell.set_reduce_motion(true);
+    let p = (1440., 604.).into();
+    let down = |s: &mut State| {
+        on_pointer_motion(s, p, 100);
+        pointer_button(s, BTN_LEFT, true, 110);
+        assert!(tick_shortcut_drag(s, 0.21));
+        assert!(!s.shell.home_menu_open());
+    };
+    down(&mut state);
+    on_pointer_motion(&mut state, (1320., 605.).into(), 330);
+    assert!(!tick_shortcut_drag(&mut state, 0.3));
+    pointer_button(&mut state, BTN_LEFT, false, 690);
+    assert!(!state.shell.home_menu_open());
+
+    down(&mut state);
+    assert!(tick_shortcut_drag(&mut state, 0.31));
+    assert!(state.shell.home_menu_open());
+    let layout = state.shell.app_menu.as_ref().unwrap().layout(1920., 1080.);
+    let button = layout.button(1);
+    let (x, y) = (
+        f64::from(button.x + button.w * 0.5),
+        f64::from(button.y + button.h * 0.5),
+    );
+    on_pointer_motion(&mut state, (x, y).into(), 700);
+    pointer_button(&mut state, BTN_LEFT, false, 701);
+    assert!(state.shell.home_menu_open());
+    assert!(!state.shell.editing_widgets());
+    assert!(!state.shell.consume_menu_release);
+    assert!(state.swallowed_buttons.is_empty());
+    let key = |s: &mut State, k| {
+        test_key(s, k, true);
+        test_key(s, k, false);
+    };
+    key(&mut state, 114); // Right
+    key(&mut state, 36); // Enter
+    assert_eq!(config::design().android.wallpaper, "horizon");
+    assert!(state.shell.home_menu_open());
+    tap(&mut state, x, y);
+    assert!(state.shell.editing_widgets());
+    assert!(state.shell.app_menu.is_none());
+    key(&mut state, 9); // Close the picker first, then its placement page.
+    assert!(state.shell.placing_widgets());
+    key(&mut state, 9);
+    assert!(!state.shell.editing_widgets());
+    test_key(&mut state, 50, true);
+    key(&mut state, 76); // Shift+F10
+    test_key(&mut state, 50, false);
+    assert!(state.shell.home_menu_open());
+    key(&mut state, 36);
+    assert!(state.shell.appearance_page && state.shell.quick_settings_open);
+    assert!(state.swallowed_keys.is_empty());
 }
 
 #[test]
@@ -603,6 +702,81 @@ fn android_shade_user_tiles_share_order_visibility_scroll_and_keyboard() {
         assert!(!state.shell.appearance_page);
         assert!(state.shell.quick_settings_open);
     }
+}
+
+#[test]
+fn android_tile_editor_commits_only_on_done_and_keeps_navigation_available() {
+    if !config::android_test() {
+        return;
+    }
+    use QuickAction::*;
+    let (_display, mut state) = tablet_state();
+    state.display.size = (1920, 1080).into();
+    state.shell.set_reduce_motion(true);
+    state.shell.set_quick_settings_open(true);
+    let original = config::design();
+    let key = |s: &mut State, k| {
+        test_key(s, k, true);
+        test_key(s, k, false);
+    };
+    let panel = shell::quick_settings_rect(1920., 1080.);
+    let pencil = shell::edit_tiles_button(panel, true).unwrap();
+    let edit = |s: &mut State| {
+        tap(
+            s,
+            f64::from(pencil.x + pencil.w / 2.),
+            f64::from(pencil.y + pencil.h / 2.),
+        );
+        assert!(s.shell.editing_tiles());
+    };
+    edit(&mut state);
+    drag(&mut state, (410., 226.), (741., 380.));
+    assert_eq!(config::design().android.tiles, original.android.tiles);
+    key(&mut state, 9);
+    assert!(!state.shell.editing_tiles() && state.shell.quick_settings_open);
+    assert_eq!(config::design().android.tiles, original.android.tiles);
+    key(&mut state, 68); // F2
+    assert!(state.shell.editing_tiles());
+    tap(&mut state, 742., 380.);
+    drag(&mut state, (903., 390.), (829., 390.));
+    assert_eq!(
+        config::design().android.compact_tiles,
+        original.android.compact_tiles
+    );
+    tap(&mut state, 862., 116.);
+    assert!(!state.shell.editing_tiles());
+    assert!(config::design().android.compact_tiles.contains(&DarkMode));
+    edit(&mut state);
+    drag(&mut state, (410., 226.), (741., 226.));
+    tap(&mut state, 862., 116.);
+    assert_eq!(config::design().android.tiles[..2], [Bluetooth, Wifi]);
+    edit(&mut state);
+    key(&mut state, 23); // Tab
+    key(&mut state, 119); // Delete
+    let nav = state.shell.navigation_area(1920., 1080.);
+    tap(
+        &mut state,
+        f64::from(nav.x + nav.w / 6.),
+        f64::from(nav.y + nav.h / 2.),
+    );
+    assert!(!state.shell.editing_tiles() && state.shell.quick_settings_open);
+    assert_eq!(config::design().android.tiles[0], Bluetooth);
+    edit(&mut state);
+    key(&mut state, 23);
+    key(&mut state, 119);
+    test_key(&mut state, 37, true);
+    key(&mut state, 36); // Ctrl+Enter
+    test_key(&mut state, 37, false);
+    assert_eq!(config::design().android.tiles[0], Wifi);
+    assert!(!config::design().android.tiles.contains(&Bluetooth));
+    edit(&mut state);
+    tap(
+        &mut state,
+        f64::from(nav.x + nav.w / 2.),
+        f64::from(nav.y + nav.h / 2.),
+    );
+    assert!(!state.shell.editing_tiles() && !state.shell.quick_settings_open);
+    assert!(state.swallowed_keys.is_empty());
 }
 
 #[test]

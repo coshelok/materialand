@@ -2,6 +2,9 @@
 use super::*;
 /// Return false on the workspace so applications still receive Back and Escape.
 pub(super) fn back(state: &mut State) -> bool {
+    if state.shell.cancel_starting() {
+        return true;
+    }
     if matches!(state.interaction, Interaction::ShadeVolume { .. }) {
         state.finish_interaction(BTN_LEFT);
         state.shell.consume_menu_release = true;
@@ -28,6 +31,8 @@ pub(super) fn back(state: &mut State) -> bool {
         } else {
             state.shell.clear_launcher_query();
         }
+    } else if state.shell.editing_tiles() {
+        state.shell.tile_editor_key(Keysym::Escape, false, false);
     } else if state.shell.quick_settings_open {
         if state.shell.notifications_open
             || state.shell.connection_page.is_some()
@@ -112,7 +117,7 @@ pub(super) fn connect(state: &mut State, index: usize) {
 pub(super) fn connection_settings(state: &mut State) {
     if state.shell.connection_page == Some(QuickAction::Sound) {
         state.shell.set_quick_settings_open(false);
-        crate::app::settings::open(state, true);
+        super::home::open_settings_page(state, "sound", None);
         return;
     }
     let wifi = state.shell.connection_page == Some(QuickAction::Wifi);

@@ -1,5 +1,18 @@
 # Layout defaults layered below explicit settings. Gesture navigation uses smaller bottom insets.
 
+# AndroidX Material 3 Expressive. The drawer and shade share the default
+# spatial response. Press feedback uses the fast spatial spring. User
+# overrides and the Legacy preset still take precedence over this profile.
+[motion]
+sheet_stiffness = 380.0
+sheet_damping = 0.8
+spatial_stiffness = 380.0
+spatial_damping = 0.8
+responsive_stiffness = 800.0
+responsive_damping = 0.6
+effects_stiffness = 1600.0
+effects_damping = 1.0
+
 [statusbar]
 height = 36.0
 padding = 26.0
@@ -53,6 +66,14 @@ icon_center_y = 40.0
 medallion_radius = 34.0
 label_y = 82.0
 glyph_size = 36.0
+
+[app_menu]
+width = 356.0
+height = 192.0
+row_y = 62.0
+home_row_y = 122.0
+row_height = 58.0
+label_y = 17.0
 
 [overview]
 card_width = 1180.0

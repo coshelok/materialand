@@ -27,6 +27,7 @@ fn available(state: &State) -> bool {
         && state.swallowed_buttons.is_empty()
         && state.shortcut_drag.is_none()
         && !state.shell.editing_widgets()
+        && !state.shell.editing_tiles()
         && state.shell.app_menu.is_none()
         && !state.shell.calendar.open
         && !state.shell.power_open

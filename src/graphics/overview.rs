@@ -44,6 +44,8 @@ pub(super) fn paint(
     );
     state.shell.retain_overview_cards(&windows);
     let android = crate::shell::android_mode();
+    let grid = state.overview.task_grid(w, h).is_some();
+    let split = state.overview.visible_split_choice();
     if !android {
         let label = state.overview.notice.clone().unwrap_or_else(|| {
             if let Some(choice) = &state.overview.pending_split {
@@ -82,7 +84,26 @@ pub(super) fn paint(
             let offscreen =
                 target.right() <= 0. || target.x >= w || target.bottom() <= 0. || target.y >= h;
             if !offscreen {
-                let background = state.shell.recent_background(&theme, target, radius);
+                if grid && windows.len() > 1 && state.overview.selected == i {
+                    let focused = crate::shell::RectF {
+                        x: target.x - 3.,
+                        y: target.y - 3.,
+                        w: target.w + 6.,
+                        h: target.h + 6.,
+                    };
+                    let ring = state
+                        .shell
+                        .recent_background(&theme, focused, radius + 3., true);
+                    let opacity = crate::motion::smooth_opacity(3. * t - 2.) * pose.alpha;
+                    super::uploads::push_layer(
+                        &mut back_to_front,
+                        renderer,
+                        &ring,
+                        Some(opacity),
+                        None,
+                    );
+                }
+                let background = state.shell.recent_background(&theme, target, radius, false);
                 super::uploads::push_layer(
                     &mut back_to_front,
                     renderer,
@@ -137,29 +158,57 @@ pub(super) fn paint(
                 .into_iter()
                 .rev(),
         );
+        if android && split.is_none() && target.right() > 0. && target.x < w {
+            if let Some(rect) = crate::desktop::overview::Carousel::badge(target) {
+                let pressed = state.overview.pressed.is_some_and(|hit| {
+                    hit.index == i
+                        && hit.action == crate::desktop::overview::OverviewAction::Options
+                });
+                let meta = state.window_meta(window);
+                let button = state.shell.task_badge(
+                    &theme,
+                    &mut state.fonts,
+                    window,
+                    &meta,
+                    rect,
+                    crate::shell::TaskBadge {
+                        focused: state.overview.selected == i,
+                        pressed,
+                        minimized: state.overview.items[i].minimized,
+                    },
+                );
+                let alpha = crate::motion::smooth_opacity(2. * t - 0.65) * pose.alpha;
+                super::uploads::push_layer(
+                    &mut back_to_front,
+                    renderer,
+                    &button,
+                    Some(alpha),
+                    None,
+                );
+            }
+        }
     }
     if android {
-        let active = windows.get(state.overview.selected);
-        let app = active.map(|window| state.window_meta(window));
-        let minimized = state
-            .overview
-            .items
-            .get(state.overview.selected)
-            .is_some_and(|item| item.minimized);
+        let app = if split.is_some() || state.overview.notice.is_some() {
+            windows
+                .get(state.overview.selected)
+                .map(|window| state.window_meta(window))
+        } else {
+            None
+        };
         let (index, count) = state.overview.recent_count();
         let info = crate::shell::RecentInfo {
             app: app.as_ref(),
-            minimized,
+            pressed: state.overview.pressed.map(|hit| hit.action),
             index,
             count,
-            split: state
-                .overview
-                .pending_split
-                .as_ref()
-                .map(|choice| choice.side),
+            split,
             notice: state.overview.notice.as_deref(),
         };
-        let layout = crate::desktop::overview::Carousel::new(w, h);
+        let mut layout = crate::desktop::overview::Carousel::new(w, h);
+        if count > 0 && grid {
+            layout = layout.for_grid();
+        }
         let controls = state
             .shell
             .recent_controls(&theme, &mut state.fonts, layout, info);

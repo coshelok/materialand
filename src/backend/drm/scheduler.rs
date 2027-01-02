@@ -43,6 +43,7 @@ impl App {
         if self.pending() {
             return;
         }
+        let frame_start = Instant::now();
         if let Some(gpu) = self.backend.gpu.as_mut() {
             self.dirty |= gpu.revert_expired(&mut self.state);
             if let Some(settings) = &self.ticker.settings {
@@ -74,11 +75,16 @@ impl App {
             render(self);
         }
         if !self.pending() {
-            self.schedule(if self.animating || self.dirty {
+            let delay = if self.animating || self.dirty {
                 self.frame_budget()
             } else {
-                IDLE_TICK
-            });
+                self.state.idle_delay()
+            };
+            self.schedule(delay);
+        }
+        if !self.dirty && self.animating {
+            self.state
+                .prepare_during_wait(interval.saturating_sub(frame_start.elapsed()));
         }
     }
     pub(crate) fn request_redraw(&mut self) {

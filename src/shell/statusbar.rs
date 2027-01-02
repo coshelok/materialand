@@ -66,6 +66,10 @@ pub fn statusbar_button(w: f32, action: StatusAction) -> RectF {
     let battery = d.battery_width * scale;
     let (x, width) = match action {
         StatusAction::Clock => (d.padding, clock),
+        StatusAction::Notifications if android_mode() && w >= 460. => (
+            d.padding + clock,
+            (3. * item).min((w - 2. * d.padding - clock - battery - 2. * item).max(item)),
+        ),
         StatusAction::Notifications => (d.padding + clock, item),
         StatusAction::Focus => (d.padding + clock + item + 10., 96.),
         StatusAction::Wifi => (w - d.padding - battery - 2.0 * item, item),
@@ -193,6 +197,7 @@ impl Shell {
             .str(&format!("{:?}", status.battery))
             .bool(self.notifications.available)
             .bool(self.notifications.quiet)
+            .u64(self.notifications.revision)
             .bool(!self.notifications.items.is_empty())
             .finish();
         if self.statusbar_cache.select(key) {
@@ -292,9 +297,50 @@ impl Shell {
             ),
         ] {
             let r = statusbar_button(w, action);
+            if action == StatusAction::Notifications
+                && android_mode()
+                && self.notifications.available
+                && !self.notifications.quiet
+            {
+                // One mark per group. With the timer active, keep its touch
+                // target stationary even if another sender arrives.
+                let area = chip.map_or(r.w, |c| (c.x - r.x).min(r.w));
+                let side = d.icon_size.min(area);
+                let pitch = (side + 4.).min(d.item_width);
+                let mut x = r.x + (d.item_width.min(area) / 2.);
+                for (i, notice) in self
+                    .notifications
+                    .items
+                    .iter()
+                    .rev()
+                    .filter(|n| n.group_index == 0)
+                    .take(4)
+                    .enumerate()
+                {
+                    if i == 3 || x + side / 2. > r.x + area {
+                        s.circle(
+                            (x - pitch * 0.25).min(r.x + area - 4.),
+                            r.h / 2.,
+                            2.5,
+                            theme.on_surface,
+                        );
+                        break;
+                    }
+                    self.status_symbol(
+                        &mut s,
+                        fonts,
+                        self.notice_icon_key(notice),
+                        (x, r.h / 2.),
+                        side,
+                        theme.on_surface,
+                    );
+                    x += pitch;
+                }
+                continue;
+            }
             fonts.draw_icon_centered(
                 &mut s,
-                r.x + r.w / 2.0,
+                r.x + r.w.min(d.item_width) / 2.0,
                 r.h / 2.0,
                 glyph,
                 d.icon_size.min(r.w),
@@ -309,7 +355,7 @@ impl Shell {
                 && !self.notifications.items.is_empty()
             {
                 s.circle(
-                    r.x + r.w / 2.0 + d.icon_size / 3.0,
+                    r.x + r.w.min(d.item_width) / 2.0 + d.icon_size / 3.0,
                     r.h / 3.0,
                     d.icon_size / 6.0,
                     theme.primary,

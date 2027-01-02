@@ -77,6 +77,7 @@ impl Shell {
             connection_page: None,
             appearance_page: false,
             style_motion: Default::default(),
+            tile_editor: None,
             brightness_available: false,
             brightness_error: false,
             night_light_available: false,
@@ -94,6 +95,7 @@ impl Shell {
             using_system_palette: false,
             wallpaper: None,
             previous_wallpaper: None,
+            wallpaper_pending: None,
             wallpaper_revision: 0,
             wallpaper_fade: Spring::effects(0.).scaled(config::design().motion.theme_speed),
             topbar_cache: Vec::new(),
@@ -104,6 +106,7 @@ impl Shell {
             launcher_scrollbar: LayerCache::default(),
             app_tiles: HashMap::new(),
             qs_layer: LayerCache::default(),
+            shade_colors: Default::default(),
             style_previews: None,
             shade_levels: LayerCache::default(),
             volume_preview: None,
@@ -112,6 +115,8 @@ impl Shell {
             notice_layer: LayerCache::default(),
             notice_drag: None,
             notice_motion: Default::default(),
+            notice_stack: Default::default(),
+            notice_dots: Default::default(),
             notice_scroll: Spring::effects(0.0),
             notice_scroll_target: 0.0,
             brightness_layer: LayerCache::default(),
@@ -149,6 +154,7 @@ impl Shell {
             window_out: HashMap::new(),
             window_geometry: HashMap::new(),
             launch_origins: Default::default(),
+            starting: None,
             press: HashMap::new(),
             hover_top: None,
             hover_dock: None,
@@ -159,16 +165,18 @@ impl Shell {
             hover_tile: None,
             focus_tile: None,
             press_chip: None,
+            press_style: None,
             press_launch: None,
             press_power: None,
             launcher_origin: None,
             qs_origin: None,
-            swatches_dark: None,
-            swatches_light: None,
+            style_images: Default::default(),
+            swatches: [None, None],
         }
     }
 
     pub fn mark_dirty(&mut self) {
+        self.shade_colors = Default::default();
         self.wallpaper = None;
         self.previous_wallpaper = None;
         self.wallpaper_fade.snap(0.);

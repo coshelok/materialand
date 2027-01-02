@@ -21,7 +21,9 @@ struct Row {
     media: u64,
     theme: u64,
     y: f32,
-    stride: f32,
+    /// When a child becomes the new group header it grows into part of
+    /// the gap. Only move the rows below by the net height removed.
+    removed: f32,
     above: Option<(u32, f32)>,
     below: Option<(u32, f32)>,
     source: RectF,
@@ -71,6 +73,7 @@ impl Shell {
     }
 
     pub(crate) fn cancel_notice(&mut self) {
+        self.notice_stack = Default::default();
         self.notice_drag = None;
         if let Some(next) = std::mem::take(&mut self.notice_motion).pending {
             self.set_notifications(next);
@@ -102,6 +105,7 @@ impl Shell {
     }
 
     pub(crate) fn drag_notice(&mut self, id: u32, revision: u64, dx: f32) {
+        self.notice_stack = Default::default();
         if revision != self.notifications.revision {
             self.cancel_notice();
             return;
@@ -194,9 +198,18 @@ impl Shell {
         // Keep the first surviving row reachable, even when the removed
         // row was partly above the viewport or the old list hit its end.
         let hidden = (row.panel.y + notification_top(w) - row.y).max(0.);
-        let max = (self.notification_scroll_max(w, h) - row.stride).max(0.);
+        let removed =
+            old.items.iter().map(stride).sum::<f32>() - next.items.iter().map(stride).sum::<f32>();
+        let max = (self.notification_scroll_max(w, h) - removed).max(0.);
         let scroll = (row.scroll - hidden).clamp(0., max);
-        self.notice_motion.row.as_mut().unwrap().destination_scroll = scroll;
+        let row = self.notice_motion.row.as_mut().unwrap();
+        row.removed = removed;
+        if let Some((id, step)) = &mut row.below {
+            if let Some(n) = next.items.iter().find(|n| n.id == *id) {
+                *step = stride(n);
+            }
+        }
+        row.destination_scroll = scroll;
         if shade_split(w) {
             self.notice_scroll.snap(scroll);
             self.notice_scroll_target = scroll;
@@ -288,7 +301,7 @@ impl Shell {
         let remaining = self.notice_motion.spring.as_ref()?.value();
         let phase = crate::motion::smooth_opacity(remaining * 1.35);
         let correction = row.scroll - final_scroll;
-        let height = (row.stride * phase).round();
+        let height = (row.removed * phase).round();
         let above = -(correction * phase).round();
         Some(Gap {
             start: row.y + correction + above,
@@ -353,15 +366,12 @@ impl Shell {
             let neighbor = |i| {
                 items
                     .get(i)
-                    .map(|n: &crate::notifications::Notice| (n.id, stride(n.actions.len())))
+                    .map(|n: &crate::notifications::Notice| (n.id, stride(n)))
             };
             let above = neighbor(i + 1);
             let below = i.checked_sub(1).and_then(neighbor);
-            y += items[i + 1..]
-                .iter()
-                .map(|n| stride(n.actions.len()))
-                .sum::<f32>();
-            let height = stride(items[i].actions.len());
+            y += items[i + 1..].iter().map(stride).sum::<f32>();
+            let height = stride(&items[i]);
             let start = y.max(top);
             let end = (y + height).min(bottom);
             if end - start < 1. {
@@ -377,7 +387,7 @@ impl Shell {
                     media: self.media_revision,
                     theme,
                     y,
-                    stride: height,
+                    removed: height,
                     above,
                     below,
                     source: RectF {
@@ -408,20 +418,22 @@ impl Shell {
         let prev = start - above.map_or(0., |(_, h)| h);
         let next = end + below.map_or(0., |(_, h)| h);
         // Only the two neighbors follow the pull, by at most half a gap.
-        // The tint behind them is a shared 1 × 1 texel.
+        // On wide screens a floating Android card can travel outside the
+        // column. Keep its silhouette intact all the way to the screen edge.
+        let floating = android_mode() && shade_split(w);
         for (from, to, offset, shift, swiped) in [
             (top, prev, 0., gap.above, false),
             (prev, start, neighbor, gap.above, false),
-            (start, end, dx, 0., true),
             (end, next, neighbor, gap.below, false),
             (next, bottom, 0., gap.below, false),
+            (start, end, dx, 0., true),
         ] {
             let from = from.max(top);
             let mut height = to.min(bottom) - from;
             if height < 1. {
                 continue;
             }
-            if offset != 0. || (swiped && exiting) {
+            if !floating && (offset != 0. || (swiped && exiting)) {
                 frame.pieces.push((
                     LayerFrame {
                         rounded: body.rounded,
@@ -433,28 +445,36 @@ impl Shell {
                     alpha,
                 ));
             }
-            let width = source.w - offset.abs();
+            let width = source.w - if floating { 0. } else { offset.abs() };
             if width < 1. {
                 continue;
             }
             let (buffer, x, y) = if swiped && exiting {
                 let row = self.notice_motion.row.as_ref().unwrap();
-                height = height.min(row.source.h);
+                height = if floating {
+                    row.source.h.min(bottom - from)
+                } else {
+                    height.min(row.source.h)
+                };
                 (&row.buffer, row.source.x, row.source.y)
             } else {
                 (&body.buffer, source.x, source.y + from - top - shift)
             };
             frame.pieces.push((
                 LayerFrame {
-                    rounded: body.rounded,
+                    rounded: if floating { None } else { body.rounded },
                     buffer: buffer.clone(),
                     source: Some(RectF {
-                        x: x + (-offset).max(0.),
+                        x: x + if floating { 0. } else { (-offset).max(0.) },
                         y,
                         w: width,
                         h: height,
                     }),
-                    loc: (f64::from(panel.x + offset.max(0.)), f64::from(from)).into(),
+                    loc: (
+                        f64::from(panel.x + if floating { offset } else { offset.max(0.) }),
+                        f64::from(from),
+                    )
+                        .into(),
                     size: Some((width.round() as i32, height.round() as i32).into()),
                 },
                 if swiped {
@@ -565,7 +585,10 @@ mod tests {
             let (layer, alpha) = frame
                 .pieces
                 .iter()
-                .find(|(piece, _)| piece.source.is_some_and(|r| r.w == panel.w - dx))
+                .find(|(piece, _)| {
+                    piece.loc.x == f64::from(panel.x + dx)
+                        && piece.source.is_some_and(|r| r.w == panel.w)
+                })
                 .unwrap();
             assert!((0.1..1.).contains(alpha));
             assert_eq!(layer.loc.x as f32, panel.x + dx);
@@ -611,7 +634,7 @@ mod tests {
                     ..Default::default()
                 })
                 .collect();
-            let step = stride(0);
+            let step = stride(&s.notifications.items[0]);
             let panel = notification_panel(w, h);
             let top = panel.y + notification_top(w);
             let bottom = panel.bottom() - super::super::notifications::notification_footer_height();
@@ -759,15 +782,17 @@ mod tests {
                 .into_iter()
                 .find_map(|(layer, alpha)| {
                     let r = layer.source?;
-                    (layer.loc.x == f64::from(panel.x) && r.x > 0. && alpha < 1.).then_some(r)
+                    (layer.loc.x < f64::from(panel.x) && r.w == panel.w && alpha < 1.)
+                        .then_some((layer.loc.x, r.h))
                 })
                 .unwrap()
         };
         let initial = crop(draw(&mut shell));
-        assert_eq!(initial.x, 116.);
+        assert_eq!(initial.0, f64::from(panel.x - 116.));
         shell.tick(0.07);
         let moving = crop(draw(&mut shell));
-        assert!(moving.x > initial.x && moving.h < initial.h);
+        assert!(moving.0 < initial.0);
+        assert_eq!(moving.1, initial.1);
         let gap = shell.notice_gap(w, h).unwrap().height;
         assert_eq!(hit(&shell, 150., gap + 36.), Some(2));
         shell.tick(1.);

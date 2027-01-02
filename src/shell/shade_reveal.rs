@@ -20,7 +20,15 @@ impl Band {
     }
 }
 fn phase(progress: f32, delay: f32) -> f32 {
-    crate::motion::smooth_opacity((progress - delay) / (0.94 - delay))
+    // Keep exposed content legible when the edge is held partway down.
+    // The delay still orders the rows, but the clock is already opaque
+    // when the first row of tiles starts to appear.
+    let span = if android_mode() {
+        (0.19 + delay * 0.58).min(1.0 - delay)
+    } else {
+        0.94 - delay
+    };
+    crate::motion::smooth_opacity((progress - delay) / span)
 }
 impl Shell {
     fn reveal_bands(&self, w: f32, h: f32, column: bool) -> Vec<Band> {
@@ -76,7 +84,7 @@ impl Shell {
                     .items
                     .iter()
                     .rev()
-                    .map(|n| super::notifications::stride(n.actions.len())),
+                    .map(super::notifications::stride),
             );
             for height in heights {
                 if y >= footer {
@@ -171,13 +179,34 @@ impl Shell {
         bands
     }
 
+    fn visible_contour(&self, w: f32, h: f32, progress: f32, right: bool) -> RectF {
+        let mut contour = shade_contour(w, h, progress, right);
+        if !right
+            && android_mode()
+            && !self.appearance_page
+            && !self.editing_tiles()
+            && self.connection_page.is_none()
+            && (!self.notifications_open || shade_split(w))
+            && self.style_motion.settled()
+        {
+            // Both columns still track the same pull. Stop revealing the
+            // controls when the last row becomes fully visible.
+            let panel = quick_settings_rect(w, h);
+            let face = controls_face(panel);
+            if face.h < panel.h {
+                contour.h = contour.h.min(face.h);
+            }
+        }
+        contour
+    }
+
     pub fn shade_visible_contains(&self, w: f32, h: f32, point: Point<f64, Logical>) -> bool {
         if shade_reveals() {
             [false, true]
                 .into_iter()
                 .filter(|right| !right || shade_split(w))
                 .any(|right| {
-                    shade_contour(w, h, self.quick_settings_progress(), right)
+                    self.visible_contour(w, h, self.quick_settings_progress(), right)
                         .contains_rounded(point, sheet_radius())
                 })
         } else {
@@ -272,17 +301,17 @@ impl Shell {
         let style_bands =
             transition.map(|reveal| self.bands_for_page(w, h, false, true, reveal.style_scroll));
         let right_bands = shade_split(w).then(|| self.reveal_bands(w, h, true));
+        // The second column starts with its fixed header. A swiped card
+        // below it may be crossing into the first column.
+        let mut column = false;
         for (layer, opacity) in pieces {
-            let column = shade_split(w) && layer.loc.x >= f64::from(notification_panel(w, h).x);
-            let contour = shade_contour(w, h, progress, column);
+            column |= shade_split(w) && layer.loc.x >= f64::from(notification_panel(w, h).x);
+            let contour = self.visible_contour(w, h, progress, column);
             let clip = Some(RoundedClip {
                 rect: contour,
                 radius: sheet_radius(),
             });
-            if (android_mode() || !shade_split(w))
-                && !(column && self.empty_notice_column())
-                && !painted[usize::from(column)]
-            {
+            if (android_mode() || !shade_split(w)) && !column && !painted[usize::from(column)] {
                 frame.pieces.push((
                     LayerFrame {
                         rounded: clip,
@@ -293,17 +322,39 @@ impl Shell {
                             (contour.w.round() as i32, contour.h.ceil().max(1.0) as i32).into(),
                         ),
                     },
-                    crate::motion::smooth_opacity(progress * 3.0),
+                    crate::motion::smooth_opacity(progress * if android_mode() { 9. } else { 3. }),
                 ));
                 painted[usize::from(column)] = true;
             }
             // The common contour above already fills the background under
             // translated cards. Only textured crops need band transforms.
-            let Some(source) = layer.source else { continue };
+            let Some(source) = layer.source else {
+                // The editor already positions each whole tile. If the
+                // pencil was tapped during the opening spring, intersect
+                // both masks without re-slicing tiles into slider bands.
+                if !column && self.editing_tiles() {
+                    if let Some(inner) = layer
+                        .rounded
+                        .and_then(|clip| style_motion::visible_clip(clip, contour))
+                    {
+                        frame.pieces.push((
+                            LayerFrame {
+                                rounded: Some(inner),
+                                ..layer
+                            },
+                            opacity,
+                        ));
+                    }
+                }
+                continue;
+            };
             // The Style reveal can still be active while the shade itself
             // is expanding or being dismissed. Retain the inner contour and
             // bound it by the visible portion of the parent sheet.
             let (clip, bands) = if column {
+                // The floating message stack moves by whole cards. A shared
+                // contour would cut through text as the left sheet unfolds.
+                let clip = if android_mode() { None } else { clip };
                 (clip, right_bands.as_ref().unwrap())
             } else if let Some((inner, bands)) = layer
                 .rounded
@@ -321,7 +372,11 @@ impl Shell {
             for band in bands {
                 let start = top.max(rect.y + band.y);
                 let end = (top + source.h).min(rect.y + band.end);
-                let alpha = opacity * phase(progress, band.delay);
+                let alpha = if column && self.empty_notice_column() {
+                    opacity * phase(progress, band.delay.max(0.39))
+                } else {
+                    opacity * phase(progress, band.delay)
+                };
                 if end <= start || alpha <= 0.001 {
                     continue;
                 }

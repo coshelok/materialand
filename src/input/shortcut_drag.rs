@@ -7,7 +7,7 @@ pub struct ShortcutDrag {
     edge_time: f32,
     hold: f32,
     menu_opened: bool,
-    from_home: bool,
+    source: Control,
 }
 pub(super) fn candidate(state: &mut State, control: Control, pos: Point<f64, Logical>) {
     let app = match control {
@@ -26,7 +26,7 @@ pub(super) fn candidate(state: &mut State, control: Control, pos: Point<f64, Log
         edge_time: 0.0,
         hold: 0.,
         menu_opened: false,
-        from_home: matches!(control, Control::Home(_)),
+        source: control,
     });
 }
 pub(super) fn motion(state: &mut State, pos: Point<f64, Logical>) -> bool {
@@ -40,7 +40,8 @@ pub(super) fn motion(state: &mut State, pos: Point<f64, Logical>) -> bool {
             .shell
             .app_menu
             .as_ref()
-            .is_some_and(|m| m.app.identity() == drag.app.identity())
+            .and_then(shell::AppMenu::shortcut)
+            .is_some_and(|app| app.identity() == drag.app.identity())
     {
         return false;
     }
@@ -77,7 +78,8 @@ pub(super) fn motion(state: &mut State, pos: Point<f64, Logical>) -> bool {
         }
         state.shell.shortcut_error = None;
         state.shell.dragged_identity = Some(drag.app.identity());
-        state.shell.home.remove_target = shell::android_mode() && drag.from_home;
+        state.shell.home.remove_target =
+            shell::android_mode() && matches!(drag.source, Control::Home(_));
         state.shell.cancel_presses();
         drag.active = true;
     }
@@ -151,7 +153,7 @@ pub(super) fn cancel(state: &mut State) {
 }
 pub(crate) fn tick(state: &mut State, dt: f32) -> bool {
     let Some(drag) = &mut state.shortcut_drag else {
-        return false;
+        return super::gestures::direct::tick_home_hold(state, dt);
     };
     if !drag.active {
         if !shell::android_mode()
@@ -167,8 +169,8 @@ pub(crate) fn tick(state: &mut State, dt: f32) -> bool {
         drag.hold += dt;
         if drag.hold >= 0.48 {
             drag.menu_opened = true;
-            let (app, point) = (drag.app.clone(), drag.start);
-            state.show_app_menu(app, point);
+            let (app, source, start) = (drag.app.clone(), drag.source, drag.start);
+            state.show_app_menu(app, super::app_menu::anchor(state, source, start));
         }
         return true;
     }

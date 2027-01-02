@@ -30,7 +30,9 @@ impl PageDrag {
             position,
             travel: travel.max(1.),
             last_page: (state.shell.home_pages(w, h) - 1) as f32,
-            sample: None,
+            // A fast direct flick can arrive as one coalesced motion
+            // between the initial press and button-up.
+            sample: state.launcher_swipe.direct.map(|d| (d.started, position)),
             velocity: 0.,
         }
     }
@@ -44,6 +46,9 @@ impl PageDrag {
     /// Positive input exposes the following page. Integrate actual movement
     /// so reversing immediately pulls away from a clamped boundary.
     pub(in crate::input) fn update(&mut self, state: &mut State, delta: f64, time: u32) {
+        if delta == 0. {
+            return; // A duplicate position on release is not a new speed sample.
+        }
         // Allow catching an in-flight transition even if the previous page
         // target is now several slots away.
         let min = (self.nearest - 1.).max(0.).min(self.position);

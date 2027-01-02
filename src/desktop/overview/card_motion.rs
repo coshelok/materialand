@@ -92,12 +92,16 @@ impl CardMotion {
     pub fn occupies_slot(&self) -> bool {
         self.waiting.is_none()
     }
-    pub fn retarget_slot(&mut self, slot: f32, reduced: bool) {
+    pub fn retarget_slot(&mut self, slot: f32, cells: Option<super::Cells>, reduced: bool) {
         self.slot_target = slot;
         self.slot.set_target(slot);
         let rows = config::design().overview.grid_rows as f32;
-        self.grid_x.set_target((slot / rows).floor());
-        self.grid_y.set_target(slot % rows);
+        let (x, y) = cells.map_or_else(
+            || ((slot / rows).floor(), slot % rows),
+            |c| c.cell(slot as usize),
+        );
+        self.grid_x.set_target(x);
+        self.grid_y.set_target(y);
         if reduced {
             self.slot.finish();
             self.grid_x.finish();
@@ -243,7 +247,7 @@ mod tests {
     #[test]
     fn neighboring_card_keeps_its_position_when_reindexed_and_moves_slowly_into_the_gap() {
         let mut next = CardMotion::new(2.0);
-        next.retarget_slot(1.0, false);
+        next.retarget_slot(1.0, None, false);
         assert_eq!(next.slot(), 2.0);
         next.tick(1.0 / 144.0, false);
         assert!(next.slot() > 1.99 && next.slot() < 2.0);
@@ -257,7 +261,7 @@ mod tests {
         let mut camera = row_spring(2.0);
         let mut selected = CardMotion::new(2.0);
         camera.set_target(1.0);
-        selected.retarget_slot(1.0, false);
+        selected.retarget_slot(1.0, None, false);
         for _ in 0..240 {
             camera.step(1.0 / 120.0);
             selected.tick(1.0 / 120.0, false);

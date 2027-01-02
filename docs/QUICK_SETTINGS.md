@@ -2,6 +2,26 @@
 
 ## Editing the layout
 
+In Android mode, open Quick Settings, then press the pencil or F2.
+The [Pixel editor](https://support.google.com/pixelphone/answer/14850259?hl=en)
+and [Android 16's resize grip](https://9to5google.com/2025/05/24/android-16-qpr1-quick-settings-customize/)
+guided the interaction. The desktop editor opens in the controls column.
+
+- Drag a tile to a new slot. Neighbours move during the drag. The two
+  arrows also move the selection by one place.
+- Select a switch, then drag its right handle, press the size button or
+  tap the selected tile again. Audio and connection tiles stay wide.
+- Press minus to hide a tile. Press any available tile to append it.
+  At least one tile stays visible. Style keeps its trailing position.
+- Tab cycles through visible then hidden actions. Arrow keys move by
+  position. Ctrl+arrows reorder, Delete hides and Space or Enter selects,
+  restores or resizes.
+- Done or Ctrl+Enter applies the draft and queues one preferences update.
+  Back, Escape, the close button and tapping outside discard it. Editing
+  never sends the corresponding commands to a radio or audio device.
+
+Controls columns under 540 logical pixels wide or 600 high (690 with
+one full tile per row) use the scrolling Settings editor instead.
 Open Settings → Notifications & controls with `navigation.mode = "android"`.
 Drag a visible row by its handle onto another visible row, or use the arrows.
 A switch hides or restores each action. Restored actions go to the end.
@@ -39,7 +59,12 @@ tile_columns = 2
 ## Implementation and checks
 
 `src/shell/layout/panels.rs` computes the slots used for painting, revealing,
-pointer routing, scrolling and keyboard navigation. `shade_frame.rs` keeps
+pointer routing, scrolling and keyboard navigation. The same packing code
+lays out the draft in `src/shell/tile_editor/`. Dragging uses the initial
+slot boundaries. Same-row moves retain spring velocity. When a tile wraps
+into another row the two ends fade through locally to keep neighbouring
+labels clear. A short set of tiles leaves a shorter controls panel.
+`shade_frame.rs` keeps
 the header and background cached. `quick_settings.rs` reuses a bounded array
 of tile buffers indexed by action. Focus, hover, ripple and press feedback
 update the affected texture. Status changes can invalidate several textures.
@@ -82,8 +107,7 @@ options shipped in earlier ISOs. The independent
 documents a redesigned controls panel and optional beta Shizuku integration
 for radio and window controls. No competing OS was installed or benchmarked.
 
-The Settings editor reorders rows at drop. Animated displacement during
-drag, direct editing inside the shade, relocating media or sliders and
+The separate Settings editor reorders rows at drop. Relocating media or sliders and
 keyboard focus across every header, detail, slider and Style action remain
 open. At very narrow widths some style labels still use ellipsis. Hardware
 service failures and GTK drag-and-drop need interactive session checks.

@@ -7,7 +7,7 @@ session and are not hardware evidence either.
 
 ## Android desktop previews
 
-The RC1 previews use a 1920 × 1080 canvas, English shell labels and
+The RC2 previews use a 1920 × 1080 canvas, English shell labels and
 sample apps, window contents, notifications and device readings. They
 illustrate the layout and animation. They cannot establish hardware
 compatibility, input latency or frame rates on a real desktop.
@@ -20,7 +20,7 @@ compatibility, input latency or frame rates on a real desktop.
 | Recents | [Window carousel and split controls](android-recents-dark.jpg) · [Split screen](android-split-dark.jpg) |
 | Power | [Session actions](android-power-light.jpg) · [Restart confirmation](android-power-confirm-dark.jpg) · [Nested window](android-power-nested-dark.jpg) |
 | Calendar | [Date picker and idle focus timer](android-calendar-dark.jpg) |
-| Animation | [Player arrival, timer, date picker, drawer and shade (silent MP4, 9 seconds)](android-motion.mp4) |
+| Animation | [RC2 interaction walkthrough (14 seconds, sampled nested-session frames)](android-rc2-interactions.mp4) · [RC1 renderer animation (9 seconds)](android-motion.mp4) |
 
 Run these commands from the repository root. The first writes light and
 dark PNGs to `target/visual-audit/`. The second samples the shell's springs
@@ -46,6 +46,15 @@ done
 ffmpeg -i android-motion.mp4 -an -c:v libx264 -crf 28 -preset slow \
   -pix_fmt yuv420p -movflags +faststart android-motion-small.mp4
 ```
+
+## RC2 nested-session captures
+
+[Quick settings editor](android-tile-editor-dark.jpg) (int35) and
+[Home long-press menu](android-home-menu-dark.jpg) (int36) use the
+1920 × 1080 private nested test session with Russian labels. They illustrate
+the latest interaction surfaces, not direct DRM or performance measurements.
+The RC2 walkthrough uses selected frames from int36-screen, int35-hide and
+int30b-quiet with shortened holds; it is not continuous capture or FPS evidence.
 
 ## Windows and Alt+Tab
 

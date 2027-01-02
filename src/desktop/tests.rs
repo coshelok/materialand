@@ -528,6 +528,14 @@ fn android_home_style_full_hd() {
     };
     click(&mut state, 970., 440., 0x111);
     assert!(state.shell.quick_settings_open && state.shell.appearance_page);
+    on_pointer_motion(&mut state, (588., 252.).into(), 98);
+    pointer_button(&mut state, 0x110, true, 99);
+    assert!(state.shell.press_style.is_some());
+    assert_eq!(config::design().android.wallpaper, "bloom");
+    on_pointer_motion(&mut state, (758., 252.).into(), 100);
+    pointer_button(&mut state, 0x110, false, 101);
+    assert!(state.shell.press_style.is_none());
+    assert_eq!(config::design().android.wallpaper, "bloom");
     // Centers of the middle preview and right clock in the Full HD sheet.
     click(&mut state, 588., 252., 0x110);
     click(&mut state, 758., 380., 0x110);

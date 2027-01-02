@@ -1,6 +1,7 @@
 //! Returning home suspends windows; opening an existing app restores its slot.
 use super::*;
 pub fn show_home(state: &mut State) {
+    state.shell.cancel_starting();
     super::prepare_shell_overlay(state);
     let from_recents = state.capture_recents_home();
     state.overview.close(state.shell.reduce_motion);
@@ -37,14 +38,9 @@ pub fn show_home(state: &mut State) {
         state.shell.reveal_home();
     }
 }
-pub(super) fn launch_or_focus(
-    state: &mut State,
-    app: &config::AppEntry,
-    origin: Option<shell::RectF>,
-) {
+fn running_task(state: &State, app: &config::AppEntry) -> Option<smithay::desktop::Window> {
     let identity = app.identity();
-    let items = dock_items(state);
-    let existing = items
+    dock_items(state)
         .iter()
         .filter_map(|item| match item {
             DockItem::Focus {
@@ -55,8 +51,15 @@ pub(super) fn launch_or_focus(
             _ => None,
         })
         .max_by_key(|window| state.windows.recent.iter().rposition(|w| w == *window))
-        .cloned();
-    if let Some(window) = existing {
+        .cloned()
+}
+
+pub(super) fn launch_or_focus(
+    state: &mut State,
+    app: &config::AppEntry,
+    origin: Option<shell::RectF>,
+) {
+    if let Some(window) = running_task(state, app) {
         focus_task(state, window, origin);
     } else {
         let launch = state
@@ -64,6 +67,19 @@ pub(super) fn launch_or_focus(
             .spawn_program(&app.command_in_terminal(&state.shell.terminal), &app.name);
         if let (Some(id), Some(origin)) = (launch, origin) {
             state.shell.remember_app_launch(id, app, origin);
+        }
+    }
+}
+
+/// A deep link must both tell the single-instance client which page to
+/// display and bring its task back if Home previously suspended it.
+pub(super) fn open_settings_page(state: &mut State, page: &str, origin: Option<shell::RectF>) {
+    let launch = crate::app::settings::open_target(state, page);
+    if let Some(app) = shell::Shell::builtin_settings() {
+        if let Some(window) = running_task(state, &app) {
+            focus_task(state, window, origin);
+        } else if let (Some(id), Some(origin)) = (launch, origin) {
+            state.shell.remember_app_launch(id, &app, origin);
         }
     }
 }

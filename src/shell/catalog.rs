@@ -49,7 +49,9 @@ impl Shell {
         self.reset_launcher_scroll();
         self.search_source = None;
         self.launcher_layer.clear();
+        let ready = self.drawer.prepared.is_some();
         self.drawer = Default::default();
+        self.drawer.prepared = ready.then_some((0, 0));
 
         self.apps = apps;
         self.refresh_results(selected);
@@ -60,6 +62,7 @@ impl Shell {
             .update_defaults(defaults.iter().map(AppEntry::identity).collect());
         self.resolve_pins();
         self.resolve_home_apps();
+        self.sync_notice_dots();
     }
 
     pub(crate) fn set_app_icons(&mut self, icons: AppIcons) {
@@ -70,12 +73,16 @@ impl Shell {
             self.app_menu_layer.clear();
         }
         self.app_tiles.clear();
+        self.drawer.prepared = Some((0, 0));
         self.search_rows.clear();
         self.drag_icon = None;
         self.overview_cards.clear();
+        self.overview_header.clear();
+        self.statusbar_cache.clear();
         self.decor_cache.clear();
         self.dock_cache.clear();
         self.notice_layer.clear();
+        self.notice_stack = Default::default();
         self.qs_layer.clear();
     }
 }

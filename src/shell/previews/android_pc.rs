@@ -137,7 +137,10 @@ fn write_android_previews() {
         }
         let recent_scenes = ["recents", "choose", "no-recents", "split"];
         if recent_scenes.iter().any(|scene| include(scene)) {
-            use crate::desktop::{overview::Carousel, split::Side};
+            use crate::desktop::{
+                overview::{Carousel, Cells, TaskGrid},
+                split::Side,
+            };
             shell.sync_home_context(wf, hf, false, true);
             let layout = Carousel::new(wf, hf);
             let clients = (0..4)
@@ -204,27 +207,45 @@ fn write_android_previews() {
                     Theme::with_alpha(t.scrim, d.scrim_alpha),
                 );
                 let empty = scene == "no-recents";
+                let cells = Cells::for_tasks(clients.len());
+                let grid = TaskGrid::new(wf, hf, cells.columns as f32, cells.rows as f32);
                 if !empty {
                     for (i, client) in clients.iter().enumerate() {
-                        let r = layout.fit(
-                            i as f32 - 1.,
-                            0.,
-                            RectF {
-                                x: 0.,
-                                y: 0.,
-                                w: client.width() as f32,
-                                h: client.pixmap.height() as f32,
-                            },
+                        let (cw, ch) = (client.width() as f32, client.pixmap.height() as f32);
+                        let source = RectF {
+                            x: 0.,
+                            y: 0.,
+                            w: cw,
+                            h: ch,
+                        };
+                        let bounds = grid.map_or_else(
+                            || layout.fit(i as f32 - 1., 0., source),
+                            |g| g.card(cells.cell(i), 0., 0.),
                         );
+                        let scale = (bounds.w / cw).min(bounds.h / ch);
+                        let r = RectF {
+                            x: bounds.x + (bounds.w - cw * scale) / 2.,
+                            y: bounds.y + (bounds.h - ch * scale) / 2.,
+                            w: cw * scale,
+                            h: ch * scale,
+                        };
                         if r.x >= wf || r.right() <= 0. {
                             continue;
                         }
-                        let radius = d.card_radius * r.w / layout.preview.w;
+                        let radius =
+                            d.card_radius * r.w / grid.map_or(layout.preview.w, |g| g.size().0);
+                        if grid.is_some() && i == 1 {
+                            view.fill_round_rect(
+                                r.x - 3.,
+                                r.y - 3.,
+                                r.w + 6.,
+                                r.h + 6.,
+                                radius + 3.,
+                                t.primary,
+                            );
+                        }
                         view.fill_round_rect(r.x, r.y, r.w, r.h, radius, t.surface_container_low);
-                        let (cw, ch) = (client.width() as f32, client.pixmap.height() as f32);
-                        let scale = (r.w / cw).min(r.h / ch);
-                        let (tw, th) = (cw * scale, ch * scale);
-                        let (x, y) = (r.x + (r.w - tw) / 2., r.y + (r.h - th) / 2.);
+                        let (x, y, tw, th) = (r.x, r.y, r.w, r.h);
                         let clip = round_rect_path(x, y, tw, th, radius);
                         view.blit(
                             client,
@@ -232,15 +253,50 @@ fn write_android_previews() {
                             1.,
                             Some(&clip),
                         );
+                        if scene == "recents" {
+                            if let Some(badge) = Carousel::badge(r) {
+                                let (app, label) = [
+                                    ("Notes", ui("Notes", "Заметки")),
+                                    ("Photos", ui("Photos", "Фото")),
+                                    ("Terminal", ui("Terminal", "Терминал")),
+                                    ("Music", ui("Music", "Музыка")),
+                                ][i];
+                                let client = WindowMeta {
+                                    title: label.into(),
+                                    app_id: app.into(),
+                                };
+                                let surface = shell.paint_task_badge(
+                                    &t,
+                                    &mut fonts,
+                                    &client,
+                                    badge,
+                                    TaskBadge {
+                                        focused: i == 1,
+                                        ..TaskBadge::default()
+                                    },
+                                );
+                                view.blit(
+                                    &surface,
+                                    SkTransform::from_translate(badge.x, badge.y),
+                                    1.,
+                                    None,
+                                );
+                            }
+                        }
                     }
                 }
                 let info = RecentInfo {
                     app: (!empty).then_some(&meta),
-                    minimized: false,
+                    pressed: None,
                     index: 1,
                     count: if empty { 0 } else { 4 },
                     split: (scene == "choose").then_some(Side::Left),
                     notice: None,
+                };
+                let layout = if !empty && grid.is_some() {
+                    layout.for_grid()
+                } else {
+                    layout
                 };
                 let controls = shell.recent_controls(&t, &mut fonts, layout, info);
                 for (layer, alpha) in &controls.pieces {

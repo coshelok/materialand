@@ -38,6 +38,7 @@ mod design;
 pub use design::check_file as check_design_file;
 pub use design::compact_file as compact_config_file;
 pub use design::initialize_file as initialize_design_file;
+pub(crate) use design::Wallpaper;
 pub use design::{
     built_in_design, default_config_reference, design, initialize_design, install_design,
     preview_motion, settings_document, Design, QuickAction, DEFAULT_CONFIG, DESIGN_GENERATION,
