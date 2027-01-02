@@ -195,7 +195,12 @@ def run(binary, output):
             screen.key(ALT, False)
             screen.check("Alt release restores first client", (360, 500, BLUE), (1560, 500, BLUE), processes=clients)
             screen.chord(LOGO, LEFT)
-            wait_for("split choice opened", lambda: screen.sample(360, 500) != BLUE, compositor)
+            # Full HD Recents now lays out both live previews side by side.
+            # The left sample remains blue even though the chooser has opened.
+            screen.check("split choice shows both live previews", (360, 500, BLUE), (1560, 500, RED), processes=clients)
+            wait_for("split choice opened", lambda: all(
+                screen.sample(x, 200) not in (BLUE, RED) for x in (360, 1560)
+            ), compositor, *clients)
             screen.save("03-choose")
             screen.chord(ENTER)
             screen.check("side by side", (360, 500, BLUE), (1560, 500, RED), processes=clients)
