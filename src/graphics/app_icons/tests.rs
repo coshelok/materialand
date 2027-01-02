@@ -25,16 +25,18 @@ fn lookup_respects_theme_inheritance_cycles_hicolor_and_absolute_icons() {
     png(&fallback);
     let unthemed = root.join("pixmaps/editor.png");
     png(&unthemed);
-    let mut r = lookup::Resolver::test(root.clone(), "custom");
-    assert_eq!(r.find("browser", 56), Some(inherited));
-    assert_eq!(r.find("terminal", 56), Some(fallback));
-    assert_eq!(r.find("editor", 56), Some(unthemed.clone()));
-    assert_eq!(r.find(unthemed.to_str().unwrap(), 56), Some(unthemed));
-    assert!(r.find("not-installed", 56).is_none());
+    let mut resolver = lookup::Resolver::test(root.clone(), "custom");
+    let r = resolver.paths(56);
+    assert_eq!(r.find("browser"), Some(inherited));
+    assert_eq!(r.find("terminal"), Some(fallback));
+    assert_eq!(r.find("editor"), Some(unthemed.clone()));
+    assert_eq!(r.find(unthemed.to_str().unwrap()), Some(unthemed));
+    assert!(r.find("not-installed").is_none());
     let small = root.join("custom/16x16/apps/browser.png");
     png(&small);
+    let r = resolver.paths(56);
     assert_eq!(
-        r.find("browser", 56),
+        r.find("browser"),
         Some(small),
         "an inherited icon cannot override the selected theme"
     );
@@ -81,4 +83,31 @@ fn catalog_uses_fallback_for_oversized_sources_and_png_dimensions() {
         .unwrap();
     assert!(pixels::load(&path, 48).is_none());
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn symbolic_ink_survives_context_fill_and_theme_precedence() {
+    let dir = temp("symbolic");
+    for theme in ["custom", "hicolor"] {
+        let path = dir.join(theme);
+        std::fs::create_dir_all(path.join("symbolic/apps")).unwrap();
+        std::fs::write(
+            path.join("index.theme"),
+            "[Icon Theme]\nDirectories=symbolic/apps\n[symbolic/apps]\nSize=16\nType=Scalable\n",
+        )
+        .unwrap();
+        std::fs::write(path.join("symbolic/apps/browser-symbolic.svg"),
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path fill="context-fill" fill-opacity="context-fill-opacity" d="M2 2 h12 v12 h-12 z"/></svg>"#).unwrap();
+    }
+    let symbols = lookup::Resolver::test(dir.clone(), "custom")
+        .paths(68)
+        .symbolic_apps();
+    assert_eq!(
+        symbols["browser"],
+        dir.join("custom/symbolic/apps/browser-symbolic.svg")
+    );
+    let image = pixels::load(&symbols["browser"], 68).unwrap();
+    assert_eq!(image.pixmap.pixel(34, 34).unwrap().alpha(), 255);
+    assert_eq!(image.pixmap.pixel(1, 1).unwrap().alpha(), 0);
+    std::fs::remove_dir_all(dir).unwrap();
 }

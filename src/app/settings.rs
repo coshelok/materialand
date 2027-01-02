@@ -15,7 +15,7 @@ pub const TARGETS: &[(&str, &str, &str)] = &[
     (
         "appearance",
         "Appearance",
-        "theme palette wallpaper colors тема обои цвета",
+        "theme palette wallpaper colors тема обои цвета внешний вид",
     ),
     ("taskbar", "Taskbar", "dock tray pins док панель задач"),
     (
@@ -38,7 +38,7 @@ pub const TARGETS: &[(&str, &str, &str)] = &[
     (
         "displays",
         "Displays",
-        "screen monitor resolution refresh brightness экран яркость монитор",
+        "screen monitor resolution refresh brightness экран экраны яркость монитор",
     ),
     (
         "sound",
@@ -52,7 +52,7 @@ pub const TARGETS: &[(&str, &str, &str)] = &[
     (
         "reduce-motion",
         "Reduce motion",
-        "reduced motion убрать анимации",
+        "reduced motion убрать анимации уменьшить движение",
     ),
     ("clock", "Show clock", "clock часы"),
     ("date", "Show date", "дата"),
@@ -62,7 +62,11 @@ pub const TARGETS: &[(&str, &str, &str)] = &[
         "Quick settings tiles",
         "tiles order порядок плиток",
     ),
-    ("tray", "System tray order", "tray icons трей"),
+    (
+        "tray",
+        "System tray order",
+        "tray icons трей порядок значков",
+    ),
     ("palette", "Color source", "system palette палитра"),
     (
         "color-mode",
@@ -74,32 +78,82 @@ pub const TARGETS: &[(&str, &str, &str)] = &[
     ("history", "History limit", "история уведомлений"),
 ];
 
-pub fn open_target(state: &State, id: &str) {
-    open_with(state, format!("--settings={id}"));
-}
-pub fn open(state: &State, sound: bool) {
-    open_with(
-        state,
-        if sound {
-            "--sound-settings"
-        } else {
-            "--settings"
+/// Category colors shared by launcher results and the Settings sidebar.
+pub(crate) fn badge(id: &str) -> (u32, u32) {
+    match id {
+        "appearance" | "palette" | "color-mode" | "seed" | "variant" | "sound" => {
+            (0xffdae4, 0x842143)
         }
-        .into(),
-    );
-}
-fn open_with(state: &State, option: String) {
-    match std::env::current_exe() {
-        Ok(exe) => {
-            state
-                .launches
-                .spawn_program(&[exe.to_string_lossy().into_owned(), option], "Settings");
-        }
-        Err(error) => state.launches.failed("Settings", error),
+        "desktop" | "motion" | "reduce-motion" | "power" => (0xb6f2d3, 0x005136),
+        "displays" | "notifications" | "tiles" | "history" => (0xffe3b4, 0x6a4100),
+        "advanced" | "windows" | "bluetooth" => (0xe6deff, 0x49359b),
+        _ => (0xd3e4ff, 0x074585),
     }
 }
+
+pub fn open_target(state: &State, id: &str) -> Option<u64> {
+    open_with(state, format!("--settings={id}"))
+}
+pub fn open(state: &State) {
+    open_with(state, "--settings".into());
+}
+fn open_with(state: &State, option: String) -> Option<u64> {
+    match std::env::current_exe() {
+        Ok(exe) => state
+            .launches
+            .spawn_program(&[exe.to_string_lossy().into_owned(), option], "Settings"),
+        Err(error) => {
+            state.launches.failed("Settings", error);
+            None
+        }
+    }
+}
+/// Run in the short-lived --settings process, never on the compositor
+/// thread. Deliver the page before the restored task has finished opening.
+/// A missing owner, an older client or an unavailable bus falls through
+/// to the normal GApplication command-line path.
+fn activate_existing(page: &str) -> bool {
+    use zbus::{proxy::MethodFlags, zvariant::Value};
+    if std::env::var_os("MATERIALAND_SETTINGS_SOCKET").is_none() {
+        return false;
+    }
+    let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    else {
+        return false;
+    };
+    let activate = async {
+        let connection = zbus::Connection::session().await?;
+        let app = zbus::Proxy::new(
+            &connection,
+            "org.materialand.Settings",
+            "/org/materialand/Settings",
+            "org.freedesktop.Application",
+        )
+        .await?;
+        let params = vec![Value::from(page)];
+        let context = std::collections::HashMap::<&str, Value>::new();
+        app.call_with_flags::<_, _, ()>(
+            "ActivateAction",
+            MethodFlags::NoAutoStart.into(),
+            &("open-page", params, context),
+        )
+        .await
+    };
+    runtime.block_on(async {
+        matches!(
+            tokio::time::timeout(Duration::from_millis(250), activate).await,
+            Ok(Ok(Some(())))
+        )
+    })
+}
+
 pub fn launch(page: &str) -> Result<()> {
     use std::os::unix::process::CommandExt;
+    if activate_existing(page) {
+        return Ok(());
+    }
     let mut cmd = std::process::Command::new("python3");
     cmd.args([
         "-c",
@@ -111,6 +165,12 @@ pub fn launch(page: &str) -> Result<()> {
         page,
     ])
     .env("GDK_BACKEND", "wayland");
+    // Keep the small settings client on the same graphics API as the
+    // compositor. Avoid a second Vulkan device and its cold pipeline setup.
+    // Honor an explicit renderer, including the software fallback.
+    if std::env::var_os("GSK_RENDERER").is_none() {
+        cmd.env("GSK_RENDERER", "gl");
+    }
     // Process-local Pango registration keeps the UI in sync without
     // installing fonts or changing the user's fontconfig configuration.
     if let Some(dir) = crate::graphics::text::font_search_roots("")
@@ -298,7 +358,30 @@ impl Server {
                 };
                 let t = state.theme;
                 let design = config::design();
+                let badges = TARGETS
+                    .iter()
+                    .map(|(id, page, _)| (*page, badge(id)))
+                    .collect::<std::collections::BTreeMap<_, _>>();
                 Ok(json!({
+                    "badges": badges,
+                    // The shade and Style can change these while Settings
+                    // is still mapped. Read the live selection even if its
+                    // asynchronous write has not reached disk yet.
+                    "live": {
+                        "appearance.theme": if state.shell.using_system_palette {
+                            design.appearance.theme.as_str()
+                        } else if t.is_dark { "dark" } else { "light" },
+                        "appearance.color_mode": design.appearance.color_mode,
+                        "appearance.palette_source": design.appearance.palette_source,
+                        "appearance.variant": state.theme_spec.variant.name(),
+                        "appearance.reduce_motion": state.shell.reduce_motion,
+                        "android.wallpaper": design.android.wallpaper,
+                        "android.clock": design.android.clock,
+                        "android.show_timer": design.android.show_timer,
+                        "android.show_player": design.android.show_player,
+                        "android.tiles": design.android.tiles,
+                        "android.compact_tiles": design.android.compact_tiles,
+                    },
                     "dark": t.is_dark, "ru": crate::shell::russian(),
                     "scale": design.fonts.scale,
                     "motion": !state.shell.reduce_motion,
@@ -314,11 +397,15 @@ impl Server {
                     "tertiary": hex(t.tertiary_container), "on_tertiary": hex(t.on_tertiary_container),
                 }))
             } else if req.args["op"] == "apps" {
+                let icons = req.args["icons"] == true;
                 Ok(json!(state
                     .shell
-                    .apps
-                    .iter()
-                    .map(|app| json!([app.identity(), app.name, state.shell.is_pinned(app)]))
+                    .pin_choices()
+                    .map(|(app, pinned)| if icons {
+                        json!([app.identity(), app.name, pinned, app.icon])
+                    } else {
+                        json!([app.identity(), app.name, pinned])
+                    })
                     .collect::<Vec<_>>()))
             } else if req.args["op"] == "pin" {
                 if let Some(app) = state

@@ -41,6 +41,8 @@ enum Action {
 #[derive(Clone, Copy)]
 pub(super) struct Drag {
     start: Point<f64, Logical>,
+    held: f32,
+    pub(super) started: u32,
     origin: Origin,
     action: Action,
     size: (i32, i32),
@@ -48,6 +50,34 @@ pub(super) struct Drag {
 
 pub(in crate::input) fn active(state: &State) -> bool {
     state.launcher_swipe.direct.is_some()
+}
+
+pub(in crate::input) fn tick_home_hold(state: &mut State, dt: f32) -> bool {
+    let Some(drag) = state.launcher_swipe.direct.as_mut() else {
+        return false;
+    };
+    if drag.origin != Origin::Workspace
+        || !matches!(drag.action, Action::Tap)
+        || !state.swallowed_buttons.contains(&BTN_LEFT)
+    {
+        return false;
+    }
+    drag.held += dt;
+    if drag.held >= 0.48 {
+        let point = drag.start;
+        if drag.size == (state.display.size.w, state.display.size.h)
+            && origin(state) == Some(Origin::Workspace)
+            && !state.pointer.is_grabbed()
+        {
+            cancel_swipe(state);
+            state.shell.open_home_menu(point);
+            // Opening the menu under a held finger does not choose a row.
+            state.shell.consume_menu_release = true;
+        } else {
+            cancel_swipe(state);
+        }
+    }
+    true
 }
 
 fn origin(state: &State) -> Option<Origin> {
@@ -84,6 +114,7 @@ fn origin(state: &State) -> Option<Origin> {
             | Control::ShadePage
             | Control::ShadeHeader(_)
             | Control::ShadeSettings
+            | Control::EditTiles
             | Control::AppearancePage
             | Control::Style(_)
             | Control::AppearanceRetry),
@@ -154,7 +185,7 @@ fn origin(state: &State) -> Option<Origin> {
     }
 }
 
-pub(in crate::input) fn begin(state: &mut State, button: u32) -> bool {
+pub(in crate::input) fn begin(state: &mut State, button: u32, time: u32) -> bool {
     if !shell::android_mode()
         || button != BTN_LEFT
         || !state.swallowed_buttons.is_empty()
@@ -172,15 +203,24 @@ pub(in crate::input) fn begin(state: &mut State, button: u32) -> bool {
     state.launcher_swipe.context = Some(context);
     state.launcher_swipe.direct = Some(Drag {
         origin,
+        held: 0.,
         start: state.cursor,
+        started: time,
         action: Action::Tap,
         size: (state.display.size.w, state.display.size.h),
     });
-    if let Origin::ShadeItem(control @ (Control::Quick(_) | Control::Chip(_)), _) = origin {
+    if let Origin::ShadeItem(
+        control @ (Control::Quick(_) | Control::Chip(_) | Control::Style(_)),
+        _,
+    ) = origin
+    {
         crate::input::target::press(state, control, state.cursor);
     }
     if let Origin::Button(key) = origin {
-        state.shell.navigation_pressed = Some(key)
+        let size = state.display.size;
+        state
+            .shell
+            .press_system_key(size.w as f32, size.h as f32, key);
     }
     state.swallowed_buttons.insert(button);
     state.shell.consume_menu_release = true;
@@ -258,6 +298,9 @@ pub(super) fn cancel_control(state: &mut State) {
         if let Some(chip) = state.shell.press_chip.take() {
             state.shell.press_end(PressKey::Chip(chip));
         }
+        if let Some(hit) = state.shell.press_style.take() {
+            state.shell.press_end(PressKey::Style(hit.slot));
+        }
     }
 }
 pub(in crate::input) fn motion(state: &mut State, time: u32) -> bool {
@@ -284,7 +327,7 @@ pub(in crate::input) fn motion(state: &mut State, time: u32) -> bool {
     }
     let delta = state.cursor - drag.start;
     if matches!(drag.action, Action::Tap) && delta.x.hypot(delta.y) > 12. {
-        state.shell.navigation_pressed = None;
+        state.shell.release_system_key();
         let context = SwipeContext::current(state);
         drag.action = if state.launcher_swipe.context == Some(context) {
             drag.resolve(delta, context, &mut state.launcher_swipe.fingers)
@@ -294,6 +337,9 @@ pub(in crate::input) fn motion(state: &mut State, time: u32) -> bool {
         cancel_control(state);
         if matches!(drag.action, Action::Page) {
             state.launcher_swipe.page = Some(PageDrag::begin(state, true));
+        }
+        if matches!(drag.action, Action::Dismiss(..)) {
+            state.launcher_swipe.sample = Some((drag.started, 0.));
         }
         state.launcher_swipe.direct = Some(drag);
     }
@@ -314,6 +360,9 @@ pub(in crate::input) fn motion(state: &mut State, time: u32) -> bool {
         // This gesture owns the same clock and filter as panel pulls.
         let swipe = &mut state.launcher_swipe;
         if let Some((last, previous)) = swipe.sample {
+            if delta.x == previous {
+                return true;
+            }
             let elapsed = time.wrapping_sub(last);
             if (1..=100).contains(&elapsed) {
                 let speed = (delta.x - previous) as f32 * 1000. / elapsed as f32;
@@ -339,7 +388,7 @@ pub(in crate::input) fn end(state: &mut State, time: u32) -> bool {
         return false;
     };
     state.shell.consume_menu_release = false;
-    state.shell.navigation_pressed = None;
+    state.shell.release_system_key();
     if drag.size != (state.display.size.w, state.display.size.h) || !shell::android_mode() {
         cancel_swipe(state);
         return true;
@@ -361,7 +410,7 @@ pub(in crate::input) fn end(state: &mut State, time: u32) -> bool {
     let enough = delta.x.abs() >= 64.;
     match drag.action {
         Action::Tap if matched => match drag.origin {
-            Origin::ShadeItem(Control::Quick(_) | Control::Chip(_), _) => {
+            Origin::ShadeItem(Control::Quick(_) | Control::Chip(_) | Control::Style(_), _) => {
                 finish_compositor_press(state, state.cursor)
             }
             Origin::ShadeItem(control, _) => {

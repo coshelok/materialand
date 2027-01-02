@@ -20,6 +20,10 @@ pub fn on_pointer_motion(state: &mut State, location: Point<f64, Logical>, time:
             .clamp(0.0, f64::from((state.display.size.h - 1).max(0))),
     ));
     state.cursor = location;
+    if state.shell.editing_tiles() {
+        state.shell.tile_editor_motion(location);
+        return;
+    }
     if state.shell.editing_widgets() {
         state.shell.widget_motion(location);
         return;
@@ -155,6 +159,25 @@ pub fn on_pointer_motion(state: &mut State, location: Point<f64, Logical>, time:
 }
 pub(super) fn refresh_focus(state: &mut State, time: u32) {
     let selected = target(state, state.cursor);
+    if shell::android_mode() {
+        let home = matches!(
+            selected,
+            Target::Desktop | Target::Shell(super::target::Control::Home(_))
+        );
+        state
+            .shell
+            .hover_page_indicator(home.then_some(state.cursor));
+    }
+    if let Some(menu) = &mut state.shell.app_menu {
+        if shell::android_mode() {
+            if let Target::Shell(super::target::Control::AppMenu(row)) = selected {
+                menu.selected = row;
+                menu.highlight = true;
+            } else {
+                menu.highlight = false;
+            }
+        }
+    }
     state.shell.hover_tile = match selected {
         Target::Shell(
             super::target::Control::Quick(a) | super::target::Control::ConnectionPage(a),
@@ -224,7 +247,27 @@ fn release_volume(state: &mut State) {
 }
 
 pub(crate) fn pointer_button(state: &mut State, button: u32, pressed: bool, time: u32) {
-    if state.shell.editing_widgets() && !state.forwarded_buttons.contains(&button) {
+    if pressed && state.shell.starting_app() && !state.pointer.is_grabbed() {
+        if state.available_area().to_f64().contains(state.cursor) && state.shell.cancel_starting() {
+            // Dismiss on tap without launching an obscured shortcut underneath.
+            state.super_tap.cancel();
+            state.swallowed_buttons.insert(button);
+            state.shell.consume_menu_release |= button == BTN_LEFT;
+            return;
+        }
+        // Keep the system keys in the app row until the release.
+        let size = state.display.size;
+        if state
+            .shell
+            .system_key(size.w as f32, size.h as f32, state.cursor)
+            .is_none()
+        {
+            state.shell.dismiss_starting();
+        }
+    }
+    if (state.shell.editing_widgets() || state.shell.editing_tiles())
+        && !state.forwarded_buttons.contains(&button)
+    {
         if pressed {
             state.swallowed_buttons.insert(button);
             state.super_tap.cancel();
@@ -233,8 +276,28 @@ pub(crate) fn pointer_button(state: &mut State, button: u32, pressed: bool, time
         }
         if button == BTN_LEFT {
             state.shell.consume_menu_release = false;
-            state.shell.widget_button(state.cursor, pressed);
-            state.shell.consume_menu_release = pressed && !state.shell.editing_widgets();
+            if state.shell.editing_tiles() {
+                let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
+                let key = state.shell.system_key(w, h, state.cursor);
+                if pressed {
+                    if let Some(key) = key {
+                        state.shell.press_system_key(w, h, key);
+                        return;
+                    }
+                } else if let Some(start) = state.shell.navigation_pressed {
+                    state.shell.release_system_key();
+                    if key == Some(start) {
+                        super::navigation::system(state, start, time);
+                    }
+                    return;
+                }
+                if let Some(edits) = state.shell.tile_editor_button(state.cursor, pressed) {
+                    state.apply_tile_edits(edits);
+                }
+            } else {
+                state.shell.widget_button(state.cursor, pressed);
+                state.shell.consume_menu_release = pressed && !state.shell.editing_widgets();
+            }
         }
         return;
     }
@@ -306,7 +369,7 @@ pub(crate) fn pointer_button(state: &mut State, button: u32, pressed: bool, time
         }
         return;
     }
-    if super::gestures::direct::begin(state, button) {
+    if super::gestures::direct::begin(state, button, time) {
         return;
     }
     const BTN_SIDE: u32 = 0x113;

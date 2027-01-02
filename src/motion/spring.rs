@@ -35,7 +35,7 @@ impl Spring {
     }
 
     /// Expressive shell geometry: a gentle, visible overshoot and soft landing.
-    /// Tuned for desktop panel sizes; not an exact Android platform token.
+    /// The Android profile supplies the Material 3 default spatial pair.
     pub fn spatial(value: f32) -> Self {
         let design = crate::config::design();
         Self::at(

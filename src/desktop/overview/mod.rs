@@ -6,11 +6,13 @@ use crate::{
 };
 mod card_motion;
 mod carousel;
+mod grid;
 mod presentation;
 use super::split::Side;
 use card_motion::CardMotion;
 pub(crate) use carousel::Carousel;
 use carousel::Drag;
+pub(crate) use grid::{Cells, TaskGrid};
 #[cfg(test)]
 pub(crate) use presentation::{card_pose, interpolate_frame};
 #[derive(Clone)]
@@ -33,6 +35,7 @@ pub struct OverviewItem {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OverviewAction {
     Select,
+    Options,
     Close,
     Split,
     Previous,
@@ -62,6 +65,7 @@ pub struct Overview {
     pub items: Vec<OverviewItem>,
     pub selected: usize,
     pub pending_split: Option<SplitChoice>,
+    exiting_split: Option<Side>,
     pub pressed: Option<OverviewHit>,
     pub background_pressed: bool,
     scroll_accum: f64,
@@ -73,6 +77,7 @@ pub struct Overview {
     progress: Spring,
     position: Spring,
     grid_page: Spring,
+    dimensions: grid::Dimensions,
     reduced: bool,
 }
 impl Default for Overview {
@@ -83,6 +88,7 @@ impl Default for Overview {
             items: vec![],
             selected: 0,
             pending_split: None,
+            exiting_split: None,
             pressed: None,
             background_pressed: false,
             scroll_accum: 0.0,
@@ -98,6 +104,7 @@ impl Default for Overview {
             ),
             position: card_motion::row_spring(0.0),
             grid_page: card_motion::row_spring(0.0),
+            dimensions: grid::Dimensions::default(),
             reduced: false,
         }
     }
@@ -111,6 +118,7 @@ impl Overview {
         let row = card_motion::row_spring(0.);
         self.position.retune(row);
         self.grid_page.retune(row);
+        self.dimensions.retune(row);
         let dismiss = Spring::at(0., d.dismiss_stiffness, d.dismiss_damping);
         for item in &mut self.items {
             item.motion.retune(row, dismiss);
@@ -149,8 +157,26 @@ impl Overview {
     pub fn card_offset(&self, index: usize) -> f32 {
         self.items.get(index).map_or(0.0, |i| i.motion.offset())
     }
+    pub(crate) fn task_grid(&self, w: f32, h: f32) -> Option<TaskGrid> {
+        if self.items.is_empty() {
+            return None;
+        }
+        self.dimensions.layout(w, h)
+    }
+
+    pub(crate) fn vertical_step(&self, w: f32, h: f32) -> i32 {
+        if self.task_grid(w, h).is_some() {
+            self.dimensions.columns() as i32
+        } else {
+            1
+        }
+    }
+
     pub fn card_size(&self, w: f32, h: f32) -> (f32, f32) {
         if shell::android_mode() {
+            if let Some(grid) = self.task_grid(w, h) {
+                return grid.size();
+            }
             let r = Carousel::new(w, h).preview;
             return (r.w, r.h);
         }
@@ -185,6 +211,13 @@ impl Overview {
     }
     pub fn card(&self, w: f32, h: f32, index: usize) -> RectF {
         if shell::android_mode() {
+            if let (Some(grid), Some(item)) = (self.task_grid(w, h), self.items.get(index)) {
+                return grid.card(
+                    item.motion.grid_position(),
+                    self.grid_page.value(),
+                    item.motion.offset(),
+                );
+            }
             let layout = Carousel::new(w, h);
             return if let Some(item) = self.items.get(index) {
                 layout.fit(
@@ -304,14 +337,19 @@ impl Overview {
     }
 
     fn center_selected(&mut self, reduced: bool) {
-        self.position
-            .set_target(self.items[self.selected].motion.slot_target());
+        let slot = self.items[self.selected].motion.slot_target();
+        self.position.set_target(slot);
         let d = &config::design().overview;
-        self.grid_page.set_target(
-            (self.items[self.selected].motion.slot_target()
-                / (d.grid_columns * d.grid_rows) as f32)
-                .floor(),
-        );
+        let mut page = (slot / (d.grid_columns * d.grid_rows) as f32).floor();
+        if shell::android_mode() && page > 0. {
+            let count = self
+                .items
+                .iter()
+                .filter(|item| item.motion.occupies_slot())
+                .count();
+            page = page.min(Cells::last_page(count));
+        }
+        self.grid_page.set_target(page);
         if reduced {
             self.position.finish();
             self.grid_page.finish();
@@ -334,7 +372,20 @@ impl Overview {
         self.notice = None;
         self.pending_split.take().is_some()
     }
+    pub(crate) fn visible_split_choice(&self) -> Option<Side> {
+        if self.open {
+            self.pending_split.as_ref().map(|choice| choice.side)
+        } else {
+            self.exiting_split
+        }
+    }
+
     pub fn close(&mut self, reduced: bool) {
+        if self.open {
+            // Routing can clear pending_split immediately. Keep its outgoing
+            // controls until the card animation has left the screen.
+            self.exiting_split = self.pending_split.as_ref().map(|choice| choice.side);
+        }
         if let Some(hit) = self.pressed {
             self.cancel_drag(hit.index, reduced);
         }
@@ -357,6 +408,7 @@ impl Overview {
         }
         let mut active =
             self.progress.step_panel(dt) | self.position.step(dt) | self.grid_page.step(dt);
+        active |= self.dimensions.tick(dt, self.reduced);
         let arrived = self.open && self.progress.value() >= 1.;
         for item in &mut self.items {
             if arrived {
@@ -368,10 +420,20 @@ impl Overview {
         active
     }
     fn relayout(&mut self, reduced: bool) {
+        let cells = shell::android_mode().then(|| {
+            let count = self
+                .items
+                .iter()
+                .filter(|item| item.motion.occupies_slot())
+                .count();
+            let cells = Cells::for_tasks(count);
+            self.dimensions.retarget(cells, reduced);
+            cells
+        });
         let mut slot = 0.0;
         for item in &mut self.items {
             if item.motion.occupies_slot() {
-                item.motion.retarget_slot(slot, reduced);
+                item.motion.retarget_slot(slot, cells, reduced);
                 slot += 1.0;
             }
         }
@@ -394,7 +456,11 @@ impl Overview {
         self.drag = Drag::Tap;
         self.drag_start = pos;
         self.drag_y = 0.0;
-        if let Some(item) = self.items.get_mut(hit.index) {
+        if let Some(item) = self
+            .items
+            .get_mut(hit.index)
+            .filter(|_| hit.action == OverviewAction::Select)
+        {
             self.drag_base = item.motion.offset();
             item.motion.hold();
         }
@@ -489,6 +555,9 @@ impl State {
             }
             return;
         }
+        // The layout is a destination for the opening gesture. Only
+        // subsequent insertions and dismissals should animate its geometry.
+        self.overview.relayout(true);
         let focused = self.windows.focused.as_ref();
         self.overview.selected = self
             .overview
@@ -496,16 +565,12 @@ impl State {
             .iter()
             .position(|item| Some(&item.window) == focused)
             .unwrap_or(0);
-        let slot = self
-            .overview
-            .items
-            .get(self.overview.selected)
-            .map_or(0.0, |i| i.motion.slot_target());
-        self.overview.position.snap(slot);
-        let d = &config::design().overview;
-        self.overview
-            .grid_page
-            .snap((slot / (d.grid_columns * d.grid_rows) as f32).floor());
+        if self.overview.items.is_empty() {
+            self.overview.position.snap(0.);
+            self.overview.grid_page.snap(0.);
+        } else {
+            self.overview.center_selected(true);
+        }
     }
     pub fn sync_overview(&mut self) {
         use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State as XdgState;
@@ -529,6 +594,16 @@ impl State {
                 if changed {
                     top.send_configure();
                 }
+            }
+        }
+        if let Some(shell::MenuTarget::Task { window, .. }) =
+            self.shell.app_menu.as_ref().map(|m| &m.target)
+        {
+            if !self.overview.open
+                || !self.windows.order.contains(window)
+                || !self.window_has_content(window)
+            {
+                self.shell.close_app_menu();
             }
         }
         if !self.overview.visible() {
@@ -659,6 +734,25 @@ impl State {
         }
         match hit.action {
             OverviewAction::AllApps => unreachable!(),
+            OverviewAction::Options => {
+                if !shell::android_mode() || self.overview.pending_split.is_some() {
+                    return;
+                }
+                let rect = self
+                    .overview_pose(
+                        self.display.size.w as f32,
+                        self.display.size.h as f32,
+                        hit.index,
+                    )
+                    .visible_rect();
+                let Some(badge) = Carousel::badge(rect) else {
+                    return;
+                };
+                let meta = self.window_meta(&item.window);
+                self.overview.selected = hit.index;
+                self.overview.navigate(0, self.shell.reduce_motion);
+                self.shell.open_task_menu(item.window, &meta, badge);
+            }
             OverviewAction::Previous => self.overview.navigate(-1, self.shell.reduce_motion),
             OverviewAction::Next => self.overview.navigate(1, self.shell.reduce_motion),
             OverviewAction::SwapSides => {

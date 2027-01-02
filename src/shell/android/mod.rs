@@ -11,6 +11,10 @@ mod icons;
 mod wallpaper;
 pub(super) use wallpaper::{bloom, bloom_photo, horizon};
 
+pub(super) fn color(rgb: u32) -> Color {
+    Color::from_rgba8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8, 255)
+}
+
 fn system_russian() -> bool {
     static RU: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *RU.get_or_init(|| {
@@ -92,28 +96,28 @@ pub(super) fn setting_label(index: usize) -> &'static str {
         return english;
     }
     match id {
-        "appearance" => "Внешний вид",
+        "appearance" => "Оформление",
         "taskbar" => "Панель задач",
-        "desktop" => "Рабочий стол и приложения",
+        "desktop" => "Экран и приложения",
         "windows" => "Окна",
         "input" => "Клавиатура и мышь",
-        "motion" => "Анимации",
+        "motion" => "Анимация",
         "notifications" => "Уведомления и шторка",
-        "displays" => "Экраны",
+        "displays" => "Дисплей",
         "sound" => "Звук",
         "network" => "Сеть",
         "power" => "Питание",
         "advanced" => "Дополнительно",
-        "reduce-motion" => "Уменьшить движение",
+        "reduce-motion" => "Меньше движения",
         "clock" => "Показывать часы",
         "date" => "Показывать дату",
         "layout" => "Режим рабочего стола",
         "tiles" => "Плитки быстрых настроек",
-        "tray" => "Порядок значков",
+        "tray" => "Значки в строке состояния",
         "palette" => "Источник цветов",
-        "color-mode" => "Светлая и тёмная тема",
+        "color-mode" => "Цветовая тема",
         "seed" => "Основной цвет",
-        "variant" => "Вариант палитры",
+        "variant" => "Стиль палитры",
         "history" => "Лимит истории",
         _ => english,
     }

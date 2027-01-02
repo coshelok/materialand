@@ -27,6 +27,10 @@ impl Ticker {
             state.theme = theme;
             state.shell.using_system_palette = true;
         }
+        let size = state.display.size;
+        state
+            .shell
+            .prepare_style_images(&state.theme, size.w as f32, size.h as f32);
         state.launches.wake = wake.clone();
         state.launches.direct_session = state.session_mode;
         state.services.media = crate::system::media::Media::new(wake.clone());
@@ -136,8 +140,19 @@ impl Ticker {
         let now = Instant::now();
         let dt = animation_step(now - self.last_frame, interval, self.animating);
         self.last_frame = now;
-        state.shell.sync_wallpaper(&state.theme);
+        dirty |= state.shell.update_wallpaper(
+            state.theme,
+            state.display.size.w as u32,
+            state.display.size.h as u32,
+            &state.launches.wake,
+        );
+        if state.shell.quick_settings_open && state.shell.appearance_page
+            || state.shell.home_menu_open()
+        {
+            dirty |= state.shell.prepare_style_images(&state.theme, w, h);
+        }
         self.animating = crate::input::tick_touchpad_scroll(state, dt)
+            | state.shell.advance_shade_colors(state.theme.is_dark, dt)
             | state.shell.tick(dt)
             | state.tick_overview(dt)
             | state.tick_split(dt)
@@ -174,6 +189,34 @@ impl Ticker {
 }
 
 impl State {
+    /// Spend a fraction of the time left after submission preparing tiles.
+    /// Never queue a new frame or compete with a short presentation deadline.
+    pub(crate) fn prepare_during_wait(&mut self, remaining: Duration) -> bool {
+        if remaining < Duration::from_millis(3) {
+            return false;
+        }
+        let size = self.display.size;
+        if !self.shell.quick_settings_open {
+            self.shell
+                .prepare_style_images(&self.theme, size.w as f32, size.h as f32);
+        }
+        self.shell.prepare_app_grid(
+            &mut self.fonts,
+            &self.theme,
+            size.w as f32,
+            size.h as f32,
+            (remaining / 4).min(Duration::from_micros(1100)),
+        )
+    }
+
+    pub(crate) fn idle_delay(&mut self) -> Duration {
+        if self.prepare_during_wait(Duration::from_secs(1)) {
+            Duration::from_millis(4)
+        } else {
+            Duration::from_secs(1)
+        }
+    }
+
     pub(crate) fn focus_action(&mut self, action: crate::shell::FocusAction) {
         let now = Instant::now();
         if self.tick_focus(now)

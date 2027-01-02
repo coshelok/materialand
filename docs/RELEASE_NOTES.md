@@ -1,3 +1,34 @@
+# Materialand 0.11.0-rc2
+
+Pixel-inspired desktop refresh — second release candidate. Not a stable release.
+
+- Home: gesture-linked page indicator, hover navigation, long-press menu and
+  quick wallpaper selection; native transitions into Home settings.
+- Quick settings: reorder, resize, hide and restore tiles in the shade;
+  changes are committed only on confirmation. Keyboard navigation is supported.
+- Notifications: grouped cards, reversible expand/collapse, staggered clear,
+  app notification dots and distinct empty/quiet states.
+- System UI: Android-style battery silhouette, refined sliders and
+  checked/pressed states, separately cached taskbar artwork.
+- Improved window, drawer and overlay transitions; background preparation of
+  wallpaper thumbnails and more consistent input ownership.
+- Fixed reverse Alt+Tab direction with XKB Alt+Shift layout switching.
+
+Validation: 428 active tests and 31 opt-in Wayland, software EGL and
+private D-Bus tests passed, including reverse Alt+Tab on us,ru with
+grp:alt_shift_toggle. Strict Clippy and formatting passed. The preview
+gallery was regenerated at 1920 × 1080. The locked optimized release build
+and isolated staged installation passed; the binary reports 0.11.0-rc2.
+The new interaction walkthrough uses sampled nested-session frames.
+
+Experimental limitations: one output at scale 1, native Wayland only, no
+secure session lock or touchscreen support. Direct DRM startup, physical
+gestures, hardware services and real GPU frame pacing remain unverified.
+
+[Installation](INSTALLATION.md) · [Controls](USAGE.md) · [Validation](VALIDATION.md)
+
+---
+
 # Materialand 0.11.0-rc1
 
 Pixel-inspired desktop refresh — release candidate. Not a stable release.

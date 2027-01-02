@@ -5,7 +5,10 @@ use smithay::{
     input::pointer::AxisFrame,
 };
 pub fn on_pointer_axis<B: InputBackend>(state: &mut State, event: B::PointerAxisEvent) {
-    if state.shell.editing_widgets() {
+    if state.shell.dismiss_starting() {
+        return;
+    }
+    if state.shell.editing_widgets() || state.shell.editing_tiles() {
         return;
     }
     state.super_tap.cancel();

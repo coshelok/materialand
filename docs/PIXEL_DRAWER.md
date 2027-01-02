@@ -15,8 +15,10 @@ destinations within reach on a 1920 × 1080 desktop. The field uses the same
 baseline and insets when a user starts typing. The magnifier gains a filled
 background, the field gains an outline and the clear button keeps a larger
 target than the glyph. The scope buttons contract during a press. Moving
-the keyboard selection adds an outline to the tile. The floating sheet
-retains a handle. A fullscreen sheet meets the status bar without one.
+the keyboard selection adds an outline to the tile. At 1920 × 1080 the
+wide Android sheet opens below the status area, 1620 px wide, with five
+complete app rows. The leading corners and the top inset leave a strip
+of the wallpaper visible.
 
 ## Rendering and input
 

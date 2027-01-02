@@ -5,6 +5,7 @@ mod cards;
 mod dial;
 mod layout;
 mod model;
+mod pager;
 mod paint;
 mod player;
 mod widgets;
@@ -16,6 +17,7 @@ pub struct Home {
     board: board::Board,
     drop_cache: LayerCache,
     page_dot: LayerCache,
+    pager: pager::Pager,
     glance: LayerCache,
     search: LayerCache,
     timer_cache: LayerCache,
@@ -63,6 +65,7 @@ impl Home {
             board: board::Board::default(),
             drop_cache: LayerCache::default(),
             page_dot: LayerCache::default(),
+            pager: Default::default(),
             glance: LayerCache::default(),
             search: LayerCache::default(),
             timer_cache: LayerCache::default(),
@@ -84,7 +87,8 @@ impl Home {
         }
     }
     pub(super) fn tick(&mut self, dt: f32) -> bool {
-        let mut active = self.board.tick(dt)
+        let mut active = self.pager.visibility.step(dt)
+            | self.board.tick(dt)
             | self.position.step(dt)
             | self.reveal.step(dt)
             | self.music_entry.step(dt);
@@ -102,6 +106,7 @@ impl Home {
         self.music_entry.retune(spatial.scaled(speed));
         self.reveal.retune(spatial.scaled(speed));
         self.position.retune(Self::page_spring());
+        self.pager.visibility.retune(Spring::effects(0.));
         for (x, y) in self.icon_motion.values_mut() {
             x.retune(spatial);
             y.retune(spatial);
@@ -109,6 +114,7 @@ impl Home {
     }
     pub(super) fn snap(&mut self) {
         self.board.finish();
+        self.pager.visibility.finish();
         self.position.finish();
         self.music_entry.finish();
         self.reveal.finish();

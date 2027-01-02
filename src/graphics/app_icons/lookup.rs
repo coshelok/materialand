@@ -49,38 +49,36 @@ impl Resolver {
             themes: HashMap::new(),
         }
     }
-    pub fn find(&mut self, name: &str, size: u32) -> Option<PathBuf> {
-        let path = Path::new(name);
-        if path.is_absolute() {
-            return path.is_file().then(|| path.to_owned());
-        }
-        if name.is_empty() || name.contains('/') || name.contains('\\') {
-            return None;
-        }
+    /// One catalog has a single target size. Traverse the inheritance
+    /// graph and check installed directories once, before looking up names.
+    pub fn paths(&mut self, size: u32) -> IconPaths {
+        let mut paths = Vec::new();
         let mut visited = HashSet::new();
         let theme = self.theme.clone();
-        self.in_theme(name, size, &theme, &mut visited)
-            .or_else(|| self.in_theme(name, size, "hicolor", &mut visited))
-            .or_else(|| {
-                self.roots
-                    .iter()
-                    .chain(&self.fallback)
-                    .find_map(|dir| candidate(dir, name))
-            })
+        self.collect(size, &theme, &mut visited, &mut paths);
+        self.collect(size, "hicolor", &mut visited, &mut paths);
+        paths.extend(
+            self.roots
+                .iter()
+                .chain(&self.fallback)
+                .filter(|p| p.is_dir())
+                .cloned(),
+        );
+        IconPaths(paths)
     }
-    fn in_theme(
+    fn collect(
         &mut self,
-        name: &str,
         size: u32,
         theme: &str,
         visited: &mut HashSet<String>,
-    ) -> Option<PathBuf> {
+        paths: &mut Vec<PathBuf>,
+    ) {
         if theme.contains('/')
             || theme == ".."
             || visited.len() >= 32
             || !visited.insert(theme.to_owned())
         {
-            return None;
+            return;
         }
         if !self.themes.contains_key(theme) {
             let parsed = self
@@ -152,15 +150,16 @@ impl Resolver {
         dirs.sort_by_key(|(_, lo, hi)| lo.saturating_sub(size).max(size.saturating_sub(*hi)));
         for (sub, _, _) in dirs {
             for root in &self.roots {
-                if let Some(path) = candidate(&root.join(theme).join(&sub), name) {
-                    return Some(path);
+                let path = root.join(theme).join(&sub);
+                if path.is_dir() {
+                    paths.push(path);
                 }
             }
         }
         let parents = t.parents.clone();
-        parents
-            .into_iter()
-            .find_map(|p| self.in_theme(name, size, &p, visited))
+        for p in parents {
+            self.collect(size, &p, visited, paths);
+        }
     }
     #[cfg(test)]
     pub fn test(root: PathBuf, theme: &str) -> Self {
@@ -172,20 +171,53 @@ impl Resolver {
         }
     }
 }
-fn candidate(dir: &Path, name: &str) -> Option<PathBuf> {
-    if ["png", "svg", "xpm"]
-        .iter()
-        .any(|ext| name.ends_with(&format!(".{ext}")))
-    {
-        let p = dir.join(name);
-        if p.is_file() {
-            return Some(p);
+pub(super) struct IconPaths(Vec<PathBuf>);
+
+impl IconPaths {
+    /// Symbolic variants are sparse. Enumerate app directories once, in
+    /// theme order, instead of probing every missing variant for every app.
+    pub fn symbolic_apps(&self) -> HashMap<String, PathBuf> {
+        let mut found = HashMap::new();
+        for dir in self.0.iter().filter(|d| d.ends_with("apps")) {
+            let Ok(entries) = std::fs::read_dir(dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                if let Some(id) = name.to_str().and_then(|n| n.strip_suffix("-symbolic.svg")) {
+                    found.entry(id.to_owned()).or_insert_with(|| entry.path());
+                }
+            }
         }
+        found
     }
-    ["png", "svg", "xpm"]
-        .iter()
-        .map(|ext| dir.join(format!("{name}.{ext}")))
-        .find(|p| p.is_file())
+
+    pub fn find(&self, name: &str) -> Option<PathBuf> {
+        let path = Path::new(name);
+        if path.is_absolute() {
+            return path.is_file().then(|| path.to_owned());
+        }
+        if name.is_empty() || name.contains('/') || name.contains('\\') {
+            return None;
+        }
+        let exact = matches!(
+            path.extension().and_then(|e| e.to_str()),
+            Some("png" | "svg" | "xpm")
+        );
+        let names = ["png", "svg", "xpm"].map(|ext| format!("{name}.{ext}"));
+        for dir in &self.0 {
+            if exact {
+                let p = dir.join(name);
+                if p.is_file() {
+                    return Some(p);
+                }
+            }
+            if let Some(path) = names.iter().map(|n| dir.join(n)).find(|p| p.is_file()) {
+                return Some(path);
+            }
+        }
+        None
+    }
 }
 fn ini(text: &str) -> HashMap<String, HashMap<String, String>> {
     let mut groups: HashMap<String, HashMap<String, String>> = HashMap::new();

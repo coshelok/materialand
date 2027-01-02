@@ -98,6 +98,9 @@ pub fn navigation_rect(w: f32, h: f32) -> RectF {
 }
 impl Shell {
     pub fn sync_home_context(&mut self, w: f32, h: f32, home: bool, overview: bool) -> bool {
+        // Move the shelf down to the app row as soon as the icon unfolds.
+        // Otherwise the work area cuts the Home search field in half.
+        let home = home && !self.starting_app();
         let active = home && !overview;
         let shelf = active && tablet_home_shelf(w, h);
         let changed = self.home_taskbar != shelf

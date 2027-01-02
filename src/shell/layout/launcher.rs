@@ -252,23 +252,7 @@ impl ResultLayout {
     pub(in crate::shell) fn row_path(self) -> Path {
         let (w, h) = self.size;
         let (a, b) = self.row_radii;
-        if a == b {
-            return round_rect_path(0., 0., w, h, a);
-        }
-        let (a, b) = (a.min(w.min(h) * 0.5), b.min(w.min(h) * 0.5));
-        let (ta, tb) = (a * 0.447_715_2, b * 0.447_715_2);
-        let mut path = PathBuilder::new();
-        path.move_to(a, 0.);
-        path.line_to(w - a, 0.);
-        path.cubic_to(w - ta, 0., w, ta, w, a);
-        path.line_to(w, h - b);
-        path.cubic_to(w, h - tb, w - tb, h, w - b, h);
-        path.line_to(b, h);
-        path.cubic_to(tb, h, 0., h - tb, 0., h - b);
-        path.line_to(0., a);
-        path.cubic_to(0., ta, ta, 0., a, 0.);
-        path.close();
-        path.finish().unwrap()
+        crate::graphics::canvas::row_path(0., 0., w, h, a, b)
     }
 
     pub fn rect(self, slot: usize, scroll: f32) -> RectF {
@@ -318,8 +302,8 @@ impl ResultLayout {
 
     pub(in crate::shell) fn row_reveal(self, tile: RectF, progress: f32) -> f32 {
         let row = ((tile.y - self.viewport.y) / self.viewport.h.max(1.)).clamp(0., 1.);
-        let start = 0.09 + 0.54 * row;
-        crate::motion::smooth_opacity((progress - start) / (0.82 + 0.18 * row - start))
+        let start = 0.085 + 0.675 * row;
+        crate::motion::smooth_opacity((progress - start) / (0.50 - 0.11 * row).min(1. - start))
     }
 
     // The revealed part shrinks towards its bottom centre, including

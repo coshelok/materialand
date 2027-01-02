@@ -6,6 +6,82 @@ task. Original request: collect every audit finding likely to frustrate an
 ordinary user or lead to an issue, then start fixing them. Fixes are authorized;
 publishing GitHub issues, commits, messages, and releases was not requested.
 
+## Pixel interaction review continued — 2027-01-02
+
+The current working tree includes the user's RC1 changes and the fixes to
+search, resizing, app aliases, icon fallbacks, contrast and preview generation.
+The comparison snapshot for this pass is in `target/pixel-session/saved`.
+Test sessions use separate copies of the latest profile, including the saved
+Legacy motion selection. Keep the actual user files unchanged.
+
+- [x] Recheck Home, All apps, the shade and Style on a running 1920 × 1080
+  nested session. The first open still spends a long frame painting artwork.
+  The empty notification state can be cut in half during a pull.
+- [x] Prepare the first drawer page during idle time and Style samples off the
+  render thread. Check the empty shade and pointer tracking under a held pull.
+- [x] Run cold launch, cancellation, restore, Home and Settings search paths.
+  The first warm deep link showed the previous page for about half a second.
+  After routing via the existing GApplication action, the first readable
+  restored frame already showed the requested page.
+- [x] Revisit light and dark schemes, gestures and secondary surfaces in a
+  live session. Verify interrupted pulls, menu targets, shade theme reversal,
+  pin management and changes to the wallpaper while Style stays open.
+  The nested 1080p session kept the previous choice on a cancelled press,
+  showed the final wallpaper after a rapid sequence and replayed the motion
+  preset with actual pressure, panel and opacity curves.
+- [x] Recheck Recents with multiple live tasks. Verified the grid with four
+  and seven nested clients, the last column after a swipe, the task menu,
+  split choice, keyboard dismissal, the last window and All apps from an
+  empty overview. Hardware gestures have a separate acceptance pass.
+- [x] Check [notification motion](NOTIFICATION_MOTION.md) on the private
+  bus in the nested session. Four messages fit above the footer, including
+  the last card's corners. Rechecked grouping, scroll, dismissal, Clear all,
+  quiet mode, timestamps, status symbols and notification dots. Eleven
+  messages exercised expansion beyond the visible viewport.
+- [x] Recheck the page indicator, hover controls and direct flings on Home.
+  The partial mark followed the held page. A quick flick, a paused flick
+  and a reversal reached the intended pages in a nested session.
+- [x] [Edit the Quick Settings layout](QUICK_SETTINGS.md) in place.
+  Checked dragging, reversing the resize handle, hiding, adding back,
+  cancellation and persistence in private profiles. The Settings route
+  and the last visible tile remain available.
+- [ ] Check the Home long press and quick wallpaper switching on real
+  backgrounds, without interfering with page swipes or icon drags.
+- [ ] Collect timings separately with capture off. Check the release
+  binary and the regression suite. Direct display and physical-device input
+  remain separate from nested observations.
+
+## Independent RC2 readiness review — 2027-01-02
+
+- Audited the final int36 iteration and the latest 19:53 test binary. Ran
+  all 428 active tests directly from that binary: 428 passed, 48 ignored.
+- Ran 31 opt-in Wayland, software EGL and private D-Bus tests: 30 passed,
+  1 failed. The switcher reverse-cycle assertion failed on the laptop's
+  system us,ru / grp:alt_shift_toggle XKB configuration; it passed when
+  rerun with XKB_DEFAULT_LAYOUT=us and XKB_DEFAULT_OPTIONS=compose:ralt.
+  Investigate the chord conflict without changing the user's keyboard settings.
+- Applied rustfmt to the unfinished test formatting. rustfmt check,
+  git diff --check and strict offline all-targets Clippy passed. The first
+  Clippy invocation exceeded the runner deadline; the retry passed.
+- The ordinary release binary and public-facing preview files predate the
+  latest iteration. No fresh optimized release/staged install, physical
+  DRM/gesture acceptance or capture-free frame-pacing verification was done.
+  No version bump, commit, tag, installation or publication in this review.
+
+## RC2 release preparation — 2027-01-02
+
+- Fixed reverse Alt+Tab for the laptop's bilingual XKB layout by retaining
+  physical Shift direction when the layout-switch chord consumes its keysym.
+  The final RC2 run passed 428 active tests and all 31 opt-in integration
+  checks (48 initially ignored, 17 not executed in the integration run).
+  Strict Clippy passed. Added a bilingual regression invocation in CI.
+- Updated the candidate version, release notes, and Full HD screenshot gallery.
+  The private nested-session captures show the quick settings editor and
+  Home long-press menu. Added a 14-second sampled-frame walkthrough.
+- Locked optimized release build and isolated installation succeeded; the
+  staged executable reports 0.11.0-rc2. No physical input or direct DRM test
+  is implied. Xvfb was unavailable locally.
+
 ## Release candidate — 2027-01-01
 
 The user requested publication as RC1. The existing stable tag is v0.10.0;
@@ -130,8 +206,8 @@ and [verification commands](VALIDATION.md).
   tile editor in both themes. Exercise keyboard and pointer reorder, failed
   device requests and geometry changes under an active drag. Measure actual
   frame times, presentation intervals and idle activity separately on DRM.
-- Extend [notification motion](NOTIFICATION_MOTION.md) to grouping,
-  replacement and Clear all. Add live sibling displacement to the
+- Keep notification replacements immediate if content changes mid-swipe.
+  Verify physical-device timing. Add live sibling displacement to the
   [tile editor](QUICK_SETTINGS.md), media/slider placement and focus traversal
   of all detail controls. Keep the current ID/generation and clipping checks.
 - Extend Home beyond sparse shortcuts to named or empty pages, movable and

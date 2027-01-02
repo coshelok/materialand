@@ -119,11 +119,16 @@ fn android_recents_pans_pairs_cancels_and_closes_the_visible_app() {
             .window
             .clone()
     };
+    let active_card = |h: &Harness| {
+        h.state
+            .overview_pose(w, height, h.state.overview.selected)
+            .visible_rect()
+    };
     h.press_navigation(SystemKey::Recents);
     assert_eq!(selected(&h), c);
     // A diagonal movement follows the initial horizontal intent. It must
     // not send close to any app, even past the vertical close threshold.
-    h.carousel_gesture(layout.preview, -250., -100.);
+    h.carousel_gesture(active_card(&h), -250., -100.);
     assert_eq!(h.state.overview.recent_count(), (1, 3));
     assert_eq!(selected(&h), b);
     h.carousel_gesture(main[3].1, 0., 0.);
@@ -144,7 +149,7 @@ fn android_recents_pans_pairs_cancels_and_closes_the_visible_app() {
         h.state.overview.pending_split.as_ref().unwrap().side,
         split::Side::Right
     );
-    h.carousel_gesture(layout.preview, 0., 0.);
+    h.carousel_gesture(active_card(&h), 0., 0.);
     assert!(!h.state.overview.open);
     let split = h.state.split.as_ref().unwrap();
     assert_eq!(split.left, b);
@@ -153,7 +158,7 @@ fn android_recents_pans_pairs_cancels_and_closes_the_visible_app() {
     h.pump();
     h.press_navigation(SystemKey::Recents);
     let task = selected(&h);
-    h.carousel_gesture(layout.preview, 14., -145.);
+    h.carousel_gesture(active_card(&h), 14., -145.);
     assert_eq!(h.state.overview.recent_count().1, 2);
     assert!(!h.state.overview.items.iter().any(|i| i.window == task));
     // Removing the pressed client between a button down and up must never
@@ -361,4 +366,37 @@ fn android_recents_home_keeps_live_cards_through_reversal_and_early_restore() {
     assert!(!h.state.overview.visible());
     assert!(h.state.windows.focused.is_none());
     assert!(h.state.windows.space.elements().next().is_none());
+}
+
+#[test]
+#[ignore = "requires Wayland socket sendmsg permitted by the execution environment"]
+fn android_home_before_a_cold_commit_leaves_a_restorable_task() {
+    if !crate::config::android_test() {
+        return;
+    }
+    let mut h = Harness::new();
+    h.state.shell.set_reduce_motion(false);
+    let app = crate::shell::Shell::builtin_settings().unwrap();
+    let origin = crate::shell::RectF {
+        x: 1380.,
+        y: 120.,
+        w: 56.,
+        h: 56.,
+    };
+    h.state.shell.remember_app_launch(4, &app, origin);
+    h.press_navigation(SystemKey::Home);
+    let window = h.window("org.materialand.Settings", 80);
+    assert!(h.state.window_props(&window).minimized);
+    assert!(h.state.windows.focused.is_none());
+    assert!(h.state.windows.space.element_location(&window).is_none());
+    assert!(h.state.windows.recent.contains(&window));
+    assert!(h.state.shell.departure_pose(&window).is_none());
+    let serial = h.state.next_serial();
+    h.state.restore_window(&window, serial);
+    h.pump();
+    assert_eq!(h.state.windows.focused.as_ref(), Some(&window));
+    assert_eq!(
+        h.state.window_frame_rect(&window).unwrap().y,
+        crate::shell::top_inset()
+    );
 }

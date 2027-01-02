@@ -17,7 +17,7 @@ pub(super) struct StyleMotion {
     other_scroll: f32,
 }
 
-fn reveal_spring() -> Spring {
+pub(super) fn reveal_spring() -> Spring {
     let motion = &config::design().motion;
     // A clip has no pixels to expose beyond its destination.
     Spring::at(0., motion.sheet_stiffness, motion.sheet_damping.max(1.)).scaled(motion.shade_speed)
@@ -34,6 +34,9 @@ impl Default for StyleMotion {
 }
 
 impl StyleMotion {
+    pub(super) fn settled(&self) -> bool {
+        self.progress.settled()
+    }
     pub(super) fn retune(&mut self) {
         self.progress.retune(reveal_spring());
     }
@@ -290,5 +293,20 @@ mod tests {
         s.tick(6.);
         render(&mut s, &mut fonts);
         assert_eq!(quick, raster(&s.qs_layer));
+
+        s.set_style_page(true, false);
+        let resting = render(&mut s, &mut fonts).pieces.len();
+        let style = raster(&s.qs_layer);
+        for key in [PressKey::Style(2), PressKey::Chip(1)] {
+            s.press_begin(key, (48., 24.), 120., 0.92);
+            s.tick(0.06);
+            let frame = render(&mut s, &mut fonts);
+            assert!(frame.pieces.len() > resting);
+            assert_eq!(style, raster(&s.qs_layer));
+            assert_eq!(notifications, raster(&s.notice_layer));
+            s.press_end(key);
+            s.tick(4.);
+            assert_eq!(render(&mut s, &mut fonts).pieces.len(), resting);
+        }
     }
 }

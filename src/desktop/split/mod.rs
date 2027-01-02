@@ -92,7 +92,14 @@ impl State {
             return false;
         }
         let Some((lower, upper)) = self.split_limits(&left, &right) else {
-            self.overview.notice = Some("These windows can't share the available space".into());
+            self.overview.notice = Some(
+                if shell::russian() {
+                    "Эти окна не помещаются рядом"
+                } else {
+                    "These windows can't share the available space"
+                }
+                .into(),
+            );
             return false;
         };
         self.end_split();
@@ -135,7 +142,10 @@ impl State {
         }
         let mut entrance = Spring::spatial(0.0);
         entrance.set_target(1.0);
-        if self.shell.reduce_motion {
+        // Recents already interpolates each live task from the preview to
+        // the pane. Animating its endpoint from a second full-screen window
+        // would make even two correctly ordered cards cross in mid-flight.
+        if self.shell.reduce_motion || shell::android_mode() && self.overview.open {
             entrance.finish();
         }
         self.split = Some(Split {

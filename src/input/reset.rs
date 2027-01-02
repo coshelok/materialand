@@ -3,6 +3,7 @@ use super::*;
 /// Drop stale shell press targets without cancelling a native client grab.
 pub(crate) fn cancel_shell_geometry(state: &mut State) {
     state.shell.cancel_widget_drag();
+    state.shell.cancel_tile_editor();
     super::cancel_swipe(state);
     super::touchpad_scroll::interrupt(state);
     state.overview.cancel_press(state.shell.reduce_motion);
@@ -15,6 +16,7 @@ pub(crate) fn cancel_shell_geometry(state: &mut State) {
 // Shell entry must release a client's pointer grab without re-entering the
 // keyboard filter that may have requested the overlay.
 pub(crate) fn prepare_shell_overlay(state: &mut State) {
+    state.shell.dismiss_starting();
     state.switcher = None;
     super::cancel_swipe(state);
     state.clear_activation_input();
@@ -61,6 +63,7 @@ pub(crate) fn prepare_shell_overlay(state: &mut State) {
 }
 pub fn cancel(state: &mut State) {
     state.shell.cancel_widget_drag();
+    state.shell.cancel_tile_editor();
     state.switcher = None;
     state.clear_activation_input();
     state.super_tap = Default::default();

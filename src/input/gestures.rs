@@ -79,7 +79,10 @@ enum SwipeContext {
 }
 impl SwipeContext {
     fn current(state: &State) -> Self {
-        if state.shell.app_menu.is_some() || state.shell.editing_widgets() {
+        if state.shell.app_menu.is_some()
+            || state.shell.editing_widgets()
+            || state.shell.editing_tiles()
+        {
             Self::Transition
         } else if state.shell.calendar.open || state.shell.power_open || state.shell.brightness_open
         {
@@ -135,12 +138,43 @@ fn effect(context: SwipeContext, action: SwipeAction) -> Option<SwipeEffect> {
 struct PanelDrag {
     effect: SwipeEffect,
     started_open: bool,
-    initial: f32,
+    travel: f32,
     progress: f32,
     direction: f32,
     size: (i32, i32),
 }
 impl PanelDrag {
+    fn distance(effect: SwipeEffect, size: (i32, i32), pointer: bool) -> f32 {
+        if !pointer {
+            return 2. * config::design().input.touchpad.swipe_distance;
+        }
+        // A screen drag moves the visible edge by the same number of
+        // logical pixels. Touchpad deltas are in device units instead.
+        let (w, h) = (size.0 as f32, size.1 as f32);
+        match effect {
+            SwipeEffect::OpenShade | SwipeEffect::CloseShade => shell::quick_settings_rect(w, h).h,
+            SwipeEffect::OpenLauncher | SwipeEffect::CloseLauncher => shell::launcher_card(w, h).h,
+            _ => h * 0.35,
+        }
+        .max(1.)
+    }
+
+    fn destination(self, velocity: f32, pointer: bool) -> bool {
+        if pointer && (velocity * self.travel).abs() >= 720. {
+            // A short intentional flick works even if the pointer started
+            // too close to the screen edge to travel half the panel height.
+            let distance = if velocity > 0. {
+                self.progress
+            } else {
+                1. - self.progress
+            };
+            if distance * self.travel >= 44. {
+                return velocity > 0.;
+            }
+        }
+        self.progress + velocity * 0.12 >= 0.5
+    }
+
     fn owns(self, state: &State) -> bool {
         let expected = match self.effect {
             SwipeEffect::OpenShade | SwipeEffect::CloseShade => SwipeContext::Shade,
@@ -178,7 +212,7 @@ impl PanelDrag {
 /// Interruptions restore the starting state; they never leave a held half-panel.
 pub(crate) fn cancel_swipe(state: &mut State) {
     direct::cancel_control(state);
-    state.shell.navigation_pressed = None;
+    state.shell.release_system_key();
     let swipe = std::mem::take(&mut state.launcher_swipe);
     if let Some(page) = swipe.page {
         page.finish(state, None);
@@ -253,7 +287,8 @@ pub(crate) fn swipe_update(state: &mut State, device: &str, dx: f64, dy: f64, ti
         state.launcher_swipe = swipe;
         return; // Keep the existing threshold action, with no intermediate animation.
     }
-    if swipe.drag.is_none() {
+    let first = swipe.drag.is_none();
+    if first {
         if swipe.context != Some(SwipeContext::current(state)) {
             return;
         }
@@ -295,13 +330,17 @@ pub(crate) fn swipe_update(state: &mut State, device: &str, dx: f64, dy: f64, ti
                 return; // Calendar/power keep their existing threshold dismissal.
             }
         };
+        let size = (state.display.size.w, state.display.size.h);
+        if let Some(direct) = swipe.direct {
+            swipe.sample = Some((direct.started, f64::from(initial)));
+        }
         swipe.drag = Some(PanelDrag {
             effect,
             started_open,
-            initial,
+            travel: PanelDrag::distance(effect, size, swipe.direct.is_some()),
             progress: initial,
             direction,
-            size: (state.display.size.w, state.display.size.h),
+            size,
         });
     }
     let mut drag = swipe.drag.unwrap();
@@ -312,18 +351,25 @@ pub(crate) fn swipe_update(state: &mut State, device: &str, dx: f64, dy: f64, ti
         drag.release(state, drag.started_open, 0.0);
         return;
     }
-    let travel = 2.0 * config::design().input.touchpad.swipe_distance;
-    drag.progress = (drag.initial + swipe.y as f32 * drag.direction / travel).clamp(0.0, 1.0);
+    // Include the movement that resolved the axis, then integrate only
+    // new deltas so reversing at a clamped boundary responds immediately.
+    let delta = if first { swipe.y } else { dy };
+    drag.progress = (drag.progress + delta as f32 * drag.direction / drag.travel).clamp(0., 1.);
     if let Some((last, previous)) = swipe.sample {
         let elapsed = time.wrapping_sub(last);
-        if (1..=100).contains(&elapsed) {
+        // Absolute devices can repeat the last coordinates just before
+        // button-up. A duplicate is not a new velocity sample. The age
+        // check at release still discards momentum after a real pause.
+        if (1..=100).contains(&elapsed) && (dy != 0. || first) {
             let speed = (drag.progress - previous as f32) * 1000.0 / elapsed as f32;
             swipe.velocity = filter_velocity(swipe.velocity, speed, elapsed);
         } else if elapsed > 100 {
             swipe.velocity = 0.0;
         }
     }
-    swipe.sample = Some((time, f64::from(drag.progress)));
+    if (dy != 0. || first) && swipe.sample.is_none_or(|(last, _)| last != time) {
+        swipe.sample = Some((time, f64::from(drag.progress)));
+    }
     drag.set_progress(state);
     swipe.drag = Some(drag);
     state.launcher_swipe = swipe;
@@ -374,7 +420,7 @@ pub(crate) fn swipe_end(state: &mut State, device: &str, cancelled: bool, time: 
         let open = if cancelled {
             drag.started_open
         } else {
-            drag.progress + velocity * 0.12 >= 0.5
+            drag.destination(velocity, swipe.direct.is_some())
         };
         drag.release(state, open, if cancelled { 0.0 } else { velocity });
         return;

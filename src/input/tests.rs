@@ -1152,8 +1152,8 @@ fn launcher_scopes_keyboard_menu_paging_and_back_keep_ownership() {
     key(&mut state, 76); // Shift+F10.
     test_key(&mut state, 50, false);
     assert_eq!(
-        state.shell.app_menu.as_ref().unwrap().app,
-        state.shell.terminal_app
+        state.shell.app_menu.as_ref().unwrap().shortcut(),
+        Some(&state.shell.terminal_app)
     );
     key(&mut state, 9); // Escape closes just the context menu.
     assert!(state.shell.app_menu.is_none() && state.shell.launcher_open);

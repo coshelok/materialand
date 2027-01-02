@@ -117,3 +117,24 @@ fn clipped_fill_respects_clip_path() {
     assert_eq!(px(&s, 8, 10).3, 255, "inside the clip");
     assert_eq!(px(&s, 15, 10).3, 0, "ripple is clipped on the right");
 }
+
+#[test]
+fn aligned_blit_clips_and_blends_premultiplied_channels() {
+    let mut tile = Surface::new(4, 4);
+    tile.clear(Color::from_rgba8(255, 0, 0, 128));
+    tile.fill_round_rect(2., 2., 1., 1., 0., Color::WHITE);
+    let mut dst = Surface::new(3, 5);
+    dst.clear(Color::from_rgba8(0, 0, 255, 255));
+    dst.blit(&tile, SkTransform::from_translate(-1., -1.), 1., None);
+    assert_eq!(px(&dst, 0, 0), (128, 0, 127, 255));
+    assert_eq!(px(&dst, 1, 1), (255, 255, 255, 255));
+    assert_eq!(px(&dst, 2, 3), (0, 0, 255, 255));
+    dst.blit(&tile, SkTransform::from_translate(2., 4.), 1., None);
+    assert_eq!(px(&dst, 2, 4), (128, 0, 127, 255));
+    assert_eq!(px(&dst, 1, 4), (0, 0, 255, 255));
+    let before = dst.duplicate();
+    for x in [-100., 3., 1e30, -1e30] {
+        dst.blit(&tile, SkTransform::from_translate(x, 0.), 1., None);
+    }
+    assert_eq!(before.pixmap.data(), dst.pixmap.data());
+}

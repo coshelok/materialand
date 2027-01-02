@@ -12,6 +12,7 @@ impl Shell {
         self.press_dock = None;
         self.press_tile = None;
         self.press_chip = None;
+        self.press_style = None;
         self.press_launch = None;
         self.press_search = None;
         self.press_power = None;
@@ -96,23 +97,12 @@ impl Shell {
         }
     }
 
-    pub(super) fn swatches(&mut self, dark: bool) -> &[(Color, Color, Color); 9] {
+    pub(super) fn swatches(&mut self, dark: bool) -> &personalize::Swatches {
         let seed = self.spec.seed;
-        let slot = if dark {
-            &mut self.swatches_dark
-        } else {
-            &mut self.swatches_light
-        };
-        slot.get_or_insert_with(|| {
-            std::array::from_fn(|i| {
-                crate::theme::variant_swatch(
-                    ThemeSpec {
-                        seed,
-                        variant: VARIANTS[i],
-                    },
-                    dark,
-                )
-            })
-        })
+        let slot = &mut self.swatches[usize::from(dark)];
+        if slot.is_none_or(|(old, _)| old != seed) {
+            *slot = Some((seed, personalize::palette(seed, dark)));
+        }
+        &slot.as_ref().unwrap().1
     }
 }

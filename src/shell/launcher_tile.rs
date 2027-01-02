@@ -133,39 +133,64 @@ impl Shell {
             // Keep the shadow in the cached caption, off the animation path.
             let left = center.0 - fonts.text_width_styled(style, line) * 0.5;
             let baseline = y + top + style.line_height * i as f32;
-            let ink = if wallpaper {
+            if wallpaper {
                 let light = theme.is_dark
                     || matches!(design.android.wallpaper.as_str(), "image" | "horizon");
-                let shadow = if light { Color::BLACK } else { Color::WHITE };
-                for (dx, dy, a) in [
-                    (-1., 0., 0.62),
-                    (1., 0., 0.62),
-                    (0., -1., 0.62),
-                    (-1., -1., 0.38),
-                    (1., -1., 0.38),
-                    (-1., 1., 0.48),
-                    (1., 1., 0.48),
-                    (0., 2., 0.40),
-                    (0., 1., 0.85),
-                ] {
-                    fonts.draw_text_role(
-                        s,
-                        left + dx,
-                        baseline + dy,
-                        style,
-                        line,
-                        Theme::with_alpha(shadow, a),
-                    );
-                }
-                if light {
+                let ink = if light {
                     Color::WHITE
                 } else {
                     theme.on_surface
-                }
+                };
+                wallpaper_label(s, fonts, (left, baseline), style, line, ink, light);
             } else {
-                theme.on_surface
-            };
-            fonts.draw_text_role(s, left, baseline, style, line, ink);
+                fonts.draw_text_role(s, left, baseline, style, line, theme.on_surface);
+            }
         }
     }
+}
+
+/// Blur a small strip of glyph coverage once. Contact and ambient shadows
+/// share the same subpixel glyph positions, including combining marks.
+fn wallpaper_label(
+    dst: &mut Surface,
+    fonts: &mut Fonts,
+    (left, y): (f32, f32),
+    style: TextStyle,
+    text: &str,
+    ink: Color,
+    light_ink: bool,
+) {
+    let w = dst.width() as usize;
+    let h = style.line_height.ceil() as usize + 10;
+    let mut label = Surface::new(w as u32, h as u32);
+    fonts.draw_text_role(&mut label, left, 4., style, text, ink);
+    if w >= 5 {
+        let pixels = label.data_mut().as_chunks_mut::<4>().0;
+        let mut horizontal = vec![0u16; w * h];
+        // Separable binomial blur with sufficient headroom for 255 * 16^2.
+        for (src, row) in pixels.chunks_exact(w).zip(horizontal.chunks_exact_mut(w)) {
+            for (p, value) in src.windows(5).zip(&mut row[2..]) {
+                let a = |i: usize| u16::from(p[i][3]);
+                *value = a(0) + 4 * a(1) + 6 * a(2) + 4 * a(3) + a(4);
+            }
+        }
+        let shadow = if light_ink { 0 } else { 255 };
+        for (i, px) in pixels.iter_mut().enumerate().take(w * (h - 2)).skip(3 * w) {
+            let at = |i| horizontal[i];
+            let blur =
+                |i| at(i - 2 * w) + 4 * at(i - w) + 6 * at(i) + 4 * at(i + w) + at(i + 2 * w);
+            let coverage = (u32::from(blur(i)) + u32::from(blur(i - w))) / 300;
+            let below = (coverage.min(228) * u32::from(255 - px[3]) + 127) / 255;
+            for c in &mut px[..3] {
+                *c += (shadow * below / 255) as u8;
+            }
+            px[3] += below as u8;
+        }
+    }
+    dst.blit(
+        &label,
+        SkTransform::from_translate(0., y.round() - 4.),
+        1.,
+        None,
+    );
 }

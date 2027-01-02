@@ -11,6 +11,22 @@ pub(crate) struct Carousel {
 }
 
 impl Carousel {
+    /// Hit testing and drawing both use the visible, animated client contour.
+    pub(crate) fn badge(card: RectF) -> Option<RectF> {
+        let large = card.w >= 390. && card.h >= 220.;
+        let (w, h, inset) = if large {
+            (202., 50., 14.)
+        } else {
+            (72., 42., 10.)
+        };
+        (card.w >= w + 2. * inset && card.h >= h + 2. * inset).then_some(RectF {
+            x: (card.x + inset).round(),
+            y: (card.y + inset).round(),
+            w,
+            h,
+        })
+    }
+
     pub fn new(w: f32, h: f32) -> Self {
         let d = &config::design().overview;
         let top = shell::top_inset();
@@ -51,6 +67,12 @@ impl Carousel {
             },
             gap: d.gap.min(w * 0.045),
         }
+    }
+
+    pub(crate) fn for_grid(mut self) -> Self {
+        self.identity.y = shell::top_inset();
+        self.identity.h = 80.;
+        self
     }
 
     pub fn empty(self) -> RectF {
@@ -135,6 +157,7 @@ pub(super) enum Drag {
     Tap,
     Pan {
         origin: f32,
+        page: f32,
     },
     Dismiss,
     Cancel,
@@ -162,7 +185,11 @@ impl Overview {
             .get(self.selected)
             .filter(|i| !i.motion.dismissing());
         if selected.is_some() {
+            let (_, count) = self.recent_count();
             for (action, r) in layout.buttons(self.pending_split.is_some()) {
+                if count < 2 && matches!(action, OverviewAction::Previous | OverviewAction::Next) {
+                    continue;
+                }
                 if r.contains_rounded(p, r.h / 2.) {
                     return Some(OverviewHit {
                         index: self.selected,
@@ -212,6 +239,7 @@ impl Overview {
             self.drag = if delta.x.abs() > delta.y.abs() * 1.14 {
                 Drag::Pan {
                     origin: self.position.value(),
+                    page: self.grid_page.value(),
                 }
             } else if delta.y < 0.
                 && delta.y.abs() > delta.x.abs() * 1.14
@@ -225,20 +253,30 @@ impl Overview {
             };
         }
         match self.drag {
-            Drag::Pan { origin } => {
+            Drag::Pan { origin, page } => {
                 let n = self
                     .items
                     .iter()
                     .filter(|i| i.motion.occupies_slot())
                     .count();
-                let pitch = Carousel::new(w, h).pitch();
-                let requested = origin - delta.x as f32 / pitch;
-                let bound = requested.clamp(0., n.saturating_sub(1) as f32);
+                let grid = self.task_grid(w, h);
+                let (camera, start, pitch, last) = if let Some(grid) = grid {
+                    (&mut self.grid_page, page, grid.pitch(), Cells::last_page(n))
+                } else {
+                    (
+                        &mut self.position,
+                        origin,
+                        Carousel::new(w, h).pitch(),
+                        n.saturating_sub(1) as f32,
+                    )
+                };
+                let requested = start - delta.x as f32 / pitch;
+                let bound = requested.clamp(0., last);
                 // Mild resistance at the ends. Direct manipulation owns the
                 // position until release even if a reflow tick arrives.
                 let visible = bound + ((requested - bound) * 0.16).clamp(-0.15, 0.15);
-                self.position.snap(visible);
-                self.pan_velocity.update((visible - origin) * pitch, time);
+                camera.snap(visible);
+                self.pan_velocity.update((visible - start) * pitch, time);
             }
             Drag::Dismiss => self.drag_to(delta.y.min(0.) as f32, time),
             _ => {}
@@ -258,15 +296,31 @@ impl Overview {
         self.background_pressed = false;
         self.drag_y = 0.;
         self.scroll_accum = 0.;
-        if let Drag::Pan { origin } = drag {
+        if let Drag::Pan { origin, .. } = drag {
             let travel = (self.drag_start.x - p.x) as f32;
-            let pitch = Carousel::new(w, h).pitch();
             let speed = self.pan_velocity.speed;
-            let aim = pan_target(origin, travel, speed, pitch);
-            if !reduced {
-                // Slots per second, in the same units as the row spring.
-                self.position.set_velocity(speed / pitch);
-            }
+            let aim = if let Some(grid) = self.task_grid(w, h) {
+                let d = &config::design().overview;
+                let capacity = d.grid_columns * d.grid_rows;
+                if !reduced {
+                    self.grid_page.set_velocity(speed / grid.pitch());
+                }
+                if self.recent_count().1 <= capacity {
+                    // A horizontal swipe on a single page moves selection.
+                    pan_target(origin, travel, speed, grid.size().0)
+                } else {
+                    let start = (origin.round() / capacity as f32).floor();
+                    let target = pan_target(start, travel, speed, grid.pitch());
+                    let last = (self.recent_count().1.saturating_sub(1) / capacity) as f32;
+                    target.clamp(0., last) * capacity as f32 + origin.round() % capacity as f32
+                }
+            } else {
+                let pitch = Carousel::new(w, h).pitch();
+                if !reduced {
+                    self.position.set_velocity(speed / pitch);
+                }
+                pan_target(origin, travel, speed, pitch)
+            };
             if let Some((index, _)) = self
                 .items
                 .iter()

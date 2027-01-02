@@ -10,7 +10,7 @@ pub(super) enum Target {
 pub(super) enum Control {
     AppearanceRetry,
     AppearancePage,
-    Style(shell::StyleChoice),
+    Style(shell::StyleHit),
     Status(shell::StatusAction),
     System(shell::SystemKey),
     Notification(shell::NotificationHit),
@@ -20,6 +20,7 @@ pub(super) enum Control {
     ShadeHeader(TopAction),
     ShadePage,
     ShadeSettings,
+    EditTiles,
     Volume(shell::LevelHit),
     ConnectionPage(QuickAction),
     Connection(usize),
@@ -38,7 +39,7 @@ pub(super) enum Control {
     Block,
 }
 pub(super) fn target(state: &State, pos: Point<f64, Logical>) -> Target {
-    if state.shell.editing_widgets() || state.switcher.is_some() {
+    if state.shell.editing_widgets() || state.shell.editing_tiles() || state.switcher.is_some() {
         return Target::Shell(Control::Block);
     }
     let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
@@ -234,6 +235,12 @@ pub(super) fn target(state: &State, pos: Point<f64, Logical>) -> Target {
             let root = (!state.shell.notifications_open || shell::shade_split(w))
                 && state.shell.connection_page.is_none()
                 && !state.shell.appearance_page;
+            if root
+                && shell::edit_tiles_button(r, shell::shade_split(w))
+                    .is_some_and(|b| b.contains(qs_pos))
+            {
+                return Target::Shell(Control::EditTiles);
+            }
             if shell::shade_page_button(w, h).contains(qs_pos) {
                 if !root {
                     return Target::Shell(Control::ShadePage);
@@ -296,11 +303,11 @@ pub(super) fn target(state: &State, pos: Point<f64, Logical>) -> Target {
         }
         qs_pos.y += f64::from(state.shell.shade_scroll - state.shell.tile_inset());
         if state.shell.appearance_page {
-            if let Some(choice) = state
+            if let Some(hit) = state
                 .shell
                 .style_hit(shell::quick_settings_rect(w, h), qs_pos)
             {
-                return Target::Shell(Control::Style(choice));
+                return Target::Shell(Control::Style(hit));
             }
             let chip = if state.shell.shade_scroll == 0.0 {
                 shell::palette_chip_hit(w, h, qs_pos)
@@ -430,18 +437,11 @@ pub(super) fn press(state: &mut State, control: Control, pos: Point<f64, Logical
     let (w, h) = (state.display.size.w as f32, state.display.size.h as f32);
     super::shortcut_drag::candidate(state, control, pos);
     let (key, rect) = match control {
-        Control::Style(choice) => {
-            if choice == shell::StyleChoice::Widgets {
-                if state.windows.space.elements().next().is_some() {
-                    show_home(state);
-                }
-                state.shell.set_quick_settings_open(false);
-                state.shell.open_widget_editor(w, h);
-            } else {
-                state.edit_style(choice);
-            }
-            state.shell.consume_menu_release = true;
-            return;
+        Control::Style(hit) => {
+            state.shell.press_style = Some(hit);
+            let mut rect = hit.rect;
+            rect.y -= state.shell.shade_scroll;
+            (PressKey::Style(hit.slot), rect)
         }
         Control::AppearancePage => {
             state.shell.set_style_page(true, true);
@@ -476,6 +476,11 @@ pub(super) fn press(state: &mut State, control: Control, pos: Point<f64, Logical
         }
         Control::ConnectionSettings => {
             super::navigation::connection_settings(state);
+            return;
+        }
+        Control::EditTiles => {
+            state.shell.open_tile_editor(w, h);
+            state.shell.consume_menu_release = true;
             return;
         }
         Control::ShadeSettings => {
@@ -517,7 +522,7 @@ pub(super) fn press(state: &mut State, control: Control, pos: Point<f64, Logical
                     .dismiss(Some(id), &state.shell.notifications),
                 Preferences => {
                     state.shell.set_quick_settings_open(false);
-                    crate::app::settings::open_target(state, "notifications");
+                    super::home::open_settings_page(state, "notifications", None);
                 }
                 Quiet => state.notifications.toggle_quiet(),
                 Group(id) => state.notifications.toggle_group(id),
@@ -529,7 +534,7 @@ pub(super) fn press(state: &mut State, control: Control, pos: Point<f64, Logical
                 }
             }
             if let Some(snapshot) = state.notifications.poll() {
-                state.shell.set_notifications(snapshot);
+                state.shell.apply_notice_action(w, h, hit, snapshot);
             }
             state.shell.consume_menu_release = true;
             return;
@@ -538,6 +543,7 @@ pub(super) fn press(state: &mut State, control: Control, pos: Point<f64, Logical
             if let Some(menu) = &mut state.shell.app_menu {
                 menu.pressed = Some(row);
                 menu.selected = row;
+                menu.highlight = true;
             }
             return;
         }
@@ -651,6 +657,10 @@ pub(super) fn press(state: &mut State, control: Control, pos: Point<f64, Logical
         _ => return,
     };
     let center = match control {
+        Control::Style(_) | Control::Chip(_) if shell::android_mode() => (
+            (pos.x as f32 - rect.x).clamp(0., rect.w),
+            (pos.y as f32 - rect.y).clamp(0., rect.h),
+        ),
         Control::Home(_) | Control::Launcher(_) => (rect.w / 2.0, rect.h / 2.0),
         Control::Quick(_) if shell::android_mode() => (rect.w / 2.0, rect.h / 2.0),
         Control::Top(_) => (
@@ -674,7 +684,6 @@ pub(super) fn press(state: &mut State, control: Control, pos: Point<f64, Logical
             rect.y - shell::quick_settings_rect(w, h).y + design.shadow.padding + rect.h / 2.0,
         ),
     };
-    let _ = pos;
     state.shell.press_begin(
         key,
         center,

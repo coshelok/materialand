@@ -4,10 +4,6 @@
 use super::*;
 use tiny_skia::{FillRule, GradientStop, LinearGradient, Paint, SpreadMode};
 
-fn color(rgb: u32) -> Color {
-    Color::from_rgba8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8, 255)
-}
-
 struct Scene<'a> {
     s: Surface,
     w: f32,

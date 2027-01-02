@@ -33,6 +33,19 @@ uses the actual page width plus the configured page gap.
   excursion onto another desktop when lifting near a page boundary.
 - Reduce motion keeps direct tracking and settles the release immediately.
 
+The Android page mark follows the two-edge motion in
+[Launcher3 PageIndicatorDots](https://android.googlesource.com/platform/packages/apps/Launcher3/%2B/73859d052104d841fdb8560e49d8a46c5bff93b1/src/com/android/launcher3/pageindicators/PageIndicatorDots.java).
+The leading edge extends to the next page, then the trailing edge follows.
+Both edges use the actual fractional page position. Approaching the
+indicator with a pointer reveals the arrow controls. They also stay visible
+while dragging a shortcut.
+
+The initial press counts as the first velocity sample. Repeating the last
+pointer coordinate at release leaves the previous speed and its age alone.
+In a 1920 × 1080 nested session a short direct flick advanced the page, a
+similar movement held for 250 ms returned to that page and a reverse flick
+went back to the original page. These were scripted pointer events.
+
 ## Nested backend
 
 Smithay 0.7 maps winit pixel scroll to a continuous axis and drops the

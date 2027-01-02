@@ -16,6 +16,12 @@ struct Rectangle {
 #[link(name = "rsvg-2")]
 unsafe extern "C" {
     fn rsvg_handle_new_from_file(path: *const c_char, error: *mut *mut c_void) -> *mut c_void;
+    fn rsvg_handle_set_stylesheet(
+        handle: *mut c_void,
+        css: *const u8,
+        len: usize,
+        error: *mut *mut c_void,
+    ) -> c_int;
     fn rsvg_handle_get_intrinsic_size_in_pixels(
         handle: *mut c_void,
         w: *mut f64,
@@ -73,6 +79,17 @@ pub(super) fn load(path: &Path, size: u32) -> Option<Surface> {
             return None;
         }
         let handle = Handle(raw);
+        if path
+            .file_stem()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.ends_with("-symbolic"))
+        {
+            // Some symbolic icons inherit ink from the embedding document.
+            // Supply that ink before normalizing the alpha mask.
+            const INK: &[u8] =
+                br#"[fill="context-fill"] { fill: black !important; fill-opacity: 1 !important; }"#;
+            rsvg_handle_set_stylesheet(handle.0, INK.as_ptr(), INK.len(), std::ptr::null_mut());
+        }
         let (mut width, mut height) = (0.0, 0.0);
         let intrinsic =
             rsvg_handle_get_intrinsic_size_in_pixels(handle.0, &mut width, &mut height) != 0;

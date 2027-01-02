@@ -536,7 +536,7 @@ pub struct SmartDock {
     pub tiles: Vec<QuickAction>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum QuickAction {
     DarkMode,
@@ -548,6 +548,25 @@ pub enum QuickAction {
     Brightness,
     Wifi,
     Bluetooth,
+}
+
+impl QuickAction {
+    pub(crate) const ANDROID: [Self; 7] = [
+        Self::Wifi,
+        Self::Bluetooth,
+        Self::Sound,
+        Self::DarkMode,
+        Self::NightLight,
+        Self::Quiet,
+        Self::ReduceMotion,
+    ];
+
+    pub(crate) fn supports_compact(self) -> bool {
+        matches!(
+            self,
+            Self::DarkMode | Self::NightLight | Self::Quiet | Self::ReduceMotion
+        )
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]

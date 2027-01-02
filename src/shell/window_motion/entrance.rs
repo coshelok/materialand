@@ -105,6 +105,7 @@ impl WindowPose {
         Some((ax + (point.x - ax - dx) / sx, ay + (point.y - ay - dy) / sy).into())
     }
 }
+#[derive(Clone)]
 pub(in crate::shell) struct Entrance {
     pub(super) origin: Option<RectF>,
     progress: Spring,

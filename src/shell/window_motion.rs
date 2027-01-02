@@ -4,9 +4,11 @@ mod entrance;
 mod geometry;
 pub(super) use geometry::GeometryMotion;
 mod launches;
+mod starting;
 pub(super) use entrance::Entrance;
 pub use entrance::WindowPose;
 pub(super) use launches::LaunchOrigins;
+pub(super) use starting::StartingSurface;
 
 pub(super) struct Departure {
     geometry: Rectangle<i32, Logical>,
@@ -33,6 +35,9 @@ impl Shell {
     }
 
     pub(super) fn retune_windows(&mut self) {
+        if let Some(starting) = &mut self.starting {
+            starting.retune();
+        }
         for entrance in self.window_in.values_mut() {
             entrance.reverse(true);
         }
@@ -47,10 +52,19 @@ impl Shell {
     pub fn remember_app_launch(&mut self, id: u64, app: &AppEntry, origin: RectF) {
         if !self.reduce_motion {
             self.launch_origins.remember(id, app.clone(), origin);
+            if android_mode()
+                && self.home_active
+                && config::design().navigation.tablet_maximize_apps
+            {
+                self.starting = Some(StartingSurface::new(id, app, origin));
+            }
         }
     }
     pub fn forget_failed_launch(&mut self, id: u64) {
         self.launch_origins.forget(id);
+        if self.starting.as_ref().is_some_and(|s| s.id == id) {
+            self.starting = None;
+        }
     }
     pub fn on_window_mapped(&mut self, window: &Window, app_id: &str) {
         if let Some(mut departure) = self.window_out.remove(window) {
@@ -63,8 +77,8 @@ impl Shell {
         if self.reduce_motion {
             return;
         }
-        let origin = self.launch_origins.take(app_id);
-        self.window_in.insert(window.clone(), Entrance::new(origin));
+        let entrance = self.launch_entrance(window, app_id);
+        self.window_in.insert(window.clone(), entrance);
     }
     pub fn set_window_launch_origin(&mut self, window: &Window, origin: RectF) {
         if self.window_in.get(window).is_some_and(Entrance::presented) {
@@ -76,6 +90,9 @@ impl Shell {
         }
     }
     pub fn on_window_destroyed(&mut self, window: &Window) {
+        if self.starting.as_ref().is_some_and(|s| s.owns(window)) {
+            self.starting = None;
+        }
         self.decoration_controls.remove(window);
         self.window_in.remove(window);
         self.window_out.remove(window);
@@ -86,10 +103,14 @@ impl Shell {
         self.window_out.remove(window);
     }
     pub fn bind_window_launch_origin(&mut self, window: &Window, app_id: &str) {
-        if let Some(entrance) = self.window_in.get_mut(window) {
-            if entrance.origin.is_none() && !entrance.presented() {
-                entrance.origin = self.launch_origins.take(app_id);
-            }
+        if !app_id.is_empty()
+            && self
+                .window_in
+                .get(window)
+                .is_some_and(|entrance| entrance.origin.is_none() && !entrance.presented())
+        {
+            let entrance = self.launch_entrance(window, app_id);
+            self.window_in.insert(window.clone(), entrance);
         }
     }
     pub fn hold_window_geometry(&mut self, window: &Window) {
@@ -137,6 +158,14 @@ impl Shell {
                 .is_some_and(|motion| !motion.presented())
     }
     pub fn window_frame_built(&mut self, window: &Window) {
+        if let Some(starting) = &mut self.starting {
+            if self.window_in.contains_key(window) && !starting.owns(window) {
+                // An anonymous client can map without supplying an app ID.
+                self.starting = None;
+            } else {
+                starting.window_built(window);
+            }
+        }
         if let Some(motion) = self.window_geometry.get_mut(window) {
             motion.built();
         }
@@ -148,6 +177,9 @@ impl Shell {
         }
     }
     pub fn window_frame_presented(&mut self) {
+        if let Some(starting) = &mut self.starting {
+            starting.present();
+        }
         for motion in self.window_geometry.values_mut() {
             motion.present();
         }
@@ -198,7 +230,29 @@ impl Shell {
             },
         );
     }
-    /// Follow the same moving taskbar geometry that is painted this frame.
+    pub(crate) fn return_destination(
+        &self,
+        w: f32,
+        h: f32,
+        items: &[DockItem],
+        index: usize,
+        home: bool,
+    ) -> RectF {
+        if android_mode() && home {
+            if let Some(DockItem::Focus { app: Some(app), .. }) = items.get(index) {
+                let id = app.identity();
+                if let Some(i) = self.home.apps.iter().position(|a| a.identity() == id) {
+                    let r = app_icon_rect(self.home_tile_rect(w, h, i));
+                    if r.x >= 0. && r.right() <= w && r.y >= 0. && r.bottom() <= h {
+                        return r;
+                    }
+                }
+            }
+        }
+        self.dock_item_rect(w, h, items.len(), index)
+    }
+
+    /// Follow the visible shortcut or the same moving taskbar geometry that is painted this frame.
     /// An interrupted entrance blends from its existing origin, avoiding a jump
     /// from a Home/drawer icon to a different taskbar slot at minimize time.
     pub fn follow_departure_destinations(&mut self, w: f32, h: f32, items: &[DockItem]) {
@@ -211,7 +265,7 @@ impl Shell {
                 DockItem::Focus { window: candidate, .. } if candidate == &window)
                 })
                 .unwrap_or(0);
-            let destination = self.dock_item_rect(w, h, items.len(), index);
+            let destination = self.return_destination(w, h, items, index, self.home_active);
             let departure = self
                 .window_out
                 .get_mut(&window)

@@ -7,6 +7,30 @@ fn use_photo() -> bool {
         && (d.android.wallpaper == "bloom" || d.android.wallpaper == "image" && d.image.is_none())
 }
 
+// Bucketing avoids re-rasterizing the landscape for every pixel of a resize.
+// User images in fit or center mode must meet the exact viewport edges.
+fn raster_size(w: u32, h: u32) -> (u32, u32) {
+    let grid = if config::design().android.wallpaper == "image" {
+        1
+    } else {
+        64
+    };
+    (w.div_ceil(grid) * grid, h.div_ceil(grid) * grid)
+}
+
+fn render_entry(d: &config::Design, theme: Theme, w: u32, h: u32, revision: u64) -> WallpaperEntry {
+    let art = paint_with_design(d, &theme, w, h);
+    WallpaperEntry {
+        cover: false,
+        blurred: (d.navigation.mode == "android").then(|| frosted(&art).to_memory_buffer()),
+        w,
+        h,
+        theme,
+        revision,
+        buffer: art.to_memory_buffer(),
+    }
+}
+
 impl Shell {
     pub(crate) fn prepare_photos() {
         if use_photo() {
@@ -24,6 +48,72 @@ impl Shell {
 
     pub fn invalidate_wallpaper(&mut self) {
         self.wallpaper_revision = self.wallpaper_revision.wrapping_add(1);
+    }
+
+    /// Keep the last complete frame interactive until the next illustration,
+    /// custom image and its blurred surface are ready. At most one outstanding
+    /// job, with no queue of intermediate sizes or stale style selections.
+    pub(crate) fn update_wallpaper(
+        &mut self,
+        theme: Theme,
+        w: u32,
+        h: u32,
+        wake: &crate::app::Wake,
+    ) -> bool {
+        let next = match self.wallpaper_pending.as_ref().map(|job| job.try_recv()) {
+            Some(Ok(entry)) => {
+                self.wallpaper_pending = None;
+                Some(entry)
+            }
+            Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => {
+                self.wallpaper_pending = None;
+                self.sync_wallpaper(&theme);
+                return true;
+            }
+            _ => None,
+        };
+        if !android_mode() || use_photo() || self.wallpaper.is_none() {
+            self.sync_wallpaper(&theme);
+            return false;
+        }
+        let revision = self.wallpaper_revision;
+        let (w, h) = raster_size(w, h);
+        let matches = |e: &WallpaperEntry| {
+            !e.cover && (e.w, e.h, e.revision, e.theme) == (w, h, revision, theme)
+        };
+        if self.wallpaper.as_ref().is_some_and(matches)
+            || self.previous_wallpaper.as_ref().is_some_and(matches)
+        {
+            self.sync_wallpaper(&theme);
+            return false;
+        }
+        if let Some(entry) = next.filter(matches) {
+            self.sync_wallpaper(&theme);
+            self.wallpaper = Some(entry);
+            return true;
+        }
+        if self.wallpaper_pending.is_none() {
+            let (send, receive) = std::sync::mpsc::sync_channel(1);
+            let design = config::design();
+            let wake = wake.clone();
+            if std::thread::Builder::new()
+                .name("wallpaper".into())
+                .spawn(move || {
+                    let entry = render_entry(&design, theme, w, h, revision);
+                    let _ = send.send(entry);
+                    wake.notify();
+                })
+                .is_ok()
+            {
+                self.wallpaper_pending = Some(receive);
+            } else {
+                // Thread creation failed. The synchronous renderer is also
+                // used for startup and standalone renderers without a loop.
+                self.sync_wallpaper(&theme);
+                return true;
+            }
+        }
+        false
     }
 
     /// Keep a single fading endpoint above the new opaque background. Start
@@ -69,6 +159,11 @@ impl Shell {
                 return previous.theme;
             }
         }
+        if self.wallpaper_pending.is_some() {
+            if let Some(active) = &self.wallpaper {
+                return active.theme;
+            }
+        }
         theme
     }
 
@@ -111,7 +206,7 @@ impl Shell {
                 &entry.buffer
             };
             let (mut width, mut height) = (entry.w as f32, entry.h as f32);
-            if entry.cover {
+            if entry.cover || width < w as f32 || height < h as f32 {
                 let scale = (w as f32 / width).max(h as f32 / height);
                 width = (width * scale).round();
                 height = (height * scale).round();
@@ -169,34 +264,16 @@ impl Shell {
             });
             return;
         }
-        // Round the requested size up to a coarse grid. The compositor may
-        // report tiny size jitter (e.g. 940x1010 <-> 931x1006) while otherwise
-        // idle; regenerating the (expensive) wallpaper for a few pixels of
-        // difference would burn the CPU. The buffer is allowed to overhang the
-        // output, so rounding up is safe.
-        // A photograph must align to the visible edge in fit/center mode.
-        let grid = if config::design().android.wallpaper == "image" {
-            1
-        } else {
-            64
-        };
-        let w = w.div_ceil(grid) * grid;
-        let h = h.div_ceil(grid) * grid;
+        if self.wallpaper_pending.is_some() && self.wallpaper.is_some() && android_mode() {
+            return;
+        }
+        let (w, h) = raster_size(w, h);
         if self
             .wallpaper
             .as_ref()
             .is_none_or(|e| (e.w, e.h, e.revision) != (w, h, revision) || e.theme != *theme)
         {
-            let artwork = paint_wallpaper(theme, w, h);
-            self.wallpaper = Some(WallpaperEntry {
-                cover: false,
-                blurred: android_mode().then(|| frosted(&artwork).to_memory_buffer()),
-                w,
-                h,
-                theme: *theme,
-                revision,
-                buffer: artwork.to_memory_buffer(),
-            });
+            self.wallpaper = Some(render_entry(&config::design(), *theme, w, h, revision));
         }
     }
 }
@@ -232,13 +309,17 @@ fn frosted(art: &Surface) -> Surface {
     }
 }
 
+#[cfg(test)]
 pub(super) fn paint_wallpaper(theme: &Theme, w: u32, h: u32) -> Surface {
-    let design = config::design();
-    if android_mode() {
+    paint_with_design(&config::design(), theme, w, h)
+}
+
+fn paint_with_design(design: &config::Design, theme: &Theme, w: u32, h: u32) -> Surface {
+    if design.navigation.mode == "android" {
         match design.android.wallpaper.as_str() {
             "image" => {
                 if let Some(image) = &design.image {
-                    return paint_image(&design, &image.pixels, theme, w, h);
+                    return paint_image(design, &image.pixels, theme, w, h);
                 }
                 return android::bloom(theme, w, h);
             }
@@ -247,7 +328,7 @@ pub(super) fn paint_wallpaper(theme: &Theme, w: u32, h: u32) -> Surface {
             _ => {}
         }
     }
-    tonal(theme, w, h)
+    paint_tonal(&design.wallpaper, theme, w, h)
 }
 
 fn paint_image(
@@ -298,16 +379,19 @@ fn paint_image(
 }
 
 pub(super) fn tonal(theme: &Theme, w: u32, h: u32) -> Surface {
-    let design = config::design();
+    paint_tonal(&config::design().wallpaper, theme, w, h)
+}
+
+pub(super) fn paint_tonal(style: &config::Wallpaper, theme: &Theme, w: u32, h: u32) -> Surface {
     let mut s = Surface::new(w, h);
     s.clear(theme.background);
     let base = Theme::mix(
         theme.background,
         theme.primary_container,
         if theme.is_dark {
-            design.wallpaper.primary_mix_dark
+            style.primary_mix_dark
         } else {
-            design.wallpaper.primary_mix_light
+            style.primary_mix_light
         },
     );
     s.vertical_gradient(
@@ -319,14 +403,14 @@ pub(super) fn tonal(theme: &Theme, w: u32, h: u32) -> Surface {
         Theme::mix(
             theme.background,
             theme.tertiary_container,
-            design.wallpaper.tertiary_mix,
+            style.tertiary_mix,
         ),
     );
     // Broad, soft organic forms echo Android's tonal wallpapers. The same
     // dynamic color roles keep custom wallpaper seeds and variants useful.
     let (wf, hf) = (w as f32, h as f32);
     let mut petal = PathBuilder::new();
-    let p = design.wallpaper.petal;
+    let p = style.petal;
     petal.move_to(p[0] * wf, p[1] * hf);
     petal.cubic_to(
         p[2] * wf,
@@ -351,9 +435,9 @@ pub(super) fn tonal(theme: &Theme, w: u32, h: u32) -> Surface {
             base,
             theme.secondary_container,
             if theme.is_dark {
-                design.wallpaper.petal_mix_dark
+                style.petal_mix_dark
             } else {
-                design.wallpaper.petal_mix_light
+                style.petal_mix_light
             },
         ),
     );
@@ -401,8 +485,8 @@ pub(super) fn tonal(theme: &Theme, w: u32, h: u32) -> Surface {
         s.fill_path(&shape.finish().expect("wallpaper fold"), color);
     }
     for (g, color) in [
-        (design.wallpaper.glow_one, theme.tertiary_container),
-        (design.wallpaper.glow_two, theme.primary_container),
+        (style.glow_one, theme.tertiary_container),
+        (style.glow_two, theme.primary_container),
     ] {
         s.radial_glow(
             wf * g[0],
@@ -418,6 +502,53 @@ pub(super) fn tonal(theme: &Theme, w: u32, h: u32) -> Surface {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn android_wallpaper_discards_obsolete_work_and_waits_for_the_latest_size() {
+        if !config::android_test() {
+            return;
+        }
+        let mut d = (*config::design()).clone();
+        d.android.wallpaper = "tonal".into();
+        config::install_design(d);
+        let spec = ThemeSpec::default();
+        let mut shell = Shell::new_pending_icons(vec![], spec);
+        let (a, b) = (spec.dark(), spec.light());
+        let wake = crate::app::Wake::default();
+        shell.render_wallpaper(&a, 128, 64);
+        let (send, receive) = std::sync::mpsc::sync_channel(1);
+        shell.wallpaper_pending = Some(receive);
+        shell.invalidate_wallpaper();
+        assert!(!shell.update_wallpaper(b, 310, 202, &wake));
+        shell.render_wallpaper(&b, 310, 202);
+        assert_eq!(shell.wallpaper_foreground(b), a);
+        let kept = shell.backdrop(310, 202, 1., false);
+        let size = kept.pieces[0].0.size.unwrap();
+        assert!(size.w >= 310 && size.h >= 202);
+        assert!(shell.previous_wallpaper.is_none());
+        send.send(render_entry(&config::design(), a, 128, 64, 0))
+            .unwrap();
+        assert!(!shell.update_wallpaper(b, 310, 202, &wake));
+        assert_eq!(shell.wallpaper.as_ref().unwrap().theme, a);
+        let ready = shell
+            .wallpaper_pending
+            .take()
+            .unwrap()
+            .recv_timeout(std::time::Duration::from_secs(8))
+            .unwrap();
+        assert_eq!((ready.w, ready.h, ready.theme), (320, 256, b));
+        let (send, receive) = std::sync::mpsc::sync_channel(1);
+        shell.wallpaper_pending = Some(receive);
+        send.send(ready).unwrap();
+        assert!(shell.update_wallpaper(b, 310, 202, &wake));
+        assert_eq!(shell.wallpaper.as_ref().unwrap().theme, b);
+        assert_eq!(shell.previous_wallpaper.as_ref().unwrap().theme, a);
+        assert!(shell.wallpaper_pending.is_none());
+        shell.set_reduce_motion(true);
+        assert_eq!(shell.wallpaper_foreground(b), b);
+        assert!(shell.previous_wallpaper.is_none());
+    }
+
     #[test]
     fn wallpaper_reversal_reuses_the_two_endpoints_and_expires() {
         let spec = ThemeSpec::default();

@@ -12,10 +12,7 @@ use smithay::{
     output::Mode,
     utils::{Physical, Size, Transform},
 };
-use std::{
-    os::fd::AsFd,
-    time::{Duration, Instant},
-};
+use std::{os::fd::AsFd, time::Instant};
 pub fn run() -> Result<()> {
     #[cfg(feature = "inspection")]
     let mut trace = inspection::Trace::open()?;
@@ -61,9 +58,12 @@ pub fn run() -> Result<()> {
     let mut next_frame = Instant::now();
     while state.running {
         let timeout = if dirty || animating {
+            if !dirty {
+                state.prepare_during_wait(next_frame.saturating_duration_since(Instant::now()));
+            }
             next_frame.saturating_duration_since(Instant::now())
         } else {
-            Duration::from_secs(1)
+            state.idle_delay()
         };
         event_loop.dispatch(timeout, &mut pending)?;
         let mut resize_to = None;

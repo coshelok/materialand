@@ -56,23 +56,18 @@ pub(super) fn validate(d: &Design, doc: &DocumentMut) -> io::Result<()> {
     tiles.clear();
     require(
         !d.android.tiles.is_empty()
-            && d.android.tiles.iter().all(|tile| {
-                !matches!(tile, QuickAction::Settings | QuickAction::Brightness)
-                    && tiles.insert(tile)
-            }),
+            && d.android
+                .tiles
+                .iter()
+                .all(|tile| QuickAction::ANDROID.contains(tile) && tiles.insert(tile)),
         "android.tiles needs a nonempty list of distinct Android controls",
     )?;
     tiles.clear();
     require(
-        d.android.compact_tiles.iter().all(|tile| {
-            matches!(
-                tile,
-                QuickAction::DarkMode
-                    | QuickAction::NightLight
-                    | QuickAction::Quiet
-                    | QuickAction::ReduceMotion
-            ) && tiles.insert(tile)
-        }),
+        d.android
+            .compact_tiles
+            .iter()
+            .all(|tile| tile.supports_compact() && tiles.insert(tile)),
         "android.compact_tiles accepts dark_mode, night_light, quiet and reduce_motion once each",
     )?;
     require(

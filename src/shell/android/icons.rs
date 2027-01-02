@@ -3,9 +3,8 @@
 use super::*;
 use tiny_skia::{FillRule, GradientStop, LinearGradient, Paint, SpreadMode};
 
-fn ink(rgb: u32) -> Color {
-    Color::from_rgba8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8, 255)
-}
+use super::color as ink;
+
 fn fallback_icon(key: &str) -> &'static str {
     match key.to_ascii_lowercase().as_str() {
         "telegram" | "telegram-desktop" | "org.telegram.desktop" => "send",
@@ -67,6 +66,30 @@ fn plate(shape: &str, x: f32, y: f32, r: f32) -> Path {
 }
 
 impl Shell {
+    pub(in crate::shell) fn status_symbol(
+        &self,
+        s: &mut Surface,
+        fonts: &mut Fonts,
+        key: &str,
+        center: (f32, f32),
+        side: f32,
+        ink: Color,
+    ) {
+        if self
+            .app_icons
+            .symbolic(key)
+            .or_else(|| self.app_icons.get(key))
+            .is_some_and(|image| artwork::draw_symbol(s, image, center, side * 0.88, ink))
+        {
+            return;
+        }
+        let glyph = match fallback_icon(key) {
+            "apps" => "notifications",
+            other => other,
+        };
+        fonts.draw_icon_centered(s, center.0, center.1, glyph, side, ink);
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(in crate::shell) fn adaptive_icon(
         &self,
@@ -104,6 +127,14 @@ impl Shell {
             (t.primary_fixed, t.on_primary_fixed_variant)
         });
         let path = plate(&design.apps.icon_shape, x, y, r);
+        if tones.is_some()
+            && self
+                .app_icons
+                .symbolic(key)
+                .is_some_and(|image| artwork::draw(s, image, &path, center, diameter, tones))
+        {
+            return;
+        }
         if self
             .app_icons
             .get(key)

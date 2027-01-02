@@ -57,11 +57,20 @@ impl Shell {
         } else {
             column(self)
         };
+        self.append_tile_editor(&mut frame, fonts, theme, w, h);
         self.notifications_open = notifications_open;
         if split {
+            // While a draft owns input the other column remains live, but
+            // visually recedes until the editor is dismissed.
+            let opacity = self
+                .tile_editor
+                .as_ref()
+                .map_or(1., |e| 1. - 0.6 * e.progress.value());
             frame.pieces.extend(
                 self.render_notification_column(theme, fonts, w, h, progress)
-                    .pieces,
+                    .pieces
+                    .into_iter()
+                    .map(|(layer, alpha)| (layer, alpha * opacity)),
             );
         }
         self.reveal_shade_frame(&mut frame, theme, w, h, progress);
@@ -97,7 +106,9 @@ impl Shell {
             && !self.notifications_open
             && self.connection_page.is_none()
             && !self.appearance_page;
+        let style = android_mode() && self.appearance_page && !self.notifications_open;
         let stable = separate_tiles
+            || style
             || (self.appearance_page || self.switches.iter().all(|s| s.settled()))
                 && !self
                     .press
@@ -203,7 +214,11 @@ impl Shell {
             });
         }
         let placement = self.quick_settings_placement(w, h, progress);
-        let target = placement.target;
+        let target = if separate_tiles && progress == 1. {
+            controls_face(placement.target)
+        } else {
+            placement.target
+        };
         let alpha = 1.0;
         let mut frame = OverlayFrame::single(
             self.shade_backdrop.as_ref().unwrap().buffer.clone(),
@@ -262,6 +277,9 @@ impl Shell {
                 alpha,
             ));
         }
+        if style && progress == 1. {
+            self.append_style_feedback(&mut frame, theme, rect, local_scroll);
+        }
         if separate_tiles {
             self.append_control_tiles(&mut frame, fonts, theme, placement, brightness, 1.);
             let mut levels = self.render_levels(theme, fonts, w, h, brightness);
@@ -317,7 +335,6 @@ impl Shell {
         if !self.notice_layer.select(key) {
             let mut surface = Surface::new(full.w.ceil() as u32, full.h.ceil() as u32);
             if android_mode() && !self.empty_notice_column() {
-                surface.clear(theme.surface_container_low);
                 self.paint_notice_header(&mut surface, fonts, theme, full);
             }
             self.paint_notification_content(&mut surface, fonts, theme, full, 0.0, top, base);
@@ -365,6 +382,7 @@ impl Shell {
                 1.0,
             ));
         }
+        self.present_notice_stack(&mut frame, rect, theme.cache_key(), progress);
         frame
     }
 }

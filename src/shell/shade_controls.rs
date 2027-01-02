@@ -33,6 +33,35 @@ pub(super) fn tool_rect(r: RectF) -> RectF {
     }
 }
 
+pub(super) fn tool_label(
+    fonts: &mut Fonts,
+    action: Option<QuickAction>,
+    label: &str,
+    width: f32,
+) -> (TextStyle, String) {
+    let mut style = if width >= 143. {
+        TextStyle::title_medium()
+    } else {
+        material::label()
+    };
+    let name = if action == Some(QuickAction::ReduceMotion)
+        && fonts.text_width_styled(style, label) > width
+    {
+        ui("Motion", "Движение")
+    } else {
+        label
+    };
+    // Let long translated names fit a three-column row before ellipsizing.
+    let measured = fonts.text_width_styled(style, name);
+    if measured > width {
+        style.size = (style.size * width / measured)
+            .floor()
+            .max(12.)
+            .min(style.size);
+    }
+    (style, fit_text(fonts, style, name, width))
+}
+
 pub fn shade_header_button(r: RectF, index: usize) -> RectF {
     let side = config::design()
         .shade
@@ -444,10 +473,15 @@ impl Shell {
             44. - style.line_height / 2.,
             style,
             title,
-            t.on_surface,
+            Color::WHITE,
         );
         let x = fonts.text_width_styled(style, title) + 42.;
-        let count = self.notifications.items.len();
+        let count = self
+            .notifications
+            .items
+            .iter()
+            .map(|n| if n.collapsed { n.group_size.max(1) } else { 1 })
+            .sum::<usize>();
         if count > 0 {
             let label = count.to_string();
             let width = (fonts.text_width_styled(material::label(), &label) + 20.).max(32.);
@@ -461,7 +495,7 @@ impl Shell {
             );
         }
         if self.notifications.quiet {
-            fonts.draw_icon_centered(s, r.w - 46., 44., "notifications_paused", 25., t.primary);
+            fonts.draw_icon_centered(s, r.w - 46., 44., "notifications_paused", 25., Color::WHITE);
         }
     }
 
@@ -482,7 +516,8 @@ impl Shell {
         };
         let root =
             !self.notifications_open && !self.appearance_page && self.connection_page.is_none();
-        let buttons = if root && split { 2 } else { 3 };
+        let pencil = root && edit_tiles_button(r, split).is_some();
+        let buttons = if root && split { 2 } else { 3 } + usize::from(pencil);
         let available = (shade_header_button(r, buttons - 1).x - pad - 36.).max(1.);
         let title = if self.appearance_page && available < 160. {
             ui("Style", "Стиль")
@@ -582,13 +617,16 @@ impl Shell {
                     t.on_primary_container,
                 ),
                 1 => ("settings", t.surface_container_highest, t.on_surface),
+                _ if pencil && i == buttons - 1 => {
+                    ("edit", t.surface_container_highest, t.on_surface)
+                }
                 _ if root => ("notifications", t.surface_container_highest, t.on_surface),
                 _ => ("arrow_back", t.surface_container_highest, t.on_surface),
             };
             let (cx, cy) = (b.x + b.w / 2., b.y + b.h / 2.);
             s.circle(cx, cy, (b.w / 2. - 4.).max(1.), bg);
             fonts.draw_icon_centered(s, cx, cy, glyph, 24f32.min(b.w * 0.52), fg);
-            if i == 2 && root && !self.notifications.items.is_empty() {
+            if i == 2 && root && !split && !self.notifications.items.is_empty() {
                 s.circle(b.right() - 10., b.y + 10., 5., t.primary);
             }
         }
@@ -729,17 +767,7 @@ impl Shell {
                 s.circle(bx, by, 11., t.surface_container_low);
                 fonts.draw_icon_centered(s, bx, by, "block", 18., t.on_surface_variant);
             }
-            let style = if r.w >= 145. {
-                TextStyle::title_medium()
-            } else {
-                material::label()
-            };
-            let label = if r.w < 134. && action == Some(ReduceMotion) {
-                ui("Motion", "Движение")
-            } else {
-                label
-            };
-            let text = fit_text(fonts, style, label, r.w - 2.);
+            let (style, text) = tool_label(fonts, action, label, r.w - 2.);
             fonts.draw_text_centered(
                 s,
                 (r.x + r.w / 2., r.bottom() - 14.),
@@ -917,15 +945,18 @@ mod tests {
             assert_eq!(quick, address(&shell.qs_layer));
             assert_eq!(notices, address(&shell.notice_layer));
             assert_eq!(updated, address(&shell.shade_levels));
-            if dx < panel.w {
+            if dx.abs() < panel.w {
                 let (crop, opacity) = frame
                     .pieces
                     .iter()
-                    .find(|(layer, _)| layer.source.is_some_and(|r| r.w == panel.w - dx.abs()))
+                    .find(|(layer, _)| {
+                        layer.loc.x as f32 == panel.x + dx
+                            && layer.source.is_some_and(|r| r.w == panel.w)
+                    })
                     .unwrap();
                 assert!(*opacity < 1. && *opacity > 0.);
-                assert_eq!(crop.loc.x as f32, panel.x + dx.max(0.));
-                assert_eq!(crop.source.unwrap().x, (-dx).max(0.));
+                assert!(crop.rounded.is_none());
+                assert_eq!(crop.source.unwrap().x, 0.);
             }
         }
     }

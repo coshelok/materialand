@@ -245,15 +245,28 @@ impl Shell {
 
     /// The packaged AIMP entry and its older local override can coexist.
     /// Hide only this known alias; both IDs remain available for saved pins.
+    fn alias_of(app: &AppEntry, other: &AppEntry) -> bool {
+        app.desktop_id.as_deref() == Some("ru.aimp.app.desktop")
+            && other.desktop_id.as_deref() == Some("aimp.desktop")
+            && other.name == app.name
+            && other.terminal == app.terminal
+            && matches!(other.icon.as_str(), "aimp" | "ru.aimp.app")
+    }
+
     fn visible_app(&self, app: &AppEntry) -> bool {
-        if app.desktop_id.as_deref() != Some("ru.aimp.app.desktop") {
-            return true;
-        }
-        !self.apps.iter().any(|other| {
-            other.desktop_id.as_deref() == Some("aimp.desktop")
-                && other.name == app.name
-                && other.terminal == app.terminal
-                && matches!(other.icon.as_str(), "aimp" | "ru.aimp.app")
+        app.desktop_id.as_deref() != Some("ru.aimp.app.desktop")
+            || !self.apps.iter().any(|other| Self::alias_of(app, other))
+    }
+
+    /// Keep a previously pinned alias reachable by its original ID, even
+    /// when a local override has since replaced it in the application grid.
+    pub(crate) fn pin_choices(&self) -> impl Iterator<Item = (&AppEntry, bool)> {
+        self.apps.iter().filter_map(|app| {
+            let pinned = self.is_pinned(app);
+            (pinned
+                || self.visible_app(app)
+                    && !self.pinned.iter().any(|other| Self::alias_of(other, app)))
+            .then_some((app, pinned))
         })
     }
 
@@ -293,11 +306,18 @@ impl Shell {
                 }
                 if matches!(scope, Scope::All | Scope::Settings) {
                     for (i, (_, label, keywords)) in TARGETS.iter().enumerate() {
-                        if let Some(score) = rank(
-                            android::setting_label(i),
+                        let local = android::setting_label(i);
+                        let score = rank(
+                            local,
                             &query,
                             keywords.split_whitespace().chain(std::iter::once(*label)),
-                        ) {
+                        );
+                        // The English page name remains a first-class label
+                        // with a translated UI, including the first keypress.
+                        let english = (local != *label)
+                            .then(|| rank(label, &query, std::iter::empty::<&str>()))
+                            .flatten();
+                        if let Some(score) = score.into_iter().chain(english).min() {
                             out.push((score, SearchItem::Setting(i)));
                         }
                     }

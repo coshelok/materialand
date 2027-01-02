@@ -358,7 +358,31 @@ impl Shell {
         if tablet_mode() && !android_mode() && !self.appearance_page {
             self.paint_shade_brightness(layer, fonts, theme, rect, pad, brightness);
         }
-        let mut body = Surface::new(layer.pixmap.width(), layer.pixmap.height());
+        if self.appearance_page && tablet_mode() && !android_mode() {
+            let description = fit_text(
+                fonts,
+                TextStyle::body_large(),
+                ui("Colors from your wallpaper", "Цвета обоев"),
+                rect.w - 2.0 * design.quick_settings.padding,
+            );
+            fonts.draw_text_role(
+                layer,
+                pad + design.quick_settings.padding,
+                pad + design.shade.brightness_y,
+                TextStyle::body_large(),
+                &description,
+                theme.on_surface_variant,
+            );
+        }
+
+        // The native shade already clips the scrolling texture on the GPU.
+        // On the unscrolled Style page, paint into it directly. The header
+        // ends before the first control, so no intermediate mask is needed.
+        let direct =
+            android_mode() && shade_reveals() && self.appearance_page && self.shade_scroll == 0.;
+        let mut scratch =
+            (!direct).then(|| Surface::new(layer.pixmap.width(), layer.pixmap.height()));
+        let body = scratch.as_mut().unwrap_or(layer);
         if !self.appearance_page {
             if self.tile_inset() > 0. {
                 let r = self.player_rect(
@@ -370,7 +394,7 @@ impl Shell {
                     quick_tiles_top(),
                     self.shade_scroll,
                 );
-                self.paint_player(&mut body, fonts, theme, r);
+                self.paint_player(body, fonts, theme, r);
             }
             for (icon, label, action) in tiles().filter(|_| !separate_tiles) {
                 let i = quick_action_index(action);
@@ -382,7 +406,7 @@ impl Shell {
                 let y = tile.y - rect.y + pad - self.shade_scroll + self.tile_inset();
                 if tablet_mode() {
                     self.paint_android_tile(
-                        &mut body,
+                        body,
                         fonts,
                         theme,
                         RectF {
@@ -400,7 +424,7 @@ impl Shell {
                     continue;
                 }
                 self.paint_desktop_tile(
-                    &mut body,
+                    body,
                     fonts,
                     theme,
                     RectF { x, y, ..tile },
@@ -417,7 +441,7 @@ impl Shell {
                 let y = button.y - rect.y + pad - self.shade_scroll;
                 if android_mode() {
                     self.paint_control_tile(
-                        &mut body,
+                        body,
                         fonts,
                         theme,
                         RectF { x, y, ..button },
@@ -435,7 +459,7 @@ impl Shell {
                         theme.surface_container_high,
                     );
                     fonts.draw_icon_centered(
-                        &mut body,
+                        body,
                         x + 28.0,
                         y + button.h / 2.0,
                         "palette",
@@ -453,7 +477,7 @@ impl Shell {
                         button.w - 96.0,
                     );
                     fonts.draw_text_role(
-                        &mut body,
+                        body,
                         x + 56.0,
                         y + (button.h - 28.0) / 2.0,
                         TextStyle {
@@ -465,7 +489,7 @@ impl Shell {
                         theme.on_surface,
                     );
                     fonts.draw_icon_centered(
-                        &mut body,
+                        body,
                         x + button.w - 24.0,
                         y + button.h / 2.0,
                         "chevron_right",
@@ -476,22 +500,7 @@ impl Shell {
             }
         } else {
             if android_mode() {
-                self.paint_styles(&mut body, fonts, theme, rect, pad);
-            } else if tablet_mode() {
-                let description = fit_text(
-                    fonts,
-                    TextStyle::body_large(),
-                    ui("Colors from your wallpaper", "Цвета обоев"),
-                    rect.w - 2.0 * design.quick_settings.padding,
-                );
-                fonts.draw_text_role(
-                    layer,
-                    pad + design.quick_settings.padding,
-                    pad + design.shade.brightness_y,
-                    TextStyle::body_large(),
-                    &description,
-                    theme.on_surface_variant,
-                );
+                self.paint_styles(body, fonts, theme, rect, pad);
             }
             let imported = android_mode() && self.using_system_palette;
             let heading = if imported {
@@ -509,7 +518,7 @@ impl Shell {
                 rect.w - 2. * design.quick_settings.padding,
             );
             fonts.draw_text_role(
-                &mut body,
+                body,
                 pad + design.quick_settings.padding,
                 pad + palette_top(rect.w)
                     - design.quick_settings.palette_title_gap
@@ -523,7 +532,11 @@ impl Shell {
                 let chip = palette_chip_rect_in(rect, i);
 
                 let key = PressKey::Chip(i);
-                let scale = self.press_scale(key);
+                let scale = if android_mode() {
+                    1.
+                } else {
+                    self.press_scale(key)
+                };
                 let cw = chip.w * scale;
                 let ch = chip.h * scale;
                 let x = chip.x - rect.x + pad + (chip.w - cw) / 2.0;
@@ -607,7 +620,7 @@ impl Shell {
                     .max(1.),
                 );
                 fonts.draw_text_role(
-                    &mut body,
+                    body,
                     x + label_x,
                     cy - style.line_height / 2.0,
                     style,
@@ -616,7 +629,7 @@ impl Shell {
                 );
                 if selected {
                     fonts.draw_icon_centered(
-                        &mut body,
+                        body,
                         x + cw - 22.0,
                         cy,
                         "check_circle",
@@ -624,24 +637,29 @@ impl Shell {
                         theme.primary,
                     );
                 }
-                let clip = round_rect_path(x, y, cw, ch, ch / 2.0);
-                self.draw_ripple(&mut body, key, &clip, on);
+                if !android_mode() {
+                    let clip = round_rect_path(x, y, cw, ch, ch / 2.0);
+                    self.draw_ripple(body, key, &clip, on);
+                }
             }
         }
-        let body_top = if self.appearance_page {
-            controls_header(rect, true)
-        } else {
-            quick_tiles_top()
-        };
-        let viewport = round_rect_path(
-            pad,
-            pad + body_top,
-            rect.w,
-            (rect.h - body_top).max(1.0),
-            0.0,
-        );
-        let rounded = round_rect_path(pad, pad, rect.w, rect.h, config::design().shape.extra_large);
-        layer.blit_intersection(&body, &[&viewport, &rounded]);
+        if let Some(body) = scratch {
+            let body_top = if self.appearance_page {
+                controls_header(rect, true)
+            } else {
+                quick_tiles_top()
+            };
+            let viewport = round_rect_path(
+                pad,
+                pad + body_top,
+                rect.w,
+                (rect.h - body_top).max(1.0),
+                0.0,
+            );
+            let rounded =
+                round_rect_path(pad, pad, rect.w, rect.h, config::design().shape.extra_large);
+            layer.blit_intersection(&body, &[&viewport, &rounded]);
+        }
         let battery = self
             .system_status
             .battery

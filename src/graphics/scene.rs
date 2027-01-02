@@ -67,7 +67,10 @@ pub fn build_ui(
         // Crossfade above clients. Avoid copying or sampling their contents.
         let mut veil = Vec::new();
         let blur = state.shell.backdrop(size.w, size.h, depth, true);
-        let opacity = crate::motion::smooth_opacity(panels * 1.65);
+        let opacity = crate::motion::smooth_opacity(
+            (state.shell.quick_settings_progress() * 2.25)
+                .max(state.shell.launcher_progress() * 1.65),
+        );
         push_overlay(&mut veil, renderer, &blur, opacity);
         for element in veil {
             scene.single(element);

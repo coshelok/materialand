@@ -46,6 +46,12 @@ impl AppearanceWriter {
         pending.show_player = changes.show_player.or(pending.show_player);
         pending.color_mode = changes.color_mode.or(pending.color_mode);
         pending.palette_source = changes.palette_source.or(pending.palette_source);
+        if changes.tiles.is_some() {
+            pending.tiles = changes.tiles;
+        }
+        if changes.compact_tiles.is_some() {
+            pending.compact_tiles = changes.compact_tiles;
+        }
         if self.worker.is_none() {
             let store = self.store.clone();
             self.worker = Some(Worker::start(move |value| store.save(value))?);
@@ -54,7 +60,7 @@ impl AppearanceWriter {
         self.worker
             .as_ref()
             .unwrap()
-            .request(self.revision, self.unsaved);
+            .request(self.revision, self.unsaved.clone());
         Ok(())
     }
     /// Old write results must not clear an error belonging to a newer request.

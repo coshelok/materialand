@@ -171,7 +171,17 @@ pub(in crate::config) fn write_preferences(
     };
     let migration = profiles::Migration::prepare(&mut doc);
     profiles::resolve(&doc, startup_defaults())?;
+    let actions = |list: Option<Vec<QuickAction>>| {
+        list.map(|items| {
+            serde::Serialize::serialize(&items, toml_edit::ser::ValueSerializer::new())
+                .map(Item::Value)
+                .map_err(invalid)
+        })
+        .transpose()
+    };
     for (table, key, setting) in [
+        ("android", "tiles", actions(edits.tiles)?),
+        ("android", "compact_tiles", actions(edits.compact_tiles)?),
         ("android", "wallpaper", edits.wallpaper.map(value)),
         ("android", "clock", edits.clock.map(value)),
         ("android", "show_timer", edits.show_timer.map(value)),

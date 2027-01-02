@@ -242,11 +242,12 @@ impl State {
                     crate::shell::DockItem::Focus { window: candidate, .. } if candidate == window)
                     })
                     .unwrap_or(0);
-                let icon = self.shell.dock_item_rect(
+                let icon = self.shell.return_destination(
                     self.display.size.w as f32,
                     self.display.size.h as f32,
-                    items.len(),
+                    &items,
                     index,
+                    self.windows.space.elements().nth(1).is_none() && !self.overview.open,
                 );
                 self.shell
                     .minimize_presentation(window, geometry, frame, icon);

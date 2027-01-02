@@ -22,11 +22,19 @@ direct mouse control with a persistent percentage.
 can change empty-state wording when notifications are suppressed.
 Materialand keeps incoming messages during quiet mode. The empty state
 therefore reports quiet mode explicitly without claiming any messages were
-hidden. Its stack of soft cards is an original desktop interpretation.
-Neither AOSP source snapshot establishes the exact closed Pixel UI.
+hidden. The empty state uses a scalloped symbol on the blurred backdrop.
+Populated cards share headers within groups. See the [notification review](NOTIFICATION_MOTION.md)
+for the nested checks with a private notification service.
 
 ## What changed
 
+- The pencil opens the [tile editor](QUICK_SETTINGS.md) in place.
+  The nested 1080p session covered drag reordering, size changes and
+  reversal, hide and restore, cancellation, a single remaining tile,
+  both themes, one to three columns and the single-panel bell. A subsequent
+  launch read the order saved in the temporary profile. During the first
+  review several labels passed across each other on a row change. The
+  current transition leaves only horizontal neighbours moving across a row.
 - Each level still has one exact input value per position. Its handle
   now sits between two independent track segments. Tight inner radii,
   rounded outer caps and a tonal inactive segment separate the handle

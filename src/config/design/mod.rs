@@ -9,6 +9,7 @@ mod validation;
 use super::{appearance_path, storage::atomic_write};
 pub use compact::compact_file;
 pub(super) use document::{load_document, parse_document, write_preferences};
+pub(crate) use schema::Wallpaper;
 pub use schema::{Design, QuickAction};
 use std::{fs, io, path::Path, sync::OnceLock};
 

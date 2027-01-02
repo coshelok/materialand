@@ -1,5 +1,6 @@
 //! Notification cards and footer share geometry with scrolling and input.
 use super::*;
+use crate::notifications::Notice;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotificationHit {
     Clear,
@@ -25,10 +26,11 @@ impl NotificationHit {
 }
 
 pub fn notification_stride() -> f32 {
-    notification_height() + material::CARD_GAP
-}
-fn notification_height() -> f32 {
-    136.0
+    if android_mode() {
+        132.
+    } else {
+        136. + material::CARD_GAP
+    }
 }
 pub(super) fn notification_footer_height() -> f32 {
     80.0
@@ -51,38 +53,129 @@ fn quiet_button(rect: RectF, centered: bool) -> RectF {
         ..clear
     }
 }
-fn action_button(width: f32, count: usize, i: usize) -> RectF {
+fn action_button(width: f32, count: usize, i: usize, y: f32) -> RectF {
     let more = if count > 2 { 44. } else { 0. };
     let w = ((width - 32. - more - 8.) / count.clamp(1, 2) as f32).max(1.);
     if i == 2 {
         RectF {
             x: width - 56.,
-            y: 124.,
+            y,
             w: 40.,
             h: 40.,
         }
     } else {
         RectF {
             x: 16. + i as f32 * (w + 8.),
-            y: 124.,
+            y,
             w,
             h: 40.,
         }
     }
 }
-pub(super) fn stride(actions: usize) -> f32 {
-    notification_stride() + if actions == 0 { 0. } else { 44. }
+/// Group children share the first sender header. Keep the row pitch
+/// independent of whether the next card has a connected top edge.
+pub(super) fn stride(n: &Notice) -> f32 {
+    let header = if android_mode() && n.group_index > 0 {
+        36.
+    } else {
+        0.
+    };
+    notification_stride() - header + if n.actions.is_empty() { 0. } else { 44. }
+}
+
+struct Row {
+    height: f32,
+    top: f32,
+    bottom: f32,
+    actions_y: f32,
+}
+
+impl Row {
+    fn new(n: &Notice) -> Self {
+        let step = stride(n);
+        if !android_mode() {
+            return Self {
+                height: step - material::CARD_GAP,
+                top: material::CARD_RADIUS,
+                bottom: material::CARD_RADIUS,
+                actions_y: 124.,
+            };
+        }
+        let child = n.group_index > 0;
+        let joined = !n.collapsed && n.group_index + 1 < n.group_size;
+        Self {
+            height: step - if joined { 3. } else { 8. },
+            top: if child { 8. } else { 30. },
+            bottom: if joined { 8. } else { 30. },
+            actions_y: if child { 80. } else { 116. },
+        }
+    }
+
+    fn contains(&self, x: f32, y: f32, width: f32) -> bool {
+        let bounds = RectF {
+            x: 0.,
+            y: 0.,
+            w: width,
+            h: self.height,
+        };
+        y < self.height
+            && bounds.contains_rounded(
+                (f64::from(x), f64::from(y)).into(),
+                if y < self.height / 2. {
+                    self.top
+                } else {
+                    self.bottom
+                },
+            )
+    }
 }
 
 impl Shell {
+    pub(super) fn notice_icon_key<'a>(&'a self, n: &'a Notice) -> &'a str {
+        let desktop = n.desktop.strip_suffix(".desktop").unwrap_or(&n.desktop);
+        let key = if desktop.is_empty() { &n.app } else { desktop };
+        self.window_app(key)
+            .or_else(|| {
+                (!desktop.is_empty())
+                    .then(|| self.window_app(&n.app))
+                    .flatten()
+            })
+            .map(|app| app.icon.as_str())
+            .filter(|key| !key.is_empty())
+            .unwrap_or(key)
+    }
+
     pub(super) fn empty_notice_column(&self) -> bool {
         android_mode() && self.notifications.items.is_empty() && self.player.is_none()
     }
 
     pub fn set_notifications(&mut self, snapshot: crate::notifications::Snapshot) {
-        let Some(snapshot) = self.defer_insertion(snapshot) else {
+        let Some(mut snapshot) = self.defer_insertion(snapshot) else {
             return;
         };
+        self.notice_stack = Default::default();
+        // Removing the newest message can change the chronological rank of
+        // the entire group. While reading the shade, keep surviving groups
+        // in place until a genuinely new message arrives.
+        if android_mode()
+            && self.quick_settings_open
+            && self.notifications.items.len() > 1
+            && snapshot
+                .items
+                .iter()
+                .all(|n| n.generation <= self.notifications.revision)
+        {
+            let order: HashMap<_, _> = self
+                .notifications
+                .items
+                .iter()
+                .enumerate()
+                .map(|(i, n)| (n.group(), i))
+                .collect();
+            snapshot
+                .items
+                .sort_by_key(|n| order.get(&n.group()).copied().unwrap_or(usize::MAX));
+        }
         self.update_notice_motion(&snapshot);
         let spring = &mut self.switches[quick_action_index(QuickAction::Quiet)];
         spring.set_target(if snapshot.quiet { 1. } else { 0. });
@@ -90,17 +183,13 @@ impl Shell {
             spring.finish();
         }
         self.notifications = snapshot;
+        self.sync_notice_dots();
     }
 
     pub fn notification_scroll_max(&self, w: f32, h: f32) -> f32 {
         (notification_top(w)
             + self.media_height()
-            + self
-                .notifications
-                .items
-                .iter()
-                .map(|n| stride(n.actions.len()))
-                .sum::<f32>()
+            + self.notifications.items.iter().map(stride).sum::<f32>()
             + notification_footer_height()
             - notification_panel(w, h).h)
             .max(0.0)
@@ -145,7 +234,7 @@ impl Shell {
         let y = if let Some(gap) = self.notice_gap(w, h) {
             gap.unmap(pos.y as f32)? - rect.y - notification_top(w)
         } else {
-            y
+            self.notice_stack.unmap(y)?
         };
         let mut row_y = y + scroll - self.media_height();
         if row_y < 0. {
@@ -153,41 +242,34 @@ impl Shell {
         }
         for n in self.notifications.items.iter().rev() {
             let count = n.actions.len();
-            let step = stride(count);
+            let step = stride(n);
             if row_y >= step {
                 row_y -= step;
                 continue;
             }
             let x = x - self.notice_offset(n.id).round();
-            let bounds = RectF {
-                x: 0.,
-                y: 0.,
-                w: width,
-                h: step - material::CARD_GAP,
-            };
-            if row_y >= bounds.h
-                || !bounds.contains_rounded(
-                    (f64::from(x), f64::from(row_y)).into(),
-                    material::CARD_RADIUS,
-                )
-            {
+            let row = Row::new(n);
+            if !row.contains(x, row_y, width) {
                 return None;
             }
             if x > width - 64. && row_y < 72. {
                 return Some(NotificationHit::Dismiss(n.id));
             }
-            if n.group_size > 1 && row_y < 52. {
+            if n.group_index == 0 && n.group_size > 1 && row_y < 52. {
                 return Some(NotificationHit::Group(n.id));
             }
-            if count > 0 && row_y >= 116. {
+            if count > 0 && row_y >= row.actions_y - 8. {
                 let p = (x as f64, row_y as f64).into();
-                if count > 2 && action_button(width, count, 2).contains_rounded(p, 20.) {
+                if count > 2
+                    && action_button(width, count, 2, row.actions_y).contains_rounded(p, 20.)
+                {
                     return Some(NotificationHit::More(n.id));
                 }
                 return (0..2)
                     .find(|&i| {
                         i + n.action_offset < count
-                            && action_button(width, count, i).contains_rounded(p, 20.)
+                            && action_button(width, count, i, row.actions_y)
+                                .contains_rounded(p, 20.)
                     })
                     .map(|i| {
                         NotificationHit::Invoke(n.id, n.generation, Some(n.action_offset + i))
@@ -267,22 +349,7 @@ impl Shell {
             let r = (view.h * 0.12).clamp(34., 56.);
             let subtitle = quiet && !absent;
             let cy = center - if subtitle { 38. } else { 22. };
-            // A soft twelve-lobed shape sets the empty state apart from
-            // actionable controls. Build the outline once in the card cache.
-            let mut path = PathBuilder::new();
-            for i in 0..192 {
-                let a = i as f32 * std::f32::consts::TAU / 192.;
-                let radius = r * (0.945 + 0.055 * (12. * a).cos());
-                let (dy, dx) = a.sin_cos();
-                let (px, py) = (x + radius * dx, cy + radius * dy);
-                if i == 0 {
-                    path.move_to(px, py);
-                } else {
-                    path.line_to(px, py);
-                }
-            }
-            path.close();
-            s.fill_path(&path.finish().unwrap(), bg);
+            s.fill_path(&crate::graphics::canvas::scallop(x, cy, r), bg);
             fonts.draw_icon_centered(s, x, cy, glyph, 0.94 * r, ink);
             y = cy + r + 31.;
             if subtitle {
@@ -436,8 +503,8 @@ impl Shell {
             let x = pad + d.padding;
             let y = next;
             let count = notice.actions.len();
-            let step = stride(count);
-            next += step;
+            let row = Row::new(notice);
+            next += stride(notice);
             if next <= pad + top {
                 continue;
             }
@@ -445,12 +512,10 @@ impl Shell {
                 break;
             }
             let width = rect.w - 2.0 * d.padding;
-            body.fill_round_rect(
-                x,
-                y,
-                width,
-                step - material::CARD_GAP,
-                material::CARD_RADIUS,
+            let path =
+                crate::graphics::canvas::row_path(x, y, width, row.height, row.top, row.bottom);
+            body.fill_path(
+                &path,
                 if android_mode() && !theme.is_dark {
                     theme.surface_container_lowest
                 } else if android_mode() {
@@ -462,30 +527,29 @@ impl Shell {
             if !android_mode() {
                 body.circle(x + 36.0, y + 32.0, 16.0, theme.secondary_container);
             }
-            let key = self
-                .window_app(&notice.app)
-                .map(|app| app.icon.as_str())
-                .filter(|key| !key.is_empty())
-                .unwrap_or(&notice.app);
+            let child = android_mode() && notice.group_index > 0;
             let center = (x + 36.0, y + 32.0);
-            if android_mode() {
-                self.adaptive_icon(&mut body, fonts, theme, key, center, 34.);
-            } else if !self.app_icon(key).paint(&mut body, center, 24.0) {
-                let glyph = config::icon_for_key(key);
-                fonts.draw_icon_centered(
-                    &mut body,
-                    center.0,
-                    center.1,
-                    if glyph == "apps" {
-                        "notifications"
-                    } else {
-                        glyph
-                    },
-                    20.0,
-                    theme.on_secondary_container,
-                );
+            if !child {
+                let key = self.notice_icon_key(notice);
+                if android_mode() {
+                    self.adaptive_icon(&mut body, fonts, theme, key, center, 34.);
+                } else if !self.app_icon(key).paint(&mut body, center, 24.0) {
+                    let glyph = config::icon_for_key(key);
+                    fonts.draw_icon_centered(
+                        &mut body,
+                        center.0,
+                        center.1,
+                        if glyph == "apps" {
+                            "notifications"
+                        } else {
+                            glyph
+                        },
+                        20.0,
+                        theme.on_secondary_container,
+                    );
+                }
             }
-            let grouped = notice.group_size > 1;
+            let grouped = notice.group_index == 0 && notice.group_size > 1;
             if grouped {
                 let badge_x = x + width - 128.;
                 body.fill_round_rect(badge_x, y + 16., 64., 32., 16., theme.secondary_container);
@@ -509,43 +573,77 @@ impl Shell {
                     theme.on_secondary_container,
                 );
             }
-            let header_width = width - if grouped { 196. } else { 120. };
-            for (text, style, offset, color) in [
-                (
-                    notice.app.as_str(),
-                    material::label(),
-                    22.0,
+            let stamp = if android_mode() && !notice.time.is_empty() && width >= 294. {
+                notice.time.as_str()
+            } else {
+                ""
+            };
+            let label = material::label();
+            let time_width = fonts.text_width_styled(label, stamp);
+            if !child {
+                let available = width - if grouped { 196. } else { 120. };
+                let name = fit_text(
+                    fonts,
+                    label,
+                    &notice.app.replace('\n', " "),
+                    (available - time_width - if stamp.is_empty() { 0. } else { 24. }).max(1.),
+                );
+                let name_x = x + 60.;
+                fonts.draw_text_role(
+                    &mut body,
+                    name_x,
+                    y + 22.,
+                    label,
+                    &name,
                     theme.on_surface_variant,
-                ),
+                );
+                if !stamp.is_empty() {
+                    let end = name_x + fonts.text_width_styled(label, &name);
+                    body.circle(end + 10., y + 32., 1.65, theme.on_surface_variant);
+                    fonts.draw_text_role(
+                        &mut body,
+                        end + 20.,
+                        y + 22.,
+                        label,
+                        stamp,
+                        theme.on_surface_variant,
+                    );
+                }
+            } else if !stamp.is_empty() {
+                fonts.draw_text_role(
+                    &mut body,
+                    x + width - 64. - time_width,
+                    y + 20.,
+                    label,
+                    stamp,
+                    theme.on_surface_variant,
+                );
+            }
+            let (summary, text_y) = if child {
+                (16., 45.)
+            } else if android_mode() {
+                (52., 81.)
+            } else {
+                (54., 86.)
+            };
+            for (text, style, offset, text_width, color) in [
                 (
                     notice.summary.as_str(),
                     material::title(),
-                    54.0,
+                    summary,
+                    width - 92. - if child { time_width + 12. } else { 0. },
                     theme.on_surface,
                 ),
                 (
                     notice.body.as_str(),
                     material::body(),
-                    86.0,
+                    text_y,
+                    width - 56.,
                     theme.on_surface_variant,
                 ),
             ] {
-                let text_width = if offset == 22. {
-                    header_width
-                } else if offset == 54. {
-                    width - 92.
-                } else {
-                    width - 56.
-                };
                 let text = fit_text(fonts, style, &text.replace('\n', " "), text_width.max(1.));
-                fonts.draw_text_role(
-                    &mut body,
-                    x + if offset == 22.0 { 60.0 } else { 28.0 },
-                    y + offset,
-                    style,
-                    &text,
-                    color,
-                );
+                fonts.draw_text_role(&mut body, x + 28., y + offset, style, &text, color);
             }
             for (i, (_, label)) in notice
                 .actions
@@ -554,7 +652,7 @@ impl Shell {
                 .take(2)
                 .enumerate()
             {
-                let r = action_button(width, count, i);
+                let r = action_button(width, count, i, row.actions_y);
                 body.fill_round_rect(x + r.x, y + r.y, r.w, r.h, 20., theme.secondary_container);
                 let label = fit_text(fonts, material::label(), label, (r.w - 16.).max(1.));
                 fonts.draw_text_centered(
@@ -566,7 +664,7 @@ impl Shell {
                 );
             }
             if count > 2 {
-                let r = action_button(width, count, 2);
+                let r = action_button(width, count, 2, row.actions_y);
                 fonts.draw_icon_centered(
                     &mut body,
                     x + r.x + 20.,
@@ -710,7 +808,7 @@ mod tests {
         let rect = notification_panel(w, h);
         let header = config::design().power.row_height;
         let x = rect.right() - config::design().quick_settings.padding - header / 2.0;
-        let y = rect.y + notification_top(w) + notification_height() / 2.0;
+        let y = rect.y + notification_top(w) + Row::new(&shell.notifications.items[5]).height / 2.;
         assert_eq!(
             shell.notification_hit(w, h, (f64::from(x), f64::from(y)).into()),
             Some(NotificationHit::Dismiss(6))
